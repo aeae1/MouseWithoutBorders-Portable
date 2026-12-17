@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <!-- Portable fork version and repository metadata. -->
-    <Version>1.2.0-beta.4</Version>
+    <Version>1.2.0-beta.5</Version>
     <VersionChannel>beta</VersionChannel>
     <ChecksumAlgorithm>SHA256</ChecksumAlgorithm>
 

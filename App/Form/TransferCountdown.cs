@@ -64,6 +64,13 @@ internal sealed class TransferCountdown : Label, IMessageFilter
         Visible = false;
     }
 
+    // Clicking pins just this showing of the reusable transfer window.
+    internal void EndShowing()
+    {
+        ResetTimer();
+        pinned = false;
+    }
+
     private void KeepOpen()
     {
         if (!started.HasValue) return;

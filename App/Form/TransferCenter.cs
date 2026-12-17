@@ -22,15 +22,14 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
     private readonly TransferCountdown countdown = new();
     private readonly TransferFolderBar location = new() { Dock = DockStyle.Top };
     private readonly Dictionary<string, GroupRow> groups = new();
-    private readonly TransferHistoryView history = new();
+    private readonly TransferHistory history = new();
     private readonly Button cancel = new() { Text = "Cancel all", AutoSize = true };
     private readonly Button pause = new() { Text = "Pause all", AutoSize = true };
     private readonly Button clear = new() { Text = "Clear finished", AutoSize = true };
-    private readonly Button clipboard = new() { Text = "Clipboard transfers", AutoSize = true };
+    private readonly ClipboardTransferPanel clipboard = new();
     private bool reviewing;
     private bool confirming;
     private bool closingCancelled;
-    private bool allowClose;
     private int page;
     private readonly TransferIconCache icons = new();
     private readonly Stopwatch titleClock = new();
@@ -40,7 +39,7 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
 
     internal TransferCenter(Func<bool> confirmCancellation = null, Func<bool> autoCloseFinished = null, Func<bool> confirmClear = null)
     {
-        Text = "File transfers — Mouse Without Borders";
+        Text = "File Transfers — Mouse Without Borders";
         AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(820, 440); MinimumSize = new Size(700, 330); StartPosition = FormStartPosition.CenterScreen;
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -55,7 +54,7 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
         cancel.Click += (_, _) =>
         {
             if (Confirm(() => TransferPrompts.Cancel(this, confirmCancellation, false)))
-                TransferAction(DurableTransfers.CancelVisible);
+                TransferAction(CancelPending);
             RefreshRows();
         };
         pause.Click += (_, _) => TransferAction(() => DurableTransfers.ChangeMany(DurableTransfers.Jobs, "pause"));
@@ -65,81 +64,120 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
             TransferAction(() =>
             {
                 if (HasFinishedEntries()) DurableTransfers.ClearFinished();
-                TransferHistory.Clear();
+                clipboard.ClearFinished();
+                history.Clear();
             });
             countdown.ResetTimer();
             RefreshRows();
         };
-        clipboard.Click += (_, _) => FileTransferForm.Review();
-        footer.Controls.Add(cancel); footer.Controls.Add(pause); footer.Controls.Add(clear); footer.Controls.Add(clipboard);
+        footer.Controls.Add(cancel); footer.Controls.Add(pause); footer.Controls.Add(clear);
         footer.Controls.Add(next); footer.Controls.Add(previous);
         previous.Click += (_, _) => { page = Math.Max(0, page - 1); RefreshRows(); };
         next.Click += (_, _) => { page++; RefreshRows(); };
-        Controls.Add(list); Controls.Add(history); Controls.Add(location); Controls.Add(preparation); Controls.Add(countdown); Controls.Add(footer);
+        Controls.Add(list); Controls.Add(location); Controls.Add(preparation); Controls.Add(countdown); Controls.Add(footer);
         preparation.MaximumSize = new Size(ClientSize.Width, 0);
         SizeChanged += (_, _) => preparation.MaximumSize = new Size(ClientSize.Width, 0);
-        list.SizeChanged += (_, _) => { foreach (var row in rows.Values.Cast<Control>().Concat(groups.Values)) row.Width = Math.Max(100, list.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 20); };
+        list.SizeChanged += (_, _) =>
+        {
+            foreach (var row in rows.Values.Cast<Control>().Concat(groups.Values))
+                row.Width = Math.Max(100, list.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 20);
+            SizeClipboard();
+        };
         timer.Tick += (_, _) =>
         {
             if (TopMost && shown.Elapsed.TotalSeconds > 2) TopMost = false;
             if (confirming) return;
             RefreshRows();
-            if (closingCancelled && DurableTransfers.LocalCleanupFinished && !DurableTransfers.Preparing && !DurableTransfers.Jobs.Any(j => !j.Hidden && !j.Terminal))
-            { DismissList(); allowClose = true; Close(); return; }
-            bool ready = !reviewing && !closingCancelled && DurableTransfers.CanAutoClose;
+            bool clean = DurableTransfers.LocalCleanupFinished && clipboard.Clean;
+            if (closingCancelled && clean && !Unfinished) { DismissList(); return; }
+            bool onlyClipboard = clipboard.HasNew && !DurableTransfers.Preparing &&
+                !DurableTransfers.Jobs.Any(j => !j.Hidden) && DurableTransfers.PreparationText.Length == 0;
+            bool ready = !reviewing && !closingCancelled && clean && clipboard.Successful &&
+                (onlyClipboard || DurableTransfers.CanAutoClose);
             if (countdown.ShouldClose(ready && (autoCloseFinished?.Invoke() ?? Setting.Values.AutoCloseTransferWindow), Environment.TickCount64))
-            {
-                DismissList(); allowClose = true; Close();
-            }
+                DismissList();
         };
         FormClosing += (_, e) =>
         {
-            if (allowClose || DurableTransfers.IsStopping || e.CloseReason != CloseReason.UserClosing) return;
-            if (DurableTransfers.Preparing || DurableTransfers.Jobs.Any(j => !j.Hidden && !j.Terminal))
+            if (DurableTransfers.IsStopping || e.CloseReason != CloseReason.UserClosing) return;
+            // Keep this exact modeless window and its controls. Shutdown and
+            // explicit disposal still follow the normal WinForms lifetime.
+            e.Cancel = true;
+            if (confirming || closingCancelled || !Visible) return;
+            clipboard.RefreshProgress(this);
+            if (Unfinished)
             {
-                e.Cancel = true;
-                if (closingCancelled) return;
                 if (!Confirm(() => TransferPrompts.Cancel(this, confirmCancellation, true))) return;
-                try { DurableTransfers.CancelVisible(); closingCancelled = true; Text = "Cancelling and cleaning up…"; }
+                try { CancelPending(); closingCancelled = true; Text = "Cancelling and cleaning up…"; }
                 catch (Exception error) { MessageBox.Show(this, error.Message, "Could not cancel transfers"); }
             }
-            else if (!DurableTransfers.LocalCleanupFinished) { e.Cancel = true; closingCancelled = true; Text = "Cleaning up temporary files…"; }
+            else if (!DurableTransfers.LocalCleanupFinished || !clipboard.Clean)
+            { closingCancelled = true; Text = "Cleaning up temporary files…"; }
             else DismissList();
         };
-        FormClosed += (_, _) =>
+        VisibleChanged += (_, _) =>
         {
-            timer.Dispose();
-            if (current == this) current = null;
+            if (!Visible || Disposing) return;
+            current = this;
+            timer.Start();
         };
-        Shown += (_, _) => { Foreground(); timer.Start(); };
+        Shown += (_, _) => Foreground();
         RefreshRows();
+    }
+
+    private bool Unfinished => clipboard.Unfinished || DurableTransfers.Preparing ||
+        DurableTransfers.Jobs.Any(j => !j.Hidden && !j.Terminal);
+
+    private void CancelPending()
+    {
+        clipboard.CancelAll();
+        if (DurableTransfers.Preparing || DurableTransfers.Jobs.Any(j => !j.Hidden && !j.Terminal))
+            DurableTransfers.CancelVisible();
     }
 
     private static bool HasFinishedEntries() =>
         DurableTransfers.Jobs.Any(j => !j.Hidden && j.Terminal) ||
         DurableTransfers.Preparations.Any(p => !p.Hidden && p.Finished);
 
-    private static void DismissList()
+    private void DismissList()
     {
-        // Closing a read-only review must not rewrite the recovery journal.
-        if (!HasFinishedEntries()) return;
-        TransferHistory.RememberQueue();
-        DurableTransfers.DismissVisible();
+        var finished = DurableTransfers.OrderedJobs(DurableTransfers.Jobs.Where(j =>
+            !j.Hidden && j.Terminal && !j.Running && !j.CleanupPending));
+        if (finished.Length > 0 || clipboard.HasNew)
+        {
+            history.Remember(finished);
+            clipboard.Remember();
+        }
+        if (HasFinishedEntries()) DurableTransfers.DismissVisible();
+        timer.Stop();
+        countdown.EndShowing();
+        reviewing = closingCancelled = TopMost = false;
+        Hide();
+        // Detach completed jobs before maintenance releases the journal entries.
+        // Their existing row controls (including expanded folders) stay in place.
+        RefreshRows();
     }
 
-    // Explicit requests from Settings and the tray share the existing modeless
-    // window. A manual review is never dismissed by the automatic timer.
-    internal static TransferCenter Review(Func<bool> confirmClear = null)
+    // All entry points use this instance on the main UI thread. A user opening
+    // it from Settings or the tray is opting out of this showing's countdown.
+    private static TransferCenter Present(bool review, bool foreground, FileTransferSession[] added = null)
     {
-        if (current == null || current.IsDisposed) current = new TransferCenter(confirmClear: confirmClear);
+        if (current == null || current.IsDisposed) current = new TransferCenter();
         var window = current;
-        window.reviewing = true;
-        window.countdown.ResetTimer();
+        if (review) window.reviewing = true;
+        if (added != null) window.clipboard.AddTransfers(added);
+        if (!window.Visible)
+        {
+            if (!review) window.page = 0;
+            window.Show();
+        }
         window.RefreshRows();
-        if (!window.Visible) window.Show();
-        else window.Foreground();
+        if (foreground) window.Foreground();
         return window;
     }
+
+    internal static TransferCenter Review() => Present(true, true);
+    internal static TransferCenter ShowClipboard(FileTransferSession[] added) => Present(false, true, added);
 
     private static void TransferAction(Action action)
     {
@@ -148,35 +186,42 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
     }
     private void Foreground()
     {
-        if (closingCancelled && (DurableTransfers.Preparing || DurableTransfers.Jobs.Any(j => !j.Hidden && !j.Terminal)))
-        { closingCancelled = false; Text = "File transfers — Mouse Without Borders"; }
-        WindowState = FormWindowState.Normal; TopMost = true; shown.Restart(); countdown.ResetTimer();
+        if (closingCancelled && Unfinished)
+        { closingCancelled = false; Text = "File Transfers — Mouse Without Borders"; }
+        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        TopMost = true; shown.Restart(); countdown.ResetTimer();
         BringToFront(); Activate(); _ = NativeMethods.SetForegroundWindow(Handle);
     }
     private void RefreshRows()
     {
         string preparing = DurableTransfers.RecoveryError;
         if (preparing.Length == 0) preparing = DurableTransfers.PreparationText;
-        var jobs = DurableTransfers.OrderedJobs(DurableTransfers.Jobs.Where(j => !j.Hidden));
-        var recent = reviewing ? TransferHistory.Last : Array.Empty<TransferHistory.Entry>();
-        bool unfinished = DurableTransfers.Preparing || jobs.Any(j => !j.Terminal);
-        bool hasQueue = jobs.Length > 0 || preparing.Length > 0 || unfinished;
-        cancel.Visible = !closingCancelled && unfinished;
-        pause.Visible = !closingCancelled && jobs.Any(j => !j.Terminal);
-        clear.Visible = !closingCancelled && (jobs.Any(j => j.Terminal) || recent.Length > 0 ||
+        clipboard.RefreshProgress(this);
+        var live = DurableTransfers.OrderedJobs(DurableTransfers.Jobs.Where(j => !j.Hidden));
+        var jobs = live.Length == 0 ? history.Jobs : live.Concat(history.Jobs).ToArray();
+        bool queueActive = DurableTransfers.Preparing || live.Any(j => !j.Terminal);
+        bool hasItems = jobs.Length > 0 || clipboard.HasItems;
+        cancel.Visible = !closingCancelled && (queueActive || clipboard.Unfinished);
+        cancel.Enabled = queueActive || clipboard.CanCancel;
+        pause.Visible = !closingCancelled && live.Any(j => !j.Terminal);
+        clear.Visible = !closingCancelled && (jobs.Any(j => j.Terminal) || clipboard.HasFinished ||
             DurableTransfers.Preparations.Any(p => !p.Hidden && p.Finished && p.Error.Length > 0));
-        clipboard.Visible = reviewing && FileTransferForm.HasWindow;
-        list.Visible = hasQueue;
-        history.Display(recent, hasQueue);
-        if (reviewing && !hasQueue && recent.Length == 0)
-            preparing = FileTransferForm.HasWindow ? "A clipboard transfer window is open." : "No transfers to show.";
+        list.Visible = hasItems;
+        if (!hasItems && !queueActive && preparing.Length == 0) preparing = "No transfers to show.";
         if (preparation.Text != preparing) preparation.Text = preparing;
         preparation.Visible = preparing.Length != 0;
-        DurableTransfers.RefreshQueuePeers();
-        if (!closingCancelled && (!hasQueue || !titleClock.IsRunning || titleClock.ElapsedMilliseconds >= 1000))
-        { string text = TitleSummary(jobs, DurableTransfers.Preparing); if (Text != text) Text = text; titleClock.Restart(); }
-        var rootNeighbors = DurableTransfers.QueueNeighbors(jobs, true);
-        var childNeighbors = DurableTransfers.QueueNeighbors(jobs, false);
+        if (Visible && live.Length > 0) DurableTransfers.RefreshQueuePeers();
+        if (!closingCancelled && (live.Length == 0 || !titleClock.IsRunning || titleClock.ElapsedMilliseconds >= 1000))
+        {
+            string text = clipboard.Unfinished ? "File Transfers" :
+                TitleSummary(live.Length == 0 ? history.Jobs : live, DurableTransfers.Preparing);
+            if (Text != text) Text = text;
+            titleClock.Restart();
+        }
+        // History is display-only. It must never affect ordering, current totals,
+        // cancellation, network requests or automatic Explorer notifications.
+        var rootNeighbors = DurableTransfers.QueueNeighbors(live, true);
+        var childNeighbors = DurableTransfers.QueueNeighbors(live, false);
         var roots = jobs.GroupBy(j => j.GroupId ?? j.Id).ToArray();
         page = Math.Clamp(page, 0, Math.Max(0, (roots.Length - 1) / 50));
         previous.Visible = next.Visible = roots.Length > 50; previous.Enabled = page > 0; next.Enabled = (page + 1) * 50 < roots.Length;
@@ -184,15 +229,16 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
         // One pinned path for the common case. If several destinations share
         // this page, label each top-level item instead of implying one folder.
         var folders = DurableTransfers.Groups.ToDictionary(g => g.Id);
+        foreach (var group in history.Groups) folders.TryAdd(group.Key, group.Value);
         var locations = displayed.Select(g =>
         {
             var root = g.FirstOrDefault(j => j.RelativePath == "") ?? g.First();
             return TransferLocation.ForJob(root, folders.GetValueOrDefault(g.Key));
         }).ToArray();
-        var shared = TransferLocation.Shared(locations);
+        var shared = clipboard.HasItems ? default : TransferLocation.Shared(locations);
         location.Display(shared);
         if (Visible && !closingCancelled && DurableTransfers.RecoveryError.Length == 0)
-            TransferLocation.NotifyCompleted(jobs, target => TransferExplorer.Received(target, this));
+            TransferLocation.NotifyCompleted(live, target => TransferExplorer.Received(target, this));
         foreach (var id in groups.Keys.Where(id => !displayed.Any(g => g.Key == id)).ToArray())
         { groups[id].Dispose(); groups.Remove(id); }
         var visible = new HashSet<string>();
@@ -227,7 +273,7 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
                     var neighbors = parent == null ? rootNeighbors : childNeighbors;
                     neighbors.TryGetValue(parent == null ? DurableTransfers.QueueRoot(job) : job.Id, out var adjacent);
                     if (parent == null) row.SetFolder(rowLocation);
-                    row.RefreshStatus(adjacent);
+                    row.RefreshStatus(job, adjacent);
                     var container = parent == null ? list : parent.Items;
                     int index = parent == null ? rootIndex : Array.IndexOf(parent.VisibleMembers(members), job);
                     if (container.Controls.GetChildIndex(row) != index) container.Controls.SetChildIndex(row, index);
@@ -245,18 +291,29 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
             }
             foreach (var id in rows.Keys.Where(id => !visible.Contains(id)).ToArray())
             { rows[id].Dispose(); rows.Remove(id); }
+            if (clipboard.HasItems)
+            {
+                if (clipboard.Parent == null) list.Controls.Add(clipboard);
+                SizeClipboard();
+            }
+            else if (clipboard.Parent != null) list.Controls.Remove(clipboard);
         }
         finally { list.ResumeLayout(); }
     }
+
+    private void SizeClipboard()
+    {
+        if (!clipboard.HasItems) return;
+        int minimum = Math.Max(Units(this, 220), Font.Height * 11 + Units(this, 66));
+        clipboard.Size = new Size(Math.Max(100, list.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 2),
+            list.Controls.Count > 1 ? minimum : Math.Max(minimum, list.ClientSize.Height - 2));
+    }
+
     internal static void ShowCenter(bool foreground = true)
     {
         var owner = Common.MainForm;
         if (owner == null || owner.IsDisposed || !owner.IsHandleCreated) return;
-        owner.BeginInvoke(new Action(() =>
-        {
-            if (current == null || current.IsDisposed) { current = new TransferCenter(); current.Show(); }
-            else { current.RefreshRows(); if (foreground) current.Foreground(); }
-        }));
+        owner.BeginInvoke(new Action(() => { if (!owner.IsDisposed) Present(false, foreground); }));
     }
 
     private static int Units(Control control, int value) => (int)Math.Ceiling(value * control.DeviceDpi / 96d);
@@ -265,7 +322,13 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { timer.Dispose(); icons.Dispose(); }
+        if (disposing)
+        {
+            if (current == this) current = null;
+            timer.Dispose();
+            if (clipboard.Parent == null) clipboard.Dispose();
+            icons.Dispose();
+        }
         base.Dispose(disposing);
     }
 
@@ -290,7 +353,7 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
 
     internal static string TitleSummary(TransferJob[] jobs, bool preparing = false)
     {
-        const string name = "MWB transfers";
+        const string name = "File Transfers";
         if (preparing) return name + " — Preparing…";
         if (jobs.Length == 0) return name;
         int issues = jobs.Count(j => j.State is "Error" or "Skipped");
@@ -447,7 +510,7 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
 
     private sealed class JobRow : TransferRow
     {
-        private readonly TransferJob job;
+        private TransferJob job;
         internal string JobId => job.Id;
         private readonly Label title = new() { UseMnemonic = false, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
         private readonly Label status = new() { AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
@@ -490,8 +553,9 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
         }
         private void MoveInQueue(bool before)
         { try { DurableTransfers.MoveQueue(job, before ? adjacent.Up : adjacent.Down, false, before); } catch (Exception e) { MessageBox.Show(this, e.Message, "Queue changed"); } }
-        internal void RefreshStatus((string Up, string Down) adjacent)
+        internal void RefreshStatus(TransferJob item, (string Up, string Down) adjacent)
         {
+            job = item;
             string name = string.IsNullOrEmpty(job.RelativePath) ? job.Name : job.RelativePath;
             if (!job.Sending && job.State == "Completed" && job.Destination != null)
                 name = Path.Combine(Path.GetDirectoryName(name) ?? "", Path.GetFileName(job.Destination));

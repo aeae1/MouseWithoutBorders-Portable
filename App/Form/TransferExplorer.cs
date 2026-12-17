@@ -96,7 +96,7 @@ internal static class TransferExplorer
         {
             // Fast copies can finish during the initial two seconds on top.
             // Let Explorer come in front even then.
-            if (owner.FindForm() is TransferCenter or FileTransferForm) owner.FindForm().TopMost = false;
+            if (owner.FindForm() is TransferCenter) owner.FindForm().TopMost = false;
             Show(location, Activate, info => Process.Start(info)?.Dispose());
         }
         catch (Exception error)

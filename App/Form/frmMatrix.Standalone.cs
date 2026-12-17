@@ -48,10 +48,10 @@ internal partial class FrmMatrix
         var tabs = tabControlSetting;
         var transfers = new Button
         {
-            Name = "showFileTransfers", Text = "File transfers", UseVisualStyleBackColor = true,
+            Name = "showFileTransfers", Text = "File Transfers", UseVisualStyleBackColor = true,
             Anchor = AnchorStyles.Top | AnchorStyles.Right, TabIndex = tabs.TabIndex + 1,
         };
-        toolTip.SetToolTip(transfers, "View current transfers and the last finished list.");
+        toolTip.SetToolTip(transfers, "Show or restore the transfer window.");
         transfers.Click += (_, _) =>
         {
             var window = TransferCenter.Review();
@@ -59,13 +59,16 @@ internal partial class FrmMatrix
             // remain in front after its initial two seconds and survive Settings.
             if (!TopMost) return;
             TopMost = false;
-            void Restore(object sender, FormClosedEventArgs args)
+            void Restore(object sender, EventArgs args)
             {
-                window.FormClosed -= Restore;
+                if (sender == window && window.Visible && !window.IsDisposed) return;
+                window.VisibleChanged -= Restore;
+                window.Disposed -= Restore;
                 FormClosed -= Restore;
                 if (sender == window && !IsDisposed && Visible) TopMost = true;
             }
-            window.FormClosed += Restore;
+            window.VisibleChanged += Restore;
+            window.Disposed += Restore;
             FormClosed += Restore;
         };
 

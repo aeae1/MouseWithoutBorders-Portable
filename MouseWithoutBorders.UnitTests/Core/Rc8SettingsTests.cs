@@ -334,7 +334,7 @@ public sealed class Rc8SettingsTests
                 var about = tabs.TabPages["aboutTab"]!;
                 Assert.IsFalse(form.Controls.OfType<LinkLabel>().Any(), "No links should overlay the tab strip.");
                 var transfers = form.Controls.OfType<Button>().Single(b => b.Name == "showFileTransfers");
-                Assert.AreEqual("File transfers", transfers.Text);
+                Assert.AreEqual("File Transfers", transfers.Text);
                 foreach (TabPage page in tabs.TabPages)
                 {
                     tabs.SelectedTab = page;
@@ -346,7 +346,7 @@ public sealed class Rc8SettingsTests
                         $"Button covers page at {scalePercent}%: {transfers.Bounds} vs {tabs.DisplayRectangle}");
                     for (int i = 0; i < tabs.TabCount; i++)
                         Assert.IsTrue(tabs.GetTabRect(i).Right + 2 <= transfers.Left,
-                            $"Tab {i} touches File transfers at {scalePercent}%: {tabs.GetTabRect(i)} vs {transfers.Bounds}");
+                            $"Tab {i} touches File Transfers at {scalePercent}%: {tabs.GetTabRect(i)} vs {transfers.Bounds}");
                 }
                 Assert.AreEqual("Installation", tabs.TabPages[tabs.TabCount - 2].Text);
                 Assert.AreSame(about, tabs.TabPages[tabs.TabCount - 1]);
@@ -416,16 +416,35 @@ public sealed class Rc8SettingsTests
                 log.Close();
                 Assert.IsTrue(form.Visible);
                 DurableTransfers.ConfigureForTests(Path.Combine(folder, "review.json"));
-                TransferHistory.Clear();
+                using var session = new FileTransferSession("FromClipboard.txt", 1024, true);
+                using var viewer = TransferCenter.ShowClipboard(new[] { session });
+                Application.DoEvents();
+                var handle = viewer.Handle;
+                var files = Descendants(viewer).OfType<ListView>().Single();
+                var progress = Descendants(viewer).OfType<ProgressBar>().Single();
+                bool wasTopMost = form.TopMost;
                 transfers.PerformClick(); Application.DoEvents();
-                using var viewer = Application.OpenForms.OfType<TransferCenter>().Single();
                 Assert.IsTrue(viewer.Visible && form.Enabled);
+                Assert.AreSame(viewer, Application.OpenForms.OfType<TransferCenter>().Single());
                 viewer.WindowState = FormWindowState.Minimized;
                 transfers.PerformClick(); Application.DoEvents();
                 Assert.AreSame(viewer, Application.OpenForms.OfType<TransferCenter>().Single());
                 Assert.AreEqual(FormWindowState.Normal, viewer.WindowState);
+                session.Report(1024);
+                session.Complete(confirmed: true);
+                session.Dispose();
+                viewer.Close(); Application.DoEvents();
+                Assert.IsFalse(viewer.Visible || viewer.IsDisposed);
+                Assert.AreEqual(wasTopMost, form.TopMost);
+                transfers.PerformClick(); Application.DoEvents();
+                Assert.AreSame(viewer, Application.OpenForms.OfType<TransferCenter>().Single());
+                Assert.AreEqual(handle, viewer.Handle);
+                Assert.AreSame(files, Descendants(viewer).OfType<ListView>().Single());
+                Assert.AreSame(progress, Descendants(viewer).OfType<ProgressBar>().Single());
+                Assert.AreEqual(1000, progress.Value);
+                Assert.AreEqual("FromClipboard.txt", files.Items[0].Text);
+                Assert.IsTrue(viewer.Visible && form.Visible && form.Enabled);
                 viewer.Close();
-                Assert.IsTrue(form.Visible && form.Enabled);
                 form.Close();
             }
             finally { Common.MachineName = machine; Setting.Values = original; }
@@ -647,17 +666,21 @@ public sealed class Rc8SettingsTests
             DurableTransfers.ConfigureForTests(Path.Combine(folder, "jobs.json"), new TransferJob { Name = "done.bin", State = "Completed", Sending = true });
             bool automatic = false;
             using var window = new MouseWithoutBorders.TransferCenter(() => true, () => automatic); window.Show();
+            var handle = window.Handle;
+            var bar = Descendants(window).OfType<ProgressBar>().Single();
             Pump(TimeSpan.FromSeconds(3)); Assert.IsTrue(window.Visible);
             automatic = true; Pump(TimeSpan.FromSeconds(9)); Assert.IsTrue(window.Visible);
-            Pump(TimeSpan.FromSeconds(2)); Assert.IsTrue(window.IsDisposed);
+            Pump(TimeSpan.FromSeconds(2)); Assert.IsFalse(window.Visible || window.IsDisposed);
             DurableTransfers.RunMaintenanceForTests();
-            Assert.AreEqual("done.bin", TransferHistory.Last.Single().Name);
-            using var reopened = TransferCenter.Review();
+            var reopened = TransferCenter.Review();
             Application.DoEvents();
-            Assert.IsTrue(reopened.Controls.OfType<TransferHistoryView>().Single().Visible);
+            Assert.AreSame(window, reopened);
+            Assert.AreEqual(handle, reopened.Handle);
+            Assert.IsTrue(reopened.Visible);
+            Assert.AreSame(bar, Descendants(reopened).OfType<ProgressBar>().Single());
+            Assert.IsTrue(Descendants(reopened).Any(c => c.Text.Contains("done.bin")));
             Assert.IsFalse(reopened.Controls.OfType<TransferCountdown>().Single().Visible);
             reopened.Close();
-            TransferHistory.Clear();
         });
     }
     private static void Pump(TimeSpan duration)
