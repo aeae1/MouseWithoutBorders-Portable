@@ -81,6 +81,41 @@ public sealed class LiteNetworkTests
     }
 
     [TestMethod]
+    public void TransferPacingBacksOffAndRecoversWithoutChangingPayload()
+    {
+        Assert.AreEqual(0, TransferPacing.Gap(false, 500, 80, 41));
+        Assert.IsTrue(TransferPacing.Gap(true, 5, 0, 1) < TransferPacing.Gap(true, 80, 8, 50));
+        Assert.IsTrue(TransferPacing.Gap(true, 5, 0, 200) > TransferPacing.Gap(true, 80, 8, 50));
+        var payload = RandomNumberGenerator.GetBytes(256 * 1024 + 77);
+        using var target = new MemoryStream();
+        TransferPacing.Write(target, payload, CancellationToken.None);
+        CollectionAssert.AreEqual(payload, target.ToArray());
+        Assert.ThrowsException<OperationCanceledException>(() => TransferPacing.Write(target, payload, new CancellationToken(true)));
+    }
+
+    [TestMethod]
+    public void ClipboardFramingKeepsBoundaryAndFinalByte()
+    {
+        var payload = RandomNumberGenerator.GetBytes(Clipboard.InlineLimit - 1);
+        var frames = Clipboard.InlineFrames(payload, true, (ID)8).ToArray();
+        Assert.AreEqual(65, frames.Length);
+        Assert.AreEqual(PackageType.ClipboardDataEnd, frames.Last().Type);
+        var data = frames.SkipLast(1).SelectMany(p => p.Bytes.Skip(16)).ToArray();
+        CollectionAssert.AreEqual(payload, data.Take(payload.Length).ToArray());
+        Assert.AreEqual((byte)0, data.Last());
+    }
+
+    [TestMethod]
+    public void ClipboardHelperRejectsNonlocalSelections()
+    {
+        Assert.IsFalse(LocalSelection.Valid(new[] { @"\\example.invalid\share\file" }));
+        Assert.IsFalse(LocalSelection.Valid(new[] { @"\\?\C:\secret.txt" }));
+        Assert.IsFalse(LocalSelection.Valid(new[] { @"X:relative" }));
+        Assert.IsFalse(LocalSelection.Valid(new[] { @"C:\local.txt:stream" }));
+        Assert.IsTrue(LocalSelection.Valid(new[] { Path.Combine(Path.GetTempPath(), "example.txt") }));
+    }
+
+    [TestMethod]
     public void OnlyFreshAuthenticatedPositionsWithinScreenBounds()
     {
         byte[] a = RandomNumberGenerator.GetBytes(32), b = RandomNumberGenerator.GetBytes(32);

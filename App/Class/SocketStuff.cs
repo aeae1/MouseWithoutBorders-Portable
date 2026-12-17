@@ -485,7 +485,7 @@ namespace MouseWithoutBorders.Class
             return null;
         }
 
-        private static int TcpSendData(TcpSk tcp, byte[] bytes)
+        private static int TcpSendData(TcpSk tcp, Span<byte> bytes)
         {
             Stream encryptedStream = tcp.EncryptedStream;
 
@@ -506,7 +506,7 @@ namespace MouseWithoutBorders.Class
 
             try
             {
-                encryptedStream.Write(bytes, 0, bytes.Length);
+                encryptedStream.Write(bytes);
             }
             catch (IOException e)
             {
@@ -654,7 +654,8 @@ namespace MouseWithoutBorders.Class
                 data.Src = Common.MachineID;
             }
 
-            byte[] dataAsBytes = data.Bytes;
+            Span<byte> dataAsBytes = stackalloc byte[data.WireSize];
+            data.CopyTo(dataAsBytes);
             int rv;
             lock (tcp) rv = TcpSendData(tcp, dataAsBytes);
             if (rv < dataAsBytes.Length)

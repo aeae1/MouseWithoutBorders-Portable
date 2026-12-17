@@ -19,6 +19,8 @@ internal sealed class LiteLink
     private readonly object receiveGate = new();
     private int stopped;
     private long lastReply, lastPing = -10000, maxDelay;
+    private readonly long[] outstanding = new long[12];
+    private int probeIndex;
     private int remotePort, txEpoch, rxEpoch, buttons;
     private volatile bool capable;
     private volatile int rtt = -1, jitter;
@@ -101,8 +103,18 @@ internal sealed class LiteLink
         else if (data.dwFlags == Pong)
         {
             long now = Environment.TickCount64;
-            int sample = unchecked((int)now - data.X);
-            if (sample < 0 || sample > 10000 || data.X != unchecked((int)Interlocked.Read(ref lastPing))) return;
+            // Several probes may be in flight over a high-latency connection.
+            // Only count a matching, previously unacknowledged timestamp.
+            int sample = -1;
+            for (int i = 0; i < outstanding.Length; ++i)
+            {
+                long stamp = Interlocked.Read(ref outstanding[i]);
+                if (stamp <= 0 || unchecked((int)stamp) != data.X) continue;
+                if (Interlocked.CompareExchange(ref outstanding[i], 0, stamp) != stamp) continue;
+                if (now - stamp <= 3200) sample = (int)(now - stamp);
+                break;
+            }
+            if (sample < 0) return;
             if (rtt >= 0) jitter = (jitter * 3 + Math.Abs(sample - rtt) + 2) / 4;
             rtt = sample;
             Interlocked.Exchange(ref lastReply, now);
@@ -149,7 +161,7 @@ internal sealed class LiteLink
             {
                 long now = Environment.TickCount64;
                 if (capable && now - Interlocked.Read(ref lastReply) > 3200) { Fail(); break; }
-                if (now - Interlocked.Read(ref lastPing) >= (capable ? 450 : 2000) || (udpEnabled && !Setting.Values.LiteUdp))
+                if (now - Interlocked.Read(ref lastPing) >= (capable ? 450 : 2000))
                     Pulse(now);
                 motion?.Tick();
                 if (latest != null && (now - latestAt >= 32 || now - lastCheckpoint >= 120 || !UdpReady)) Checkpoint();
@@ -195,6 +207,8 @@ internal sealed class LiteLink
             }
         }
         Interlocked.Exchange(ref lastPing, now);
+        Interlocked.Exchange(ref outstanding[probeIndex], now);
+        probeIndex = (probeIndex + 1) % outstanding.Length;
         owner.TcpSend(tcp, new DATA { Type = PackageType.Hi, Des = Peer,
             Md = new MOUSEDATA { dwFlags = Ping, X = unchecked((int)now), Y = udpEnabled ? motion?.Port ?? 0 : 0 } });
     }

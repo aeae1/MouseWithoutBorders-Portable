@@ -116,8 +116,10 @@ internal sealed class HeldInput
             if ((p.Kd.dwFlags & (int)WM.LLKHF.UP) != 0) keys.Remove(p.Kd.wVk);
             else keys[p.Kd.wVk] = p.Kd;
         }
-        if (p.Type == PackageType.Mouse && Button(p.Md) is int b && b != 0)
+        if (p.Type == PackageType.Mouse)
         {
+            int b = Button(p.Md);
+            if (b == 0) return;
             if (Down(p.Md.dwFlags)) buttons[b] = p.Md;
             else buttons.Remove(b);
         }

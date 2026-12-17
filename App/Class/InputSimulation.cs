@@ -65,7 +65,7 @@ namespace MouseWithoutBorders.Class
                 }
 
                 // Use the desktop SendInput path for movement and buttons alike.
-                rv = NativeMethods.SendInput64(1, new[] { input64 }, Marshal.SizeOf<NativeMethods.INPUT64>());
+                rv = NativeMethods.SendInput64(1, ref input64, Marshal.SizeOf<NativeMethods.INPUT64>());
             }
             else
             {
