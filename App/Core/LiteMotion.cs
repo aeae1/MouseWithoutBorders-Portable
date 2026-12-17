@@ -67,7 +67,8 @@ internal sealed class LiteMotion : IDisposable
     private readonly Action<int, MOUSEDATA> deliver;
     private readonly IPEndPoint peer;
     private long lastEcho = -5000;
-    private int probe;
+    private readonly ProbeHistory probes = new(750);
+    internal ProbeHistory.Snapshot Checks(double now) => probes.Read(now);
     private long lastProbe = -5000;
     private volatile bool stopped, connected;
     private int enabled;
@@ -100,7 +101,7 @@ internal sealed class LiteMotion : IDisposable
         if (stopped) return;
         if (port == 0 || (connected && port != RemotePort))
         {
-            Volatile.Write(ref enabled, 0);
+            if (Interlocked.Exchange(ref enabled, 0) != 0) probes.Reset();
             Interlocked.Exchange(ref lastEcho, -5000);
             return;
         }
@@ -120,7 +121,7 @@ internal sealed class LiteMotion : IDisposable
         long now = Environment.TickCount64;
         if (!connected || Volatile.Read(ref enabled) == 0 || now - lastProbe < (Ready ? 300 : 750)) return;
         lastProbe = now;
-        Send(MotionCodec.Probe, Interlocked.Increment(ref probe), default);
+        Send(MotionCodec.Probe, probes.Begin(ProbeHistory.Clock), default);
     }
 
     internal bool Move(int epoch, MOUSEDATA m) => Ready && Send(MotionCodec.Position, epoch, m);
@@ -152,7 +153,7 @@ internal sealed class LiteMotion : IDisposable
                 if (kind == MotionCodec.Probe) Send(MotionCodec.Echo, epoch, default);
                 else if (kind == MotionCodec.Echo)
                 {
-                    if (epoch == Volatile.Read(ref probe) && Environment.TickCount64 - Interlocked.Read(ref lastProbe) < 750)
+                    if (probes.Reply(epoch, ProbeHistory.Clock, out _))
                         Interlocked.Exchange(ref lastEcho, Environment.TickCount64);
                 }
                 else if (Ready) deliver(epoch, point);

@@ -190,7 +190,7 @@ internal static class Receiver
             case PackageType.NextMachine:
                 Logger.LogDebug("PackageType.NextMachine received!");
 
-                if (Event.IsSwitchingByMouseEnabled())
+                if (package.Src == Common.DesMachineID && Event.IsSwitchingByMouseEnabled())
                 {
                     Event.PrepareToSwitchToMachine((ID)package.Md.WheelDelta, new Point(package.Md.X, package.Md.Y));
                 }

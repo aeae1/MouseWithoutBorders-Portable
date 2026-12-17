@@ -50,6 +50,8 @@ jobs:
             .\publish-portable.ps1 -Platform x64 -Destination $out -Uncompressed:($mode -eq 'uncompressed')
             $exe = Get-Item "$out\MouseWithoutBorders.exe"
             if ($exe.VersionInfo.ProductVersion -ne $expected -or $exe.VersionInfo.ProductName -ne 'Mouse Without Borders') { throw 'Unexpected EXE metadata' }
+            python .github/scripts/check-portable.py $exe.FullName $mode
+            if ($LASTEXITCODE -ne 0) { throw 'Invalid self-contained bundle' }
             $env:DOTNET_BUNDLE_EXTRACT_BASE_DIR = Join-Path $env:RUNNER_TEMP "embedded-$mode"
             $env:DOTNET_ROOT = Join-Path $env:RUNNER_TEMP 'no-shared-runtime'
             $env:DOTNET_ROOT_X64 = $env:DOTNET_ROOT
@@ -66,8 +68,13 @@ jobs:
                 } until ($app.MainWindowTitle -eq 'Welcome to Mouse Without Borders' -or $watch.Elapsed.TotalSeconds -gt 25)
                 if ($app.MainWindowTitle -ne 'Welcome to Mouse Without Borders') { throw "Unexpected window $($app.MainWindowTitle)" }
                 $elapsed += $watch.ElapsedMilliseconds
-                $runtime = ($app.Modules | Where-Object ModuleName -eq 'coreclr.dll').FileName
-                if (!$runtime -or !$runtime.StartsWith($env:DOTNET_BUNDLE_EXTRACT_BASE_DIR, [StringComparison]::OrdinalIgnoreCase)) { throw "Runtime loaded from $runtime" }
+                # A native single-file host can link CoreCLR directly into the EXE.
+                # A separate CoreCLR module is OK only if extracted from our bundle.
+                foreach ($module in $app.Modules) {
+                  if ($module.ModuleName -eq 'coreclr.dll' -and !$module.FileName.StartsWith($env:DOTNET_BUNDLE_EXTRACT_BASE_DIR, [StringComparison]::OrdinalIgnoreCase)) {
+                    throw "External runtime loaded from $($module.FileName)"
+                  }
+                }
               } finally {
                 if (!$app.HasExited) {
                   [void]$app.CloseMainWindow()

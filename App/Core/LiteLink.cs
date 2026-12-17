@@ -15,10 +15,12 @@ internal sealed class LiteLink
     private readonly SocketStuff owner;
     private readonly TcpSk tcp;
     private readonly InputQueue queue = new();
+    private readonly HeldInput outgoing = new();
     private int stopped;
     private long lastReply, lastPing = -10000, maxDelay;
-    private readonly long[] outstanding = new long[12];
-    private int probeIndex;
+    private readonly ProbeHistory timing = new(3200);
+    internal ProbeHistory.Snapshot Timing(double now) => timing.Read(now);
+    internal ProbeHistory.Snapshot UdpChecks(double now) => motion?.Checks(now);
     private int remotePort, txEpoch, rxEpoch, buttons;
     private volatile bool capable;
     private volatile int rtt = -1, jitter;
@@ -37,7 +39,7 @@ internal sealed class LiteLink
     internal long Combined => queue.Combined;
     internal long UdpSent => Interlocked.Read(ref sent);
     internal long UdpReceived => Interlocked.Read(ref received);
-    internal bool UdpReady => motion?.Ready == true;
+    internal bool UdpReady => motion?.Ready == true && Setting.Values.LiteUdp;
     internal bool Lite => capable;
     internal volatile bool SentInput;
     private bool udpFailed, udpEnabled;
@@ -61,6 +63,27 @@ internal sealed class LiteLink
         // Never quietly lose an up event or grow an unlimited backlog.
         Fail();
         return false;
+    }
+
+    internal void CancelInput(DATA cancel) => queue.CancelInput(cancel);
+
+    private void ReleaseRemote(DATA cancel)
+    {
+        latest = null;
+        void Write(DATA frame)
+        {
+            frame.Id = Interlocked.Increment(ref Package.PackageID);
+            frame.Des = Peer;
+            owner.TcpSend(tcp, frame);
+            txEpoch = frame.Id;
+        }
+        if (cancel != null) Write(cancel);
+        // Portable 1.1.1 only clears modifiers on HideMouse. Explicitly
+        // undo the exact keys and buttons already sent to that receiver.
+        outgoing.Release(k => Write(new DATA { Type = PackageType.Keyboard, Kd = k }),
+                         m => Write(new DATA { Type = PackageType.Mouse, Md = m }));
+        buttons = 0;
+        Write(new DATA { Type = PackageType.HideMouse });
     }
 
     internal void Stop()
@@ -108,18 +131,10 @@ internal sealed class LiteLink
         else if (data.dwFlags == Pong)
         {
             long now = Environment.TickCount64;
-            // Several probes may be in flight over a high-latency connection.
-            // Only count a matching, previously unacknowledged timestamp.
-            int sample = -1;
-            for (int i = 0; i < outstanding.Length; ++i)
-            {
-                long stamp = Interlocked.Read(ref outstanding[i]);
-                if (stamp <= 0 || unchecked((int)stamp) != data.X) continue;
-                if (Interlocked.CompareExchange(ref outstanding[i], 0, stamp) != stamp) continue;
-                if (now - stamp <= 3200) sample = (int)(now - stamp);
-                break;
-            }
-            if (sample < 0) return;
+            // Use a high-resolution monotonic clock. TickCount is too coarse
+            // for distinguishing sub-millisecond LAN round trips on Windows.
+            if (!timing.Reply(data.X, ProbeHistory.Clock, out double ms)) return;
+            int sample = (int)Math.Round(ms);
             if (rtt >= 0) jitter = (jitter * 3 + Math.Abs(sample - rtt) + 2) / 4;
             rtt = sample;
             Interlocked.Exchange(ref lastReply, now);
@@ -176,6 +191,7 @@ internal sealed class LiteLink
                     continue;
                 }
                 now = Environment.TickCount64;
+                if (item.Reset) { ReleaseRemote(item.Packet); continue; }
                 long age = now - item.Queued;
                 Interlocked.Exchange(ref maxDelay, age);
                 if (age >= 1500 && item.Packet.Type is PackageType.Mouse or PackageType.Keyboard) { Fail(); break; }
@@ -222,10 +238,9 @@ internal sealed class LiteLink
             }
         }
         Interlocked.Exchange(ref lastPing, now);
-        Interlocked.Exchange(ref outstanding[probeIndex], now);
-        probeIndex = (probeIndex + 1) % outstanding.Length;
+        int token = timing.Begin(ProbeHistory.Clock);
         owner.TcpSend(tcp, new DATA { Type = PackageType.Hi, Des = Peer,
-            Md = new MOUSEDATA { dwFlags = Ping, X = unchecked((int)now), Y = udpEnabled ? motion?.Port ?? 0 : 0 } });
+            Md = new MOUSEDATA { dwFlags = Ping, X = token, Y = udpEnabled ? motion?.Port ?? 0 : 0 } });
     }
 
     // A whole inline message occupies just one slot, even for the maximum
@@ -282,6 +297,7 @@ internal sealed class LiteLink
         // queue in the reverse of the order in which they created their events.
         packet.Id = Interlocked.Increment(ref Package.PackageID);
         if (InputQueue.Move(packet) && packet.Des == Peer && buttons == 0 && InputQueue.Absolute(packet.Md)
+            && UdpReady && !Setting.Values.MoveMouseRelatively
             && motion?.Move(txEpoch, packet.Md) == true)
         {
             latest = packet;
@@ -304,7 +320,9 @@ internal sealed class LiteLink
                     else buttons &= ~(1 << b);
                 }
             }
-            if (packet.Type == PackageType.HideMouse) buttons = 0;
+            if (packet.Type == PackageType.HideMouse) { buttons = 0; outgoing.Clear(); }
+            if (packet.Type == PackageType.Keyboard || (packet.Type == PackageType.Mouse && !InputQueue.Move(packet)))
+                outgoing.Track(packet);
         }
         owner.TcpSend(tcp, packet);
     }

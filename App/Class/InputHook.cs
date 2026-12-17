@@ -336,6 +336,8 @@ namespace MouseWithoutBorders.Class
             return rv;
         }
 
+        private readonly ReturnShortcut returnShortcut = new();
+
         private int KeyboardHookProc(int nCode, int wParam, IntPtr lParam)
         {
             if (nCode < 0) return NativeMethods.CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
@@ -343,6 +345,16 @@ namespace MouseWithoutBorders.Class
             keyboardHookStruct = LParamToKeyboardHookStruct(lParam);
             if (keyboardHookStruct.DwExtraInfo == InjectionTag)
                 return NativeMethods.CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
+            // The recovery chord is deliberately independent of the optional
+            // shortcut menu. Ignore injected input and consume repeats through up.
+            if (keyboardHookStruct.VkCode == (int)VK.HOME &&
+                (keyboardHookStruct.Flags & (int)WM.LLKHF.INJECTED) == 0 &&
+                returnShortcut.Consume((keyboardHookStruct.Flags & (int)WM.LLKHF.UP) != 0,
+                    CtrlDown && altDown && !shiftDown && !winDown, EmergencyReturn.Remote, EmergencyReturn.Now))
+            {
+                ResetLastSwitchKeys();
+                return 1;
+            }
             Event.RealInputEventCount++;
             hookCallbackKeybdData.dwFlags = keyboardHookStruct.Flags;
             hookCallbackKeybdData.wVk = (short)keyboardHookStruct.VkCode;

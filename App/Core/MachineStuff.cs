@@ -34,13 +34,13 @@ internal static class MachineStuff
     private const int JUMP_PIXELS = 2;
 
 #pragma warning disable SA1307 // Accessible fields should begin with upper-case letter
-    internal static ID desMachineID;
+    internal static volatile ID desMachineID;
 #pragma warning restore SA1307
 #pragma warning disable SA1306 // Field should begin with a lower-case letter
     internal static string DesMachineName = string.Empty;
 #pragma warning restore SA1306
 #pragma warning disable SA1307 // Accessible fields should begin with upper-case letter
-    internal static ID newDesMachineID;
+    internal static volatile ID newDesMachineID;
     internal static ID newDesMachineIdEx;
     internal static ID dropMachineID;
     internal static long lastJump = Common.GetTick();

@@ -147,14 +147,15 @@ internal static class Event
 
     internal static bool IsSwitchingByMouseEnabled()
     {
-        return (EasyMouseOption)Setting.Values.EasyMouse == EasyMouseOption.Enable || InputHook.EasyMouseKeyDown;
+        return EmergencyReturn.CanSwitch &&
+            ((EasyMouseOption)Setting.Values.EasyMouse == EasyMouseOption.Enable || InputHook.EasyMouseKeyDown);
     }
 
     internal static void PrepareToSwitchToMachine(ID newDesMachineID, Point desMachineXY)
     {
         Logger.LogDebug($"PrepareToSwitchToMachine: newDesMachineID = {newDesMachineID}, desMachineXY = {desMachineXY}");
 
-        if (((Common.GetTick() - MachineStuff.lastJump < 100) && (Common.GetTick() - MachineStuff.lastJump > 0)) || MachineStuff.desMachineID == ID.ALL)
+        if (!EmergencyReturn.CanSwitch || ((Common.GetTick() - MachineStuff.lastJump < 100) && (Common.GetTick() - MachineStuff.lastJump > 0)) || MachineStuff.desMachineID == ID.ALL)
         {
             Logger.LogDebug("PrepareToSwitchToMachine: lastJump");
             return;
@@ -200,7 +201,7 @@ internal static class Event
             }
 
             // Change des machine
-            if (MachineStuff.desMachineID != newDesMachineID)
+            if (EmergencyReturn.CanSwitch && MachineStuff.desMachineID != newDesMachineID)
             {
                 Logger.LogDebug("MouseEvent: Switching to new machine:" + newDesMachineName);
 

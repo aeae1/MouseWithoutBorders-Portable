@@ -9,7 +9,7 @@ namespace MouseWithoutBorders.Core;
 // in an input callback. A full reliable queue fails the session closed.
 internal sealed class InputQueue
 {
-    internal readonly record struct Entry(DATA Packet, long Queued, byte[] Inline = null);
+    internal readonly record struct Entry(DATA Packet, long Queued, byte[] Inline = null, bool Reset = false);
     private readonly Entry[] entries;
     private int first, count;
     private bool stopped;
@@ -77,12 +77,41 @@ internal sealed class InputQueue
         }
     }
 
+    private Entry? reset;
+
+    // Reserve a priority slot independent of the bounded queue. Compact in
+    // logical order so wraparound cannot overwrite an unread control frame.
+    internal void CancelInput(DATA cancel)
+    {
+        lock (entries)
+        {
+            if (stopped) return;
+            int kept = 0;
+            for (int i = 0; i < count; ++i)
+            {
+                Entry item = entries[(first + i) % entries.Length];
+                if (LiteLink.Barrier(item.Packet.Type) && item.Packet.Type != PackageType.ByeBye) continue;
+                entries[(first + kept++) % entries.Length] = item;
+            }
+            for (int i = kept; i < count; ++i) entries[(first + i) % entries.Length] = default;
+            count = kept;
+            reset = new Entry(cancel?.Snapshot() ?? reset?.Packet, Environment.TickCount64, Reset: true);
+            Monitor.Pulse(entries);
+        }
+    }
+
     internal bool Take(int wait, out Entry entry)
     {
         lock (entries)
         {
-            if (!stopped && count == 0 && wait > 0) Monitor.Wait(entries, wait);
+            if (!stopped && reset == null && count == 0 && wait > 0) Monitor.Wait(entries, wait);
             entry = default;
+            if (!stopped && reset.HasValue)
+            {
+                entry = reset.Value;
+                reset = null;
+                return true;
+            }
             if (stopped || count == 0) return false;
             entry = entries[first];
             entries[first] = default;
@@ -97,6 +126,7 @@ internal sealed class InputQueue
         lock (entries)
         {
             stopped = true;
+            reset = null;
             Array.Clear(entries);
             count = 0;
             Monitor.PulseAll(entries);

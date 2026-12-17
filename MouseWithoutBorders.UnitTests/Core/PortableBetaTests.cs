@@ -1,0 +1,101 @@
+// Licensed under the MIT license.
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using MouseWithoutBorders.Core;
+
+namespace MouseWithoutBorders.UnitTests.Core;
+
+[TestClass]
+public sealed class PortableBetaTests
+{
+    [TestMethod]
+    public void ReturnShortcutStaysLocalAndSwallowsRepeatAndUp()
+    {
+        var chord = new ReturnShortcut();
+        int fired = 0;
+        void Return() => fired++;
+        Assert.IsFalse(chord.Consume(false, true, false, Return));
+        Assert.IsFalse(chord.Consume(false, false, true, Return));
+        Assert.IsTrue(chord.Consume(false, true, true, Return));
+        Assert.IsTrue(chord.Consume(false, true, false, Return));
+        Assert.IsTrue(chord.Consume(true, false, false, Return));
+        Assert.IsFalse(chord.Consume(true, false, false, Return));
+        Assert.AreEqual(1, fired);
+        Assert.IsFalse(EmergencyReturn.IsRemote((ID)1, ID.NONE, (ID)1));
+        Assert.IsTrue(EmergencyReturn.IsRemote(ID.ALL, (ID)1, (ID)1));
+        Assert.IsTrue(EmergencyReturn.IsRemote((ID)1, (ID)2, (ID)1));
+    }
+
+    [TestMethod]
+    public void EmergencyFlushOvertakesEvenAFullWrappedQueue()
+    {
+        var q = new InputQueue(4);
+        q.Push(new DATA { Type = PackageType.Keyboard });
+        q.Push(new DATA { Type = PackageType.Mouse });
+        Assert.IsTrue(q.Take(0, out _));
+        q.Push(new DATA { Type = PackageType.Heartbeat });
+        q.Push(new DATA { Type = PackageType.Keyboard });
+        q.Push(new DATA { Type = PackageType.ClipboardAsk });
+        Assert.IsFalse(q.Push(new DATA { Type = PackageType.Hi }));
+        var cancel = new DATA { Type = PackageType.ClipboardDragDropEnd, Machine2 = (ID)18 };
+        q.CancelInput(cancel);
+        cancel.Machine2 = ID.NONE;
+        Assert.IsTrue(q.Take(0, out var reset));
+        Assert.IsTrue(reset.Reset);
+        Assert.AreEqual((ID)18, reset.Packet.Machine2);
+        Assert.IsTrue(q.Take(0, out var a));
+        Assert.AreEqual(PackageType.Heartbeat, a.Packet.Type);
+        Assert.IsTrue(q.Take(0, out var b));
+        Assert.AreEqual(PackageType.ClipboardAsk, b.Packet.Type);
+        Assert.IsFalse(q.Take(0, out _));
+    }
+
+    [TestMethod]
+    public void RoundTripsUseNearestRankAcrossSixtySeconds()
+    {
+        var p = new ProbeHistory(3200);
+        for (int i = 1; i <= 100; i++)
+        {
+            int token = p.Begin(i * 400);
+            Assert.IsTrue(p.Reply(token, i * 400 + i - 0.25, out _));
+            Assert.IsFalse(p.Reply(token, i * 400 + i, out _));
+        }
+        var result = p.Read(40500);
+        Assert.AreEqual(49.75, result.Percentile(50)!.Value);
+        Assert.AreEqual(94.75, result.Percentile(95)!.Value);
+        Assert.AreEqual(98.75, result.Percentile(99)!.Value);
+        Assert.IsNull(p.Read(101000).Percentile(95));
+    }
+
+    [TestMethod]
+    public void PendingProbesAndDisabledUdpCannotInflateLoss()
+    {
+        var probes = new ProbeHistory(750);
+        Assert.IsNull(probes.Read(0).Loss);
+        int a = probes.Begin(0), b = probes.Begin(300);
+        Assert.IsTrue(probes.Reply(b, 301, out _));
+        Assert.AreEqual(0d, probes.Read(500).Loss!.Value);
+        Assert.AreEqual(50d, probes.Read(800).Loss!.Value);
+        Assert.IsFalse(probes.Reply(a, 820, out _));
+        probes.Reset();
+        int c = probes.Begin(900);
+        Assert.IsFalse(probes.Reply(b, 905, out _));
+        Assert.IsTrue(probes.Reply(c, 908, out _));
+        Assert.AreEqual(1, probes.Read(1000).Total);
+        for (int i = 0; i < 400; i++) probes.Begin(1100 + 300 * i);
+        Assert.IsFalse(probes.Reply(c, 120000, out _));
+        Assert.IsTrue(probes.Read(120000).Total <= 201);
+    }
+
+    [TestMethod]
+    public void BetaUpgradeOrderExcludesTheSeparateLiteChannel()
+    {
+        const string json = """
+            [{"tag_name":"mwb-v1.2.0-lite-beta.7","draft":false,"prerelease":true},
+             {"tag_name":"mwb-v1.2.0-beta.12","draft":false,"prerelease":true},
+             {"tag_name":"mwb-v1.2.0-rc.1","draft":false,"prerelease":true}]
+            """;
+        Assert.AreEqual("mwb-v1.2.0-rc.1", ManualUpdates.SelectNewer(json, "1.2.0-beta.1"));
+        Assert.IsNull(ManualUpdates.SelectNewer(json, "1.1.1"));
+        Assert.IsNull(ManualUpdates.SelectNewer(json, "1.2.0-rc.2"));
+    }
+}

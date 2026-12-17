@@ -128,6 +128,13 @@ internal sealed class HeldInput
         }
     }
 
+    internal void Clear()
+    {
+        keys.Clear();
+        buttons.Clear();
+        source = null;
+    }
+
     internal void Release(Action<KEYBDDATA> keyUp, Action<MOUSEDATA> buttonUp)
     {
         source = null;

@@ -41,6 +41,17 @@ internal static partial class DragDrop
         }
     }
 
+    internal static DATA CancelForReturn()
+    {
+        lock (cancelSync)
+        {
+            DATA cancel = null;
+            if (HandleCancelMouse(WM.WM_RBUTTONDOWN, packet => cancel = packet))
+                consumeRightUp = false; // Keyboard request, no physical right-button down.
+            return cancel;
+        }
+    }
+
     internal static bool ReceiveDragCancellation(DATA packet, Action hide = null)
     {
         if (packet.Machine3 != (ID)CancelDragMarker) return false;
