@@ -24,6 +24,7 @@ internal partial class Machine
         statusClient = client; statusServer = server;
         if (client is Class.SocketStatus.Connected or Class.SocketStatus.Handshaking ||
             server is Class.SocketStatus.Connected or Class.SocketStatus.Handshaking) Editable = false;
+        else Editable = MachineEnabled && !LocalHost;
         UpdateStatusPresentation();
     }
 

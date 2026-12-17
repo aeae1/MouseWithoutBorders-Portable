@@ -93,6 +93,44 @@ public sealed class FolderTransferTests
         Assert.AreEqual("unfinished", File.ReadAllText(Path.Combine(source, "second.txt")));
     }
     [TestMethod]
+    public void CancellingSiblingLeavesCompletedEmptyFolders()
+    {
+        Directory.CreateDirectory(Path.Combine(source, "KeepEmpty"));
+        File.WriteAllText(Path.Combine(source, "cancel.txt"), "cancel");
+        Assert.IsTrue(DurableTransfers.AcceptManifest("PEER", Manifest()));
+        foreach (var dir in DurableTransfers.Jobs.Where(j => j.IsDirectory)) Receive(dir, Array.Empty<byte>());
+        DurableTransfers.Change(DurableTransfers.Jobs.Single(j => !j.IsDirectory), "cancel");
+        DurableTransfers.RunMaintenanceForTests();
+        Assert.IsTrue(Directory.Exists(Path.Combine(DurableTransfers.Groups.Single().Folder, "KeepEmpty")));
+    }
+
+    [TestMethod]
+    public void SpentDropsMakeSpaceWithoutRemovingPendingPermissions()
+    {
+        var path = Path.Combine(root, "journal.json");
+        var saved = TransferJournal.Load(path);
+        for (int n = 1; n <= 255; n++)
+            saved.Drops.Add(new TransferDrop { Peer = "PEER", Folder = destination, Offer = 1000 + n, Accepted = true });
+        saved.Save(path);
+        DurableTransfers.ReloadJournalForTests();
+        DurableTransfers.RememberDrop(3000, "PEER", destination);
+        var drops = TransferJournal.Load(path).Drops;
+        Assert.AreEqual(256, drops.Count);
+        Assert.IsTrue(drops.Any(d => d.Offer == 37 && !d.Accepted));
+        Assert.IsTrue(drops.Any(d => d.Offer == 3000));
+    }
+
+    [TestMethod]
+    public void InstallCannotOrphanPendingReceiverData()
+    {
+        string existing = Path.Combine(destination, "MouseWithoutBorders.transfers.json");
+        File.Copy(Path.Combine(root, "journal.json"), existing);
+        var before = File.ReadAllBytes(existing);
+        Assert.ThrowsException<IOException>(() => DurableTransfers.CopyRecoveryTo(destination));
+        CollectionAssert.AreEqual(before, File.ReadAllBytes(existing));
+    }
+
+    [TestMethod]
     public void CancellingBeforeAnyFileStartsRemovesReservedFolderImmediately()
     {
         File.WriteAllText(Path.Combine(source, "file.txt"), "data");

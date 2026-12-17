@@ -3,7 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
-using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 
@@ -93,6 +93,9 @@ internal sealed class DATA
         }
     }
 
+    // No references in the wire layout. Hooks reuse their mutable packet.
+    internal DATA Snapshot() => (DATA)MemberwiseClone();
+
     public DATA()
     {
     }
@@ -102,22 +105,23 @@ internal sealed class DATA
         Bytes = initialData;
     }
 
+    // This explicit-layout class contains only blittable fields. Keep the
+    // span inside instance methods, rooted at the first field, and never pin
+    // or marshal the whole object on the mouse path.
+    private Span<byte> Wire => MemoryMarshal.CreateSpan(ref Unsafe.As<PackageType, byte>(ref Type), Package.PACKAGE_SIZE_EX);
+    internal int WireSize => IsBigPackage ? Package.PACKAGE_SIZE_EX : Package.PACKAGE_SIZE;
+    internal void CopyTo(Span<byte> destination) => Wire[..WireSize].CopyTo(destination);
+
     internal byte[] Bytes
     {
-        get
-        {
-            byte[] buf = new byte[IsBigPackage ? Package.PACKAGE_SIZE_EX : Package.PACKAGE_SIZE];
-            Array.Copy(StructToBytes(this), buf, IsBigPackage ? Package.PACKAGE_SIZE_EX : Package.PACKAGE_SIZE);
-
-            return buf;
-        }
-
+        get => Wire[..WireSize].ToArray();
         set
         {
-            Debug.Assert(value.Length <= Package.PACKAGE_SIZE_EX, "Length > package size");
-            byte[] buf = new byte[Package.PACKAGE_SIZE_EX];
-            Array.Copy(value, buf, value.Length);
-            BytesToStruct(buf, this);
+            ArgumentNullException.ThrowIfNull(value);
+            if (value.Length > Package.PACKAGE_SIZE_EX) throw new ArgumentException("Invalid frame size.");
+            var bytes = Wire;
+            value.AsSpan().CopyTo(bytes);
+            bytes[value.Length..].Clear();
         }
     }
 
@@ -130,21 +134,5 @@ internal sealed class DATA
                     PackageType.Hello or PackageType.Awake or PackageType.Heartbeat or PackageType.Heartbeat_ex or PackageType.Handshake or PackageType.HandshakeAck or PackageType.ClipboardPush or PackageType.Clipboard or PackageType.ClipboardAsk or PackageType.ClipboardImage or PackageType.ClipboardText or PackageType.ClipboardDataEnd => true,
                     _ => (Type & PackageType.Matrix) == PackageType.Matrix,
                 };
-    }
-
-    private byte[] StructToBytes(object structObject)
-    {
-        byte[] bytes = new byte[Package.PACKAGE_SIZE_EX];
-        GCHandle bHandle = GCHandle.Alloc(bytes, GCHandleType.Pinned);
-        Marshal.StructureToPtr(structObject, Marshal.UnsafeAddrOfPinnedArrayElement(bytes, 0), false);
-        bHandle.Free();
-        return bytes;
-    }
-
-    private void BytesToStruct(byte[] value, object structObject)
-    {
-        GCHandle bHandle = GCHandle.Alloc(value, GCHandleType.Pinned);
-        Marshal.PtrToStructure(Marshal.UnsafeAddrOfPinnedArrayElement(value, 0), structObject);
-        bHandle.Free();
     }
 }

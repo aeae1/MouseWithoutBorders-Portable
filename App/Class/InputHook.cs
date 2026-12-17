@@ -39,7 +39,7 @@ namespace MouseWithoutBorders.Class
             internal NativeMethods.POINT Pt;
             internal int Hwnd;
             internal int WHitTestCode;
-            internal int DwExtraInfo;
+            internal IntPtr DwExtraInfo;
         }
 
         // http://msdn.microsoft.com/en-us/library/ms644970(VS.85).aspx
@@ -50,7 +50,7 @@ namespace MouseWithoutBorders.Class
             internal int MouseData;
             internal int Flags;
             internal int Time;
-            internal int DwExtraInfo;
+            internal IntPtr DwExtraInfo;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -60,7 +60,7 @@ namespace MouseWithoutBorders.Class
             internal int ScanCode;
             internal int Flags;
             internal int Time;
-            internal int DwExtraInfo;
+            internal IntPtr DwExtraInfo;
         }
 
         internal event MouseEvHandler MouseEvent;
@@ -81,15 +81,20 @@ namespace MouseWithoutBorders.Class
         private static bool altDown;
         private static bool shiftDown;
 
-        internal static bool RealData { get; set; } = true;
-
-        internal static int SkipMouseUpCount { get; set; }
+        // A tag travels with each SendInput event. An injection failure cannot
+        // mask the next physical event on either hook.
+        internal static readonly IntPtr InjectionTag = new(Random.Shared.Next(1, int.MaxValue));
 
         internal static bool SkipMouseUpDown { get; set; }
 
         internal static bool CtrlDown { get; private set; }
 
-        internal static bool EasyMouseKeyDown { get; set; }
+        internal static bool EasyMouseKeyDown => (EasyMouseOption)Setting.Values.EasyMouse switch
+        {
+            EasyMouseOption.Ctrl => CtrlDown,
+            EasyMouseOption.Shift => shiftDown,
+            _ => false,
+        };
 
         internal InputHook()
         {
@@ -212,21 +217,16 @@ namespace MouseWithoutBorders.Class
 
         private int MouseHookProc(int nCode, int wParam, IntPtr lParam)
         {
+            if (nCode < 0) return NativeMethods.CallNextHookEx(hMouseHook, nCode, wParam, lParam);
             int rv = 1, dx = 0, dy = 0;
             bool local = false;
             Event.InputEventCount++;
 
             try
             {
-                if (!RealData)
-                {
-                    RealData = true;
-
-                    // Common.Log("MouseHookProc: Not real data!");
-                    // return rv;
-                    rv = NativeMethods.CallNextHookEx(hMouseHook, nCode, wParam, lParam);
-                }
-                else
+                mouseHookStruct = LParamToMouseLLHookStruct(lParam);
+                if (mouseHookStruct.DwExtraInfo == InjectionTag)
+                    return NativeMethods.CallNextHookEx(hMouseHook, nCode, wParam, lParam);
                 {
                     Event.RealInputEventCount++;
 
@@ -241,14 +241,6 @@ namespace MouseWithoutBorders.Class
 
                     if (nCode >= 0 && MouseEvent != null)
                     {
-                        if (wParam == WM.WM_LBUTTONUP && SkipMouseUpCount > 0)
-                        {
-                            Logger.LogDebug($"{nameof(SkipMouseUpCount)}: {SkipMouseUpCount}.");
-                            SkipMouseUpCount--;
-                            rv = NativeMethods.CallNextHookEx(hMouseHook, nCode, wParam, lParam);
-                            return rv;
-                        }
-
                         if ((wParam == WM.WM_LBUTTONUP || wParam == WM.WM_LBUTTONDOWN) && SkipMouseUpDown)
                         {
                             rv = NativeMethods.CallNextHookEx(hMouseHook, nCode, wParam, lParam);
@@ -258,7 +250,6 @@ namespace MouseWithoutBorders.Class
                         // A cancel click must not reach Explorer or the remote mouse stream.
                         if (DragDrop.HandleCancelMouse(wParam)) return 1;
 
-                        mouseHookStruct = LParamToMouseLLHookStruct(lParam);
                         hookCallbackMouseData.dwFlags = wParam;
 
                         // Use WheelDelta to store XBUTTON1/XBUTTON2 data.
@@ -347,15 +338,12 @@ namespace MouseWithoutBorders.Class
 
         private int KeyboardHookProc(int nCode, int wParam, IntPtr lParam)
         {
+            if (nCode < 0) return NativeMethods.CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
             Event.InputEventCount++;
-            if (!RealData)
-            {
-                return NativeMethods.CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
-            }
-
-            Event.RealInputEventCount++;
-
             keyboardHookStruct = LParamToKeyboardHookStruct(lParam);
+            if (keyboardHookStruct.DwExtraInfo == InjectionTag)
+                return NativeMethods.CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
+            Event.RealInputEventCount++;
             hookCallbackKeybdData.dwFlags = keyboardHookStruct.Flags;
             hookCallbackKeybdData.wVk = (short)keyboardHookStruct.VkCode;
 
@@ -383,7 +371,6 @@ namespace MouseWithoutBorders.Class
         {
             if ((flags & (int)WM.LLKHF.UP) == (int)WM.LLKHF.UP)
             {
-                EasyMouseKeyDown = false;
 
                 switch ((VK)vkCode)
                 {
@@ -403,6 +390,7 @@ namespace MouseWithoutBorders.Class
                         break;
 
                     case VK.LSHIFT:
+                    case VK.RSHIFT:
                         shiftDown = false;
                         break;
 
@@ -412,7 +400,6 @@ namespace MouseWithoutBorders.Class
             }
             else
             {
-                UpdateEasyMouseKeyDown((VK)vkCode);
 
                 switch ((VK)vkCode)
                 {
@@ -432,6 +419,7 @@ namespace MouseWithoutBorders.Class
                         break;
 
                     case VK.LSHIFT:
+                    case VK.RSHIFT:
                         shiftDown = true;
                         break;
 
@@ -473,14 +461,6 @@ namespace MouseWithoutBorders.Class
             }
 
             return true;
-        }
-
-        private void UpdateEasyMouseKeyDown(VK vkCode)
-        {
-            EasyMouseOption easyMouseOption = (EasyMouseOption)Setting.Values.EasyMouse;
-
-            EasyMouseKeyDown = (easyMouseOption == EasyMouseOption.Ctrl && (vkCode == VK.LCONTROL || vkCode == VK.RCONTROL))
-                || (easyMouseOption == EasyMouseOption.Shift && (vkCode == VK.LSHIFT || vkCode == VK.RSHIFT));
         }
 
         private static long lastHotKeyLockMachine;
@@ -675,7 +655,7 @@ namespace MouseWithoutBorders.Class
 
         internal void ResetLastSwitchKeys()
         {
-            CtrlDown = winDown = altDown = false;
+            CtrlDown = winDown = altDown = shiftDown = false;
         }
     }
 }

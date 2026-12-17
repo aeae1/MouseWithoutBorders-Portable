@@ -9,6 +9,7 @@ param(
     [Parameter(Mandatory = $true)]
     [string] $Destination,
 
+    [switch] $Uncompressed,
     [switch] $NoRestore
 )
 
@@ -41,13 +42,14 @@ $arguments = @(
     $projectPath,
     '/t:Publish',
     '/m',
+    '/v:minimal',
     "/p:Configuration=$Configuration",
     "/p:Platform=$Platform",
     "/p:RuntimeIdentifier=$runtimeIdentifier",
     '/p:SelfContained=true',
     '/p:PublishSingleFile=true',
     '/p:IncludeNativeLibrariesForSelfExtract=true',
-    '/p:EnableCompressionInSingleFile=true',
+    "/p:EnableCompressionInSingleFile=$(-not $Uncompressed)",
     '/p:PublishTrimmed=false',
     '/p:PublishReadyToRun=false',
     '/p:DebugSymbols=false',
@@ -71,7 +73,7 @@ if ($publishedFiles.Count -ne 1 -or $publishedFiles[0].Name -ne 'MouseWithoutBor
     throw "Portable publish must contain exactly MouseWithoutBorders.exe. Found: $($publishedNames -join ', ')"
 }
 
-if ($publishedFiles[0].Length -lt 1MB) {
+if ($publishedFiles[0].Length -lt 20MB) {
     throw 'The portable executable is unexpectedly small and may not contain the .NET runtime.'
 }
 

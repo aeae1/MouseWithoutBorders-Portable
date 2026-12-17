@@ -21,7 +21,6 @@ using System.IO.Pipes;
 using System.Linq;
 using System.Security.Authentication.ExtendedProtection;
 using System.Security.Principal;
-using System.ServiceProcess;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -47,14 +46,6 @@ namespace MouseWithoutBorders.Class
 {
     internal static class Program
     {
-#if STANDALONE
-        private static readonly string ServiceName = "MouseWithoutBorders.Service";
-#else
-        private static readonly string ServiceName = "PowerToys.MWB.Service";
-#endif
-
-        private static readonly string ServiceModeArg = "UseService";
-
         public static bool ShowServiceModeErrorTooltip;
 
         [STAThread]
@@ -120,46 +111,8 @@ namespace MouseWithoutBorders.Class
 
                 Logger.Log(Environment.CommandLine);
 
-                bool serviceMode = firstArg == ServiceModeArg;
-
-                if (PowerToys.GPOWrapper.GPOWrapper.GetConfiguredMwbAllowServiceModeValue() == PowerToys.GPOWrapper.GpoRuleConfigured.Disabled)
-                {
-                    if (runningAsSystem)
-                    {
-                        Logger.Log("Can't run as a service. It's not allowed according to GPO policy. Please contact your systems administrator.");
-                        return;
-                    }
-
-                    serviceMode = false;
-                }
-
-                // If we're started from the .dll module or from the service process, we should
-                // assume the service mode.
-                if (serviceMode && !runningAsSystem)
-                {
-                    try
-                    {
-                        var sc = new ServiceController(ServiceName);
-                        sc.Start();
-                        return;
-                    }
-                    catch (Exception ex)
-                    {
-                        Logger.Log("Couldn't start the service. Will try to continue as not a service.");
-                        Logger.Log(ex);
-                        ShowServiceModeErrorTooltip = true;
-                        serviceMode = false;
-                        Setting.Values.UseService = false;
-                    }
-                }
-
-                if (serviceMode || runningAsSystem)
-                {
-                    if (args.Length > 2)
-                    {
-                        SettingsHelper.UserLocalAppDataPath = args[2].Trim();
-                    }
-                }
+                // Portable is a desktop-only process. No service, even with legacy arguments.
+                if (runningAsSystem) return;
 
                 ShutdownWithPowerToys.WaitForPowerToysRunner(etwTrace);
 

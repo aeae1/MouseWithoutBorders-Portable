@@ -64,6 +64,13 @@ internal static partial class DurableTransfers
         {
             if (preparations.Any(p => !p.Sending && p.Offer == offer && SamePeer(p.Peer, peer) && p.Cancelled)) throw new OperationCanceledException("Transfer preparation was cancelled.");
             journal.Drops.RemoveAll(d => DateTime.UtcNow - d.Created > TimeSpan.FromDays(1));
+            if (journal.Drops.Count >= 256)
+            {
+                // Consumed offers are no longer permissions to create files.
+                // Keep pending drops and evict the oldest spent record first.
+                var spent = journal.Drops.Where(d => d.Accepted).MinBy(d => d.Created);
+                if (spent != null) journal.Drops.Remove(spent);
+            }
             if (journal.Drops.Count >= 256) throw new IOException("Too many pending drops. Try again later.");
             journal.Drops.Add(new TransferDrop { Offer = offer, Peer = peer, Folder = folder });
             Save();
@@ -277,7 +284,7 @@ internal static partial class DurableTransfers
     internal static TransferJob[] ReadyJobs(IEnumerable<TransferJob> jobs)
     {
         var all = jobs.ToArray();
-        int slots = Math.Max(0, 4 - all.Count(j => j.Sending && j.Running));
+        int slots = Math.Max(0, TransferPacing.Slots - all.Count(j => j.Sending && j.Running));
         var ready = all.Where(j => j.Sending && !j.Running && !j.CommandRunning && j.State == "Waiting" && j.PendingAction == null && j.RetryAfter <= DateTime.UtcNow);
         var normal = OrderedJobs(ready.Where(j => !j.Deferred)).OrderBy(j => j.RootOrder == 0 ? j.Order : j.RootOrder).ThenBy(j => j.Order).Take(slots).ToArray();
         if (normal.Length > 0 || all.Any(j => j.Sending && (j.Running || (!j.Deferred && j.State == "Waiting")))) return normal;
@@ -297,7 +304,13 @@ internal static partial class DurableTransfers
         lock (Sync)
         {
             if (journal == null) return;
-            journal.Save(Path.Combine(directory, "MouseWithoutBorders.transfers.json"));
+            string path = Path.Combine(directory, "MouseWithoutBorders.transfers.json");
+            var prior = TransferJournal.Load(path);
+            if (prior.Jobs.Any(j => !j.Terminal || j.CleanupPending) || prior.Groups.Any(g => g.CleanupPending)
+                || prior.Drops.Any(d => !d.Accepted && DateTime.UtcNow - d.Created <= TimeSpan.FromDays(1)))
+                throw new IOException("This installation has unfinished transfers. Finish them or choose a separate folder.");
+            if (journal.Jobs.Count != 0 || journal.Groups.Count != 0 || journal.Receipts.Count != 0 || journal.Drops.Count != 0)
+                journal.Save(path);
         }
     }
 
@@ -374,7 +387,10 @@ internal static partial class DurableTransfers
         long offset = reply.Offset;
         if (offset < 0 || offset > job.Length) throw new InvalidDataException("Invalid resume offset.");
         source.Position = 0;
-        if (TransferJournal.HashStream(source, offset, token) != reply.Hash)
+        string Prefix() => TransferJournal.HashStream(source, offset, token);
+        string verified = offset > 0 && reply.PrefixProgress
+            ? Work(connection.Output, Prefix, token, job.Attempt) : Prefix();
+        if (verified != reply.Hash)
         {
             TransferWire.Write(connection.Output, new TransferMessage { Op = "Reset", Id = job.Id });
             RequireOk(ReadReply(connection.Input)); offset = 0;
@@ -390,7 +406,7 @@ internal static partial class DurableTransfers
             source.ReadExactly(buffer.AsSpan(0, size));
             TransferWire.Write(connection.Output, new TransferMessage { Op = "Chunk", Id = job.Id, Offset = offset,
                 Size = size, Hash = Convert.ToHexString(SHA256.HashData(buffer.AsSpan(0, size))) });
-            connection.Output.Write(buffer, 0, size); FileTransferEngine.WritePadding(connection.Output, size);
+            TransferPacing.Write(connection.Output, buffer.AsSpan(0, size), token); FileTransferEngine.WritePadding(connection.Output, size);
             reply = ReadReply(connection.Input);
             if (HandleState(job, reply)) return;
             RequireOk(reply);
@@ -616,12 +632,17 @@ internal static partial class DurableTransfers
             string prefix = Work(output, () => { file.Position = 0; return TransferJournal.HashStream(file, offset, token); }, token, job.Attempt);
             file.Position = offset;
             lock (Sync) { job.Bytes = offset; if (job.State == "Waiting") job.State = "Transferring"; Save(); }
-            TransferWire.Write(output, new TransferMessage { Op = "Ok", Offset = offset, Hash = prefix });
+            TransferWire.Write(output, new TransferMessage { Op = "Ok", Offset = offset, Hash = prefix, PrefixProgress = true });
             var clock = Stopwatch.StartNew(); long startedAt = offset;
             byte[] buffer = new byte[(int)Math.Min(TransferWire.Chunk, Math.Max(1, job.Length))];
             while (true)
             {
                 var message = TransferWire.Read(input);
+                if (message.Op == "Working" && offset > 0 && file.Position == offset)
+                {
+                    token.ThrowIfCancellationRequested();
+                    continue;
+                }
                 (policy ?? (() => CheckPolicy(false)))(); token.ThrowIfCancellationRequested();
                 if (message.Id != job.Id) throw new InvalidDataException("Wrong file identity.");
                 if (message.Op == "Reset")
@@ -649,6 +670,7 @@ internal static partial class DurableTransfers
                 if (Convert.ToHexString(SHA256.HashData(bytes)) != message.Hash) throw new InvalidDataException("File chunk checksum mismatch.");
                 CheckSpace(job, immediateBytes: bytes.Length);
                 file.Write(bytes); file.Flush(true); offset += bytes.Length;
+                LinkMetrics.Transfer(bytes.Length);
                 lock (Sync) { job.Bytes = offset; job.Updated = DateTime.UtcNow; SaveProgress(); }
                 double elapsed = clock.Elapsed.TotalSeconds;
                 if (elapsed >= 0.5) { double speed = (offset - startedAt) / elapsed; job.Speed = job.Speed == 0 ? speed : job.Speed * 0.65 + speed * 0.35; clock.Restart(); startedAt = offset; }
@@ -676,10 +698,17 @@ internal static partial class DurableTransfers
             string shortened = stem[..count]; if (char.IsHighSurrogate(shortened[^1])) shortened = shortened[..^1];
             string candidate = Path.Combine(job.Folder, shortened + suffix + extension);
             if (File.Exists(candidate) || Directory.Exists(candidate)) continue;
-            lock (Sync) { job.Destination = candidate; Save(); }
-            try { File.Move(job.Partial, candidate, overwrite: false); }
-            catch (IOException) when (File.Exists(job.Partial) && (File.Exists(candidate) || Directory.Exists(candidate))) { continue; }
-            lock (Sync) { MarkCompleted(job); Save(); }
+            lock (Sync)
+            {
+                job.Attempt?.Token.ThrowIfCancellationRequested();
+                if (job.State is "Cancelled" or "Paused") throw new OperationCanceledException();
+                job.Destination = candidate;
+                Save();
+                try { File.Move(job.Partial, candidate, overwrite: false); }
+                catch (IOException) when (File.Exists(job.Partial) && (File.Exists(candidate) || Directory.Exists(candidate))) { continue; }
+                MarkCompleted(job);
+                Save();
+            }
             return;
         }
         throw new IOException("Too many duplicate filenames.");

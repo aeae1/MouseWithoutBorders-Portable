@@ -241,7 +241,7 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
         private readonly TransferArrowButton up = new(true), down = new(false);
         private (string Up, string Down) adjacent;
         private TransferJob root;
-        private void Move(bool before) { try { DurableTransfers.MoveQueue(root, before ? adjacent.Up : adjacent.Down, true, before); } catch (Exception e) { MessageBox.Show(this, e.Message, "Queue changed"); } }
+        private void MoveInQueue(bool before) { try { DurableTransfers.MoveQueue(root, before ? adjacent.Up : adjacent.Down, true, before); } catch (Exception e) { MessageBox.Show(this, e.Message, "Queue changed"); } }
         private readonly Button title = new() { TextAlign = ContentAlignment.MiddleLeft, FlatStyle = FlatStyle.Flat, AutoEllipsis = true };
         private readonly Label totals = new() { AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
         private readonly ProgressBar progress = new() { Maximum = 1000 };
@@ -256,7 +256,7 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
         internal GroupRow(string groupId, TransferIconCache icons, Action changed)
         {
             id = groupId; this.icons = icons; Margin = new Padding(8, 0, 8, 0); GroupBoundary = true;
-            up.Click += (_, _) => Move(true); down.Click += (_, _) => Move(false);
+            up.Click += (_, _) => MoveInQueue(true); down.Click += (_, _) => MoveInQueue(false);
             title.FlatAppearance.BorderSize = 0; expand.FlatAppearance.BorderSize = 0;
             Controls.AddRange(new Control[] { title, expand, icon, totals, progress, pause, up, down, cancel, previous, next, Items });
             title.Click += (_, _) => { Expanded = !Expanded; changed(); };
@@ -361,7 +361,7 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
             tips.SetToolTip(title, title.Text);
             Controls.AddRange(new Control[] { title, icon, progress, pause, up, down, cancel, status, detail });
             pause.Click += (_, _) => TransferAction(() => DurableTransfers.Change(job, job.State is "Paused" or "Error" ? "resume" : "pause"));
-            up.Click += (_, _) => Move(true); down.Click += (_, _) => Move(false);
+            up.Click += (_, _) => MoveInQueue(true); down.Click += (_, _) => MoveInQueue(false);
             cancel.Click += (_, _) => TransferAction(() => DurableTransfers.Change(job, "cancel"));
             SizeChanged += (_, _) => LayoutRow();
             DpiChangedAfterParent += (_, _) => LayoutRow();
@@ -384,7 +384,7 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
             progress.SetBounds(0, y + Units(this, 3), Width, Units(this, 8));
             if (Height != progress.Bottom + Units(this, 8)) Height = progress.Bottom + Units(this, 8);
         }
-        private void Move(bool before)
+        private void MoveInQueue(bool before)
         { try { DurableTransfers.MoveQueue(job, before ? adjacent.Up : adjacent.Down, false, before); } catch (Exception e) { MessageBox.Show(this, e.Message, "Queue changed"); } }
         internal void RefreshStatus((string Up, string Down) adjacent)
         {

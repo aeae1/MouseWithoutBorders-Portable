@@ -119,6 +119,43 @@ public sealed class PortableApplicationTests
         }
     }
 
+    [TestMethod]
+    public void PreserveInstalled111SettingsButTreatCopiedLiteSettingsAsPortable()
+    {
+        WithTemporarySettingsPath(path =>
+        {
+            var original = new MouseWithoutBordersSettings { AppMode = "Installed" };
+            original.Properties.SecurityKey.Value = "same-key";
+            var doc = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(original, SettingsUtils.SerializerOptions))!.AsObject();
+            doc.Remove("liteInstall");
+            File.WriteAllText(path, doc.ToJsonString());
+            Assert.IsTrue(PortableApplication.IsPortableInstallation(PortableSettingsStore.Read(path)));
+            doc["liteInstall"] = true;
+            File.WriteAllText(path, doc.ToJsonString());
+            Assert.IsFalse(PortableApplication.IsPortableInstallation(PortableSettingsStore.Read(path)));
+            PortableApplication.SaveInitialSettings(path, PortableApplication.AppModeInstalled);
+            var installed = PortableSettingsStore.Read(path);
+            Assert.IsTrue(PortableApplication.IsPortableInstallation(installed));
+            Assert.AreEqual("same-key", installed.Properties.SecurityKey.Value);
+        });
+    }
+
+    [TestMethod]
+    public void PortableInstallerShouldRefuseAnyOtherProductBeforeReplacingItsFiles()
+    {
+        WithTemporarySettingsPath(path =>
+        {
+            string destination = Path.Combine(Path.GetDirectoryName(path)!, "MouseWithoutBorders.exe");
+            PortableApplication.CheckInstallTarget(destination);
+            File.Copy(typeof(PortableApplication).Assembly.Location, destination);
+            PortableApplication.CheckInstallTarget(destination);
+            File.Copy(typeof(object).Assembly.Location, destination, overwrite: true);
+            long length = new FileInfo(destination).Length;
+            Assert.ThrowsException<InvalidOperationException>(() => PortableApplication.CheckInstallTarget(destination));
+            Assert.AreEqual(length, new FileInfo(destination).Length);
+        });
+    }
+
     private static MouseWithoutBordersSettings ReadSettings(string settingsPath)
     {
         return JsonSerializer.Deserialize<MouseWithoutBordersSettings>(

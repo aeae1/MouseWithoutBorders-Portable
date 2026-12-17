@@ -120,7 +120,9 @@ internal static class Encryption
             DerivedKeyLength);
     }
 
-    internal static Stream GetEncryptedStream(Stream encryptedStream)
+    internal static Stream GetEncryptedStream(Stream encryptedStream) => GetEncryptedStream(encryptedStream, out _);
+
+    internal static Stream GetEncryptedStream(Stream encryptedStream, out byte[] seed)
     {
         // A fresh random salt and IV are generated for every connection and sent in the
         // clear ahead of the cipher text. Neither value is secret: deriving the symmetric
@@ -134,11 +136,16 @@ internal static class Encryption
         byte[] salt = header[..SaltSize];
         byte[] iv = header[SaltSize..];
 
-        ICryptoTransform encryptor = symAl.CreateEncryptor(GenLegalKey(salt), iv);
+        byte[] key = GenLegalKey(salt);
+        seed = HKDF.DeriveKey(HashAlgorithmName.SHA256, key, 32, iv, "MWB Lite directional seed v1"u8.ToArray());
+        ICryptoTransform encryptor = symAl.CreateEncryptor(key, iv);
+        CryptographicOperations.ZeroMemory(key);
         return new CryptoStream(encryptedStream, encryptor, CryptoStreamMode.Write);
     }
 
-    internal static Stream GetDecryptedStream(Stream encryptedStream)
+    internal static Stream GetDecryptedStream(Stream encryptedStream) => GetDecryptedStream(encryptedStream, out _);
+
+    internal static Stream GetDecryptedStream(Stream encryptedStream, out byte[] seed)
     {
         byte[] header = new byte[SaltSize + SymAlBlockSize];
         ExchangeEncryptionHeader(encryptedStream, header, send: false);
@@ -146,7 +153,10 @@ internal static class Encryption
         byte[] salt = header[..SaltSize];
         byte[] iv = header[SaltSize..];
 
-        ICryptoTransform decryptor = symAl.CreateDecryptor(GenLegalKey(salt), iv);
+        byte[] key = GenLegalKey(salt);
+        seed = HKDF.DeriveKey(HashAlgorithmName.SHA256, key, 32, iv, "MWB Lite directional seed v1"u8.ToArray());
+        ICryptoTransform decryptor = symAl.CreateDecryptor(key, iv);
+        CryptographicOperations.ZeroMemory(key);
         return new CryptoStream(encryptedStream, decryptor, CryptoStreamMode.Read);
     }
 

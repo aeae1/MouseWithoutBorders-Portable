@@ -28,17 +28,19 @@ internal static class ManualUpdates
             .Select(r => (r.Tag, r.Pre, V: Parse(r.Tag?.Replace("mwb-v", "", StringComparison.Ordinal))))
             .Where(r => r.V != null && (installed.Rc != int.MaxValue || !r.Pre)
                 && r.Pre == (r.V.Value.Rc != int.MaxValue) && Compare(r.V.Value, installed) > 0)
-            .OrderByDescending(r => r.V.Value.Version).ThenByDescending(r => r.V.Value.Rc)
+            .OrderByDescending(r => r.V.Value.Version).ThenByDescending(r => r.V.Value.Stage).ThenByDescending(r => r.V.Value.Rc)
             .Select(r => r.Tag).FirstOrDefault();
     }
-    private static int Compare((Version Version, int Rc) a, (Version Version, int Rc) b)
-    { int result = a.Version.CompareTo(b.Version); return result == 0 ? a.Rc.CompareTo(b.Rc) : result; }
-    private static (Version Version, int Rc)? Parse(string value)
+    private static int Compare((Version Version, int Stage, int Rc) a, (Version Version, int Stage, int Rc) b)
+    { int result = a.Version.CompareTo(b.Version); if (result != 0) return result;
+      result = a.Stage.CompareTo(b.Stage);
+      return result == 0 ? a.Rc.CompareTo(b.Rc) : result; }
+    private static (Version Version, int Stage, int Rc)? Parse(string value)
     {
-        var match = Regex.Match(value ?? "", @"^(\d+\.\d+\.\d+)(?:-rc\.(\d+))?(?:\+[A-Za-z0-9.-]+)?$");
+        var match = Regex.Match(value ?? "", @"^(\d+\.\d+\.\d+)(?:-(beta|rc)\.(\d+))?(?:\+[A-Za-z0-9.-]+)?$");
         if (!match.Success || !Version.TryParse(match.Groups[1].Value, out var v)) return null;
         int rc = int.MaxValue;
-        if (match.Groups[2].Success && !int.TryParse(match.Groups[2].Value, out rc)) return null;
-        return (v, rc);
+        if (match.Groups[3].Success && (!int.TryParse(match.Groups[3].Value, out rc) || rc == int.MaxValue)) return null;
+        return (v, match.Groups[2].Value switch { "beta" => 0, "rc" => 1, _ => 2 }, rc);
     }
 }

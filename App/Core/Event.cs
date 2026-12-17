@@ -115,10 +115,6 @@ internal static class Event
 
                 Common.SkSend(MousePackage, null, false);
 
-                if (MousePackage.Md.dwFlags is WM.WM_LBUTTONUP or WM.WM_RBUTTONUP)
-                {
-                    Thread.Sleep(10);
-                }
 
                 NativeMethods.GetCursorPos(ref actualLastPos);
 
@@ -218,7 +214,7 @@ internal static class Event
 
                 if (MachineStuff.desMachineID == Common.MachineID)
                 {
-                    if (Common.GetTick() - Clipboard.clipboardCopiedTime < Clipboard.BIG_CLIPBOARD_DATA_TIMEOUT)
+                    if (!Clipboard.TryReceiveFiles(ID.NONE, Common.MachineID) && Clipboard.clipboardCopiedTime > 0 && Common.GetTick() - Clipboard.clipboardCopiedTime < Clipboard.BIG_CLIPBOARD_DATA_TIMEOUT)
                     {
                         Clipboard.clipboardCopiedTime = 0;
                         Clipboard.GetRemoteClipboard("PrepareToSwitchToMachine");
@@ -265,10 +261,6 @@ internal static class Event
                 KeybdPackage.Kd = e;
                 KeybdPackage.DateTime = Common.GetTick();
                 Common.SkSend(KeybdPackage, null, false);
-                if (KeybdPackage.Kd.dwFlags is WM.WM_KEYUP or WM.WM_SYSKEYUP)
-                {
-                    Thread.Sleep(10);
-                }
             }
         }
         catch (Exception ex)

@@ -131,6 +131,7 @@ namespace MouseWithoutBorders.Class
             lock (_loadingSettingsLock)
             {
                 _settings.AppMode = appMode;
+                _settings.LiteInstall = false;
                 SaveSettingsSynchronously();
             }
         }
@@ -142,6 +143,7 @@ namespace MouseWithoutBorders.Class
                 Name = _settings.Name,
                 Version = _settings.Version,
                 AppMode = _settings.AppMode,
+                LiteInstall = _settings.LiteInstall,
                 Properties = _properties,
             }, SettingsUtils.SerializerOptions);
         }
@@ -499,7 +501,7 @@ namespace MouseWithoutBorders.Class
                 {
                     if (_properties.SecurityKey.Value.Length != 0)
                     {
-                        Logger.LogDebug("GETSECKEY: Key was already loaded/set: " + _properties.SecurityKey.Value);
+                        Logger.LogDebug("Security key loaded.");
                         return _properties.SecurityKey.Value;
                     }
                     else
@@ -963,6 +965,22 @@ namespace MouseWithoutBorders.Class
                 _properties.DefaultReceivingFolder = folder;
                 try { SaveSettingsSynchronously(); }
                 catch { _properties.DefaultReceivingFolder = previous; throw; }
+            }
+        }
+
+        internal bool LiteUdp
+        {
+            get { lock (_loadingSettingsLock) return _properties.LiteUdp; }
+        }
+
+        internal void SetLiteUdp(bool enabled)
+        {
+            lock (_loadingSettingsLock)
+            {
+                bool previous = _properties.LiteUdp;
+                _properties.LiteUdp = enabled;
+                try { SaveSettingsSynchronously(); }
+                catch { _properties.LiteUdp = previous; throw; }
             }
         }
 

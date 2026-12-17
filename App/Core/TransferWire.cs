@@ -30,6 +30,7 @@ internal sealed class TransferMessage
     public bool StartOfferSupported { get; set; }
     public bool SourceInfoSupported { get; set; }
     public bool QueueSupported { get; set; }
+    public bool PrefixProgress { get; set; }
     public TransferQueuePosition[] Queue { get; set; }
     public string TargetId { get; set; }
     public bool WholeGroup { get; set; }

@@ -31,6 +31,22 @@ public sealed class Rc8SettingsTests
     }
 
     [TestMethod]
+    public void AutomaticUdpCanBeDisabledAndSurvivesSettingsRecovery()
+    {
+        var source = Settings();
+        Assert.IsTrue(source.LiteUdp);
+        source.SetLiteUdp(false);
+        Assert.IsFalse(PortableSettingsStore.Read(path).Properties.LiteUdp);
+        File.Copy(path, path + ".bak", true);
+        File.Delete(path);
+        PortableApplication.SaveInitialSettings(path, PortableApplication.AppModeInstalled);
+        var restored = PortableSettingsStore.Read(path);
+        Assert.AreEqual("test-key", restored.Properties.SecurityKey.Value);
+        Assert.IsFalse(restored.Properties.LiteUdp);
+        Assert.AreEqual("Installed", restored.AppMode);
+    }
+
+    [TestMethod]
     public void OlderPreferencesKeepChoicesAndGetOnlyTheNewDefaults()
     {
         var old = PortableSettingsStore.Parse("{\"properties\":{\"SecurityKey\":{\"value\":\"test-key\"},\"MachineMatrixString\":[\"PC1\"],\"TransferFile\":false,\"DrawMouseCursor\":false,\"WrapMouse\":true}}");

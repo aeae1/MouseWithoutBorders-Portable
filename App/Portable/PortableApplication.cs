@@ -46,6 +46,11 @@ internal static class PortableApplication
         return args.Length > 1 && args[1].Equals(ClipboardHelperArgument, StringComparison.OrdinalIgnoreCase);
     }
 
+    // Portable 1.1.1 has no Lite marker. A copied Lite document must not
+    // grant the beta ownership of the Portable shortcuts.
+    internal static bool IsPortableInstallation(MouseWithoutBordersSettings settings) =>
+        !settings.LiteInstall && settings.AppMode.Equals(AppModeInstalled, StringComparison.OrdinalIgnoreCase);
+
     internal static bool PrepareFirstLaunch()
     {
         if (File.Exists(CurrentSettingsPath) || File.Exists(CurrentSettingsPath + ".bak"))
@@ -53,7 +58,7 @@ internal static class PortableApplication
             try
             {
                 var settings = PortableSettingsStore.Read(CurrentSettingsPath);
-                IsInstalledCopy = settings.AppMode.Equals(AppModeInstalled, StringComparison.OrdinalIgnoreCase);
+                IsInstalledCopy = IsPortableInstallation(settings);
                 return true;
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
@@ -230,6 +235,14 @@ internal static class PortableApplication
         }
     }
 
+    internal static void CheckInstallTarget(string path)
+    {
+        if (!File.Exists(path)) return;
+        var product = FileVersionInfo.GetVersionInfo(path).ProductName;
+        if (!string.Equals(product, "Mouse Without Borders", StringComparison.Ordinal))
+            throw new InvalidOperationException("The selected folder already contains another version of Mouse Without Borders. Choose a separate folder for Portable.");
+    }
+
     private static bool InstallForCurrentUser(
         string requestedDirectory,
         bool startWithWindows,
@@ -244,6 +257,8 @@ internal static class PortableApplication
         var installedExecutablePath = Path.Combine(installDirectory, "MouseWithoutBorders.exe");
         var installedSettingsPath = Path.Combine(installDirectory, SettingsFileName);
         var isCurrentLocation = installedExecutablePath.Equals(CurrentExecutablePath, StringComparison.OrdinalIgnoreCase);
+
+        if (!isCurrentLocation) CheckInstallTarget(installedExecutablePath);
 
         // Validate both documents before touching the destination executable.
         if (preserveCurrentPreferences) _ = PortableSettingsStore.Read(CurrentSettingsPath);
@@ -327,18 +342,22 @@ internal static class PortableApplication
         var settings = PortableSettingsStore.Read(sourceSettingsPath);
 
         settings.AppMode = AppModeInstalled;
+        settings.LiteInstall = false;
         settings.Properties ??= new MouseWithoutBordersProperties();
         SaveSettingsDocument(installedSettingsPath, settings);
     }
 
     internal static void SaveInitialSettings(string settingsPath, string appMode)
     {
+        if (!File.Exists(settingsPath) && File.Exists(settingsPath + ".bak"))
+            PortableSettingsStore.RestoreBackup(settingsPath);
         var isNewSettingsFile = !File.Exists(settingsPath);
         var settings = isNewSettingsFile
             ? new MouseWithoutBordersSettings()
             : PortableSettingsStore.Read(settingsPath);
 
         settings.AppMode = appMode;
+        settings.LiteInstall = false;
         settings.Properties ??= new MouseWithoutBordersProperties();
         if (isNewSettingsFile)
         {

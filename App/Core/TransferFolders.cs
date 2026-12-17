@@ -126,10 +126,11 @@ internal static class TransferFolders
         catch { root.Dispose(); throw; }
     }
 
-    internal static void CleanupEmptyDirectories(TransferGroup group)
+    internal static void CleanupEmptyDirectories(TransferGroup group, ISet<string> preserve = null)
     {
         foreach (var entry in group.Directories.OrderByDescending(p => p.Key.Length).ToArray())
         {
+            if (preserve?.Contains(entry.Key) == true) continue;
             string path = entry.Key.Length == 0 ? group.Folder : Path.Combine(group.Folder, entry.Key);
             if (!Directory.Exists(path)) { group.Directories.Remove(entry.Key); continue; }
             using var parent = DirectoryLease.Open(Path.GetDirectoryName(path));

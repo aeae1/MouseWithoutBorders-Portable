@@ -13,12 +13,10 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.InteropServices;
-using System.ServiceProcess;
 using System.Threading.Tasks;
 
 using Microsoft.PowerToys.Settings.UI.Library;
 using MouseWithoutBorders.Core;
-using Windows.UI.Input.Preview.Injection;
 
 using static MouseWithoutBorders.Class.NativeMethods;
 
@@ -29,28 +27,15 @@ namespace MouseWithoutBorders.Class
 {
     internal class InputSimulation
     {
-        public static InputInjector Injector;
-
         private InputSimulation()
         {
-        }
-
-        internal static InjectedInputMouseInfo MouseInputToInjectedInputMouseInfo(MOUSEINPUT mouseInput)
-        {
-            var injectedInput = new InjectedInputMouseInfo();
-
-            injectedInput.DeltaX = mouseInput.dx;
-            injectedInput.DeltaY = mouseInput.dy;
-            injectedInput.MouseData = (uint)mouseInput.mouseData;
-            injectedInput.MouseOptions = (InjectedInputMouseOptions)mouseInput.dwFlags;
-            injectedInput.TimeOffsetInMilliseconds = (uint)mouseInput.time;
-
-            return injectedInput;
         }
 
         private static uint SendInputEx(NativeMethods.INPUT input)
         {
             Common.PaintCount = 0;
+            if (input.type == 1) input.ki.dwExtraInfo = InputHook.InjectionTag;
+            else input.mi.dwExtraInfo = InputHook.InjectionTag;
 
             uint rv = 0;
             if (Common.Is64bitOS)
@@ -79,27 +64,12 @@ namespace MouseWithoutBorders.Class
                     input64.mi.dwExtraInfo = input.mi.dwExtraInfo;
                 }
 
-                if (input.type == 0 && (input.mi.dwFlags & (int)NativeMethods.MOUSEEVENTF.MOVE) != 0 && NativeMethods.InjectMouseInputAvailable)
-                {
-                    Injector.InjectMouseInput(new[] { MouseInputToInjectedInputMouseInfo(input64.mi) });
-                }
-                else
-                {
-                    NativeMethods.INPUT64[] inputs = { input64 };
-                    rv = NativeMethods.SendInput64(1, inputs, Marshal.SizeOf(input64));
-                }
+                // Use the desktop SendInput path for movement and buttons alike.
+                rv = NativeMethods.SendInput64(1, ref input64, Marshal.SizeOf<NativeMethods.INPUT64>());
             }
             else
             {
-                if (input.type == 0 && (input.mi.dwFlags & (int)NativeMethods.MOUSEEVENTF.MOVE) != 0 && NativeMethods.InjectMouseInputAvailable)
-                {
-                    Injector.InjectMouseInput(new[] { MouseInputToInjectedInputMouseInfo(input.mi) });
-                }
-                else
-                {
-                    NativeMethods.INPUT[] inputs = { input };
-                    rv = NativeMethods.SendInput(1, inputs, Marshal.SizeOf(input));
-                }
+                rv = NativeMethods.SendInput(1, new[] { input }, Marshal.SizeOf<NativeMethods.INPUT>());
             }
 
             return rv;
@@ -128,7 +98,6 @@ namespace MouseWithoutBorders.Class
 
             if (!eatKey)
             {
-                InputHook.RealData = false;
 #if !USING_keybd_event
                 // #if USING_SendInput
                 NativeMethods.INPUT structInput;
@@ -149,7 +118,6 @@ namespace MouseWithoutBorders.Class
 #else
                 keybd_event((byte)kd.wVk, (byte)scanCode, (UInt32)dwFlags, 0);
 #endif
-                InputHook.RealData = true;
             }
 
             log += "*"; // ((Keys)kd.wVk).ToString(CultureInfo.InvariantCulture);
@@ -220,7 +188,6 @@ namespace MouseWithoutBorders.Class
 
             Common.DoSomethingInTheInputSimulationThread(() =>
             {
-                InputHook.RealData = false;
                 rv = SendInputEx(mouse_input);
             });
 
@@ -252,7 +219,6 @@ namespace MouseWithoutBorders.Class
 
             Common.DoSomethingInTheInputSimulationThread(() =>
             {
-                InputHook.RealData = false;
                 SendInputEx(mouse_input);
             });
         }
@@ -272,7 +238,6 @@ namespace MouseWithoutBorders.Class
 
             Common.DoSomethingInTheInputSimulationThread(() =>
             {
-                InputHook.RealData = false;
                 SendInputEx(mouse_input);
 
                 // NativeMethods.SetCursorPos(x, y);
@@ -293,7 +258,6 @@ namespace MouseWithoutBorders.Class
 
             Common.DoSomethingInTheInputSimulationThread(() =>
             {
-                InputHook.RealData = false;
                 SendInputEx(mouse_input);
 
                 // NativeMethods.SetCursorPos(x, y);
@@ -311,7 +275,6 @@ namespace MouseWithoutBorders.Class
                 input.mi.mouseData = 0;
                 input.mi.dwFlags = (int)NativeMethods.MOUSEEVENTF.LEFTUP;
 
-                InputHook.SkipMouseUpCount++;
                 _ = SendInputEx(input);
                 Logger.LogDebug("MouseUp() called");
             });
@@ -334,11 +297,9 @@ namespace MouseWithoutBorders.Class
                 {
                     MoveMouse(x, y);
 
-                    InputHook.RealData = false;
                     input.mi.dwFlags = (int)NativeMethods.MOUSEEVENTF.LEFTDOWN;
                     _ = SendInputEx(input);
 
-                    InputHook.RealData = false;
                     input.mi.dwFlags = (int)NativeMethods.MOUSEEVENTF.LEFTUP;
                     _ = SendInputEx(input);
 
@@ -359,7 +320,6 @@ namespace MouseWithoutBorders.Class
         private static bool ctrlDown;
         private static bool altDown;
         private static bool shiftDown;
-        internal static readonly string[] Args = new string[] { "CAD" };
 
         private static void ResetModifiersState(HotkeySettings matchingHotkey)
         {
@@ -456,15 +416,6 @@ namespace MouseWithoutBorders.Class
                             InitAndCleanup.ReleaseAllKeys();
                             uint rv = NativeMethods.LockWorkStation();
                             Logger.LogDebug("LockWorkStation returned " + rv.ToString(CultureInfo.CurrentCulture));
-                        }
-
-                        break;
-
-                    case VK.END:
-                        if (ctrlDown && altDown)
-                        {
-                            ctrlDown = altDown = false;
-                            new ServiceController("MouseWithoutBordersSvc").Start(Args);
                         }
 
                         break;

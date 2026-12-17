@@ -631,7 +631,7 @@ internal static class Common
 
     internal static long GetTick() // ms
     {
-        return DateTime.Now.Ticks / 10000;
+        return Environment.TickCount64;
     }
 
     internal static void SetToggleIcon(int[] toggleIcons)
@@ -819,182 +819,20 @@ internal static class Common
         return topMostMessageForm != null;
     }
 
-    private static bool TestSend(TcpSk t)
-    {
-        ID remoteMachineID;
-
-        if (t.Status == SocketStatus.Connected)
-        {
-            try
-            {
-                DATA package = new();
-                package.Type = PackageType.Hi;
-                package.Des = remoteMachineID = (ID)t.MachineId;
-                package.MachineName = MachineName;
-
-                _ = Sk.TcpSend(t, package);
-                t.EncryptedStream?.Flush();
-
-                return true;
-            }
-            catch (ExpectedSocketException)
-            {
-                t.BackingSocket = null; // To be removed at CloseAnUnusedSocket()
-            }
-        }
-
-        t.Status = SocketStatus.SendError;
-        return false;
-    }
-
-    internal static bool IsConnectedTo(ID remoteMachineID)
-    {
-        bool updateClientSockets = false;
-
-        if (remoteMachineID == MachineID)
-        {
-            return true;
-        }
-
-        SocketStuff sk = Common.Sk;
-
-        if (sk != null)
-        {
-            lock (sk.TcpSocketsLock)
-            {
-                if (sk.TcpSockets != null)
-                {
-                    foreach (TcpSk t in sk.TcpSockets)
-                    {
-                        if (t.Status == SocketStatus.Connected && (uint)remoteMachineID == t.MachineId)
-                        {
-                            if (TestSend(t))
-                            {
-                                return true;
-                            }
-                            else
-                            {
-                                updateClientSockets = true;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        if (updateClientSockets)
-        {
-            MachineStuff.UpdateClientSockets(nameof(IsConnectedTo));
-        }
-
-        return false;
-    }
-
-#if DEBUG
-    private static long minSendTime = long.MaxValue;
-    private static long avgSendTime;
-    private static long maxSendTime;
-    private static long totalSendCount;
-    private static long totalSendTime;
-#endif
+    internal static bool IsConnectedTo(ID remoteMachineID) =>
+        remoteMachineID == MachineID || Sk?.Hub.Connected(remoteMachineID) == true;
 
     internal static void SkSend(DATA data, uint? exceptDes, bool includeHandShakingSockets)
     {
-        bool connected = false;
-
-        SocketStuff sk = Sk;
-
-        if (sk != null)
+        // Handshakes are written directly by SocketStuff. Never route input
+        // onto an untrusted stream, even during a reconnect.
+        var hub = Sk?.Hub;
+        if (hub == null)
         {
-#if DEBUG
-            long startStop = DateTime.Now.Ticks;
-            totalSendCount++;
-#endif
-
-            try
-            {
-                data.Id = Interlocked.Increment(ref Package.PackageID);
-
-                bool updateClientSockets = false;
-
-                lock (sk.TcpSocketsLock)
-                {
-                    foreach (TcpSk t in sk.TcpSockets)
-                    {
-                        if (t != null && t.BackingSocket != null && (t.Status == SocketStatus.Connected || (t.Status == SocketStatus.Handshaking && includeHandShakingSockets)))
-                        {
-                            if (t.MachineId == (uint)data.Des || (data.Des == ID.ALL && t.MachineId != exceptDes && MachineStuff.InMachineMatrix(t.MachineName)))
-                            {
-                                try
-                                {
-                                    sk.TcpSend(t, data);
-
-                                    if (data.Des != ID.ALL)
-                                    {
-                                        connected = true;
-                                    }
-                                }
-                                catch (ExpectedSocketException)
-                                {
-                                    t.BackingSocket = null; // To be removed at CloseAnUnusedSocket()
-                                    updateClientSockets = true;
-                                }
-                                catch (Exception e)
-                                {
-                                    Logger.Log(e);
-                                    t.BackingSocket = null; // To be removed at CloseAnUnusedSocket()
-                                    updateClientSockets = true;
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (!connected && data.Des != ID.ALL)
-                {
-                    Logger.LogDebug("********** No active connection found for the remote machine! **********" + data.Des.ToString());
-
-                    if (data.Des == ID.NONE || MachineStuff.RemoveDeadMachines(data.Des))
-                    {
-                        // SwitchToMachine(MachineName.Trim());
-                        MachineStuff.NewDesMachineID = DesMachineID = MachineID;
-                        MachineStuff.SwitchLocation.X = Event.XY_BY_PIXEL + Event.myLastX;
-                        MachineStuff.SwitchLocation.Y = Event.XY_BY_PIXEL + Event.myLastY;
-                        MachineStuff.SwitchLocation.ResetCount();
-                        EvSwitch.Set();
-                    }
-                }
-
-                if (updateClientSockets)
-                {
-                    MachineStuff.UpdateClientSockets("SkSend");
-                }
-            }
-            catch (Exception e)
-            {
-                Logger.Log(e);
-            }
-
-#if DEBUG
-            startStop = DateTime.Now.Ticks - startStop;
-            totalSendTime += startStop;
-            if (startStop < minSendTime)
-            {
-                minSendTime = startStop;
-            }
-
-            if (startStop > maxSendTime)
-            {
-                maxSendTime = startStop;
-            }
-
-            avgSendTime = totalSendTime / totalSendCount;
-#endif
+            if (data.Type is PackageType.Mouse or PackageType.Keyboard) LiteHub.ReturnLocal(data.Des);
+            return;
         }
-        else
-        {
-            Package.PackageSent.Nil++;
-        }
+        hub.Send(data, exceptDes);
     }
 
     internal static void CloseAnUnusedSocket()
@@ -1110,34 +948,7 @@ internal static class Common
         }
     }
 
-    internal static bool AtLeastOneSocketEstablished()
-    {
-        SocketStuff sk = Common.Sk;
-
-        if (sk != null)
-        {
-            lock (sk.TcpSocketsLock)
-            {
-                if (sk.TcpSockets != null)
-                {
-                    foreach (TcpSk t in sk.TcpSockets)
-                    {
-                        if (t.BackingSocket != null && t.BackingSocket.Connected)
-                        {
-                            if (TestSend(t))
-                            {
-                                Logger.LogDebug($"{nameof(AtLeastOneSocketEstablished)} returning true: {t.MachineName}");
-                                return true;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        Logger.LogDebug($"{nameof(AtLeastOneSocketEstablished)} returning false.");
-        return false;
-    }
+    internal static bool AtLeastOneSocketEstablished() => Sk?.Hub.Active.Any(link => link.Alive) == true;
 
     internal static bool IsConnectedByAClientSocketTo(string machineName)
     {

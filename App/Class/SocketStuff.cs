@@ -91,6 +91,8 @@ namespace MouseWithoutBorders.Class
 
         public IPAddress Address { get; set; }
 
+        internal LiteLink Link;
+        internal byte[] OutboundSeed, InboundSeed;
         private Stream encryptedStream;
         private Stream decryptedStream;
         private Stream socketStream;
@@ -101,7 +103,7 @@ namespace MouseWithoutBorders.Class
             {
                 if (encryptedStream == null && BackingSocket.Connected)
                 {
-                    encryptedStream = Encryption.GetEncryptedStream(new NetworkStream(BackingSocket));
+                    encryptedStream = Encryption.GetEncryptedStream(new NetworkStream(BackingSocket), out OutboundSeed);
                     Common.SendOrReceiveARandomDataBlockPerInitialIV(encryptedStream);
                 }
 
@@ -115,7 +117,7 @@ namespace MouseWithoutBorders.Class
             {
                 if (decryptedStream == null && BackingSocket.Connected)
                 {
-                    decryptedStream = Encryption.GetDecryptedStream(new NetworkStream(BackingSocket));
+                    decryptedStream = Encryption.GetDecryptedStream(new NetworkStream(BackingSocket), out InboundSeed);
                     Common.SendOrReceiveARandomDataBlockPerInitialIV(decryptedStream, false);
                 }
 
@@ -173,7 +175,7 @@ namespace MouseWithoutBorders.Class
         }
 
         private static bool firstRun;
-        private readonly long connectTimeout;
+        internal readonly LiteHub Hub = new();
         private static int restartCount;
 
         internal SocketStuff(int port, bool byUser)
@@ -273,7 +275,6 @@ namespace MouseWithoutBorders.Class
                 }
             }
 
-            connectTimeout = Common.GetTick() + (CONNECT_TIMEOUT / 2);
             Exception openSocketErr;
 
             /*
@@ -355,6 +356,7 @@ namespace MouseWithoutBorders.Class
 
         internal void Close(bool sentWait)
         {
+            Hub.Close();
             try
             {
                 if (!Common.RunOnScrSaverDesktop)
@@ -459,17 +461,6 @@ namespace MouseWithoutBorders.Class
                 Common.ReleaseSocketMutex();
             }
 
-            if (!Common.RunOnLogonDesktop && !Common.RunOnScrSaverDesktop)
-            {
-                try
-                {
-                    IpcHelper.CreateIpcServer(true);
-                }
-                catch (Exception e)
-                {
-                    Logger.Log(e);
-                }
-            }
         }
 
         private Exception CreateSocket()
@@ -494,7 +485,7 @@ namespace MouseWithoutBorders.Class
             return null;
         }
 
-        private static int TcpSendData(TcpSk tcp, byte[] bytes)
+        private static int TcpSendData(TcpSk tcp, Span<byte> bytes)
         {
             Stream encryptedStream = tcp.EncryptedStream;
 
@@ -515,7 +506,7 @@ namespace MouseWithoutBorders.Class
 
             try
             {
-                encryptedStream.Write(bytes, 0, bytes.Length);
+                encryptedStream.Write(bytes);
             }
             catch (IOException e)
             {
@@ -589,13 +580,8 @@ namespace MouseWithoutBorders.Class
                     bytesReceived = decryptedStream.ReadEx(buf, Package.PACKAGE_SIZE, Package.PACKAGE_SIZE);
 
                     if (bytesReceived != Package.PACKAGE_SIZE)
-                    {
-                        buf[0] = bytesReceived == 0 ? (byte)PackageType.Error : (byte)PackageType.Invalid;
-                    }
-                    else
-                    {
-                        package.Bytes = buf;
-                    }
+                        throw new ExpectedSocketException("Incomplete extended packet.");
+                    package.Bytes = buf;
                 }
             }
             catch (IOException e)
@@ -668,8 +654,10 @@ namespace MouseWithoutBorders.Class
                 data.Src = Common.MachineID;
             }
 
-            byte[] dataAsBytes = data.Bytes;
-            int rv = TcpSendData(tcp, dataAsBytes);
+            Span<byte> dataAsBytes = stackalloc byte[data.WireSize];
+            data.CopyTo(dataAsBytes);
+            int rv;
+            lock (tcp) rv = TcpSendData(tcp, dataAsBytes);
             if (rv < dataAsBytes.Length)
             {
                 Logger.Log("TcpSend error! Length of sent data is unexpected.");
@@ -901,7 +889,7 @@ namespace MouseWithoutBorders.Class
 
                 Logger.LogDebug("Connecting to: " + machineName);
 
-                if (!string.IsNullOrEmpty(Setting.Values.Name2IP))
+                if (!string.IsNullOrEmpty(Setting.Values.Name2IP) || !string.IsNullOrEmpty(Setting.Values.Name2IpPolicyList))
                 {
                     string combinedName2ipList = Setting.Values.Name2IpPolicyList + Separator + Setting.Values.Name2IP;
                     string[] name2ip = combinedName2ipList.Split(Separator, StringSplitOptions.RemoveEmptyEntries);
@@ -1160,6 +1148,8 @@ namespace MouseWithoutBorders.Class
 
                     Logger.LogDebug(string.Format(CultureInfo.CurrentCulture, "=====> Connecting to: {0}:{1}", machineName, ip.ToString()));
 
+                    long connectTimeout = Environment.TickCount64 + CONNECT_TIMEOUT / 2;
+                    int retryMs = 180;
                     long timeoutLeft;
 
                     do
@@ -1176,12 +1166,13 @@ namespace MouseWithoutBorders.Class
                         }
                         catch (SocketException e)
                         {
-                            timeoutLeft = connectTimeout - Common.GetTick();
+                            timeoutLeft = connectTimeout - Environment.TickCount64;
 
                             if (timeoutLeft > 0)
                             {
                                 Logger.LogDebug($"tcpClient.Connect: {timeoutLeft}: {e.Message}");
-                                Thread.Sleep(1000);
+                                Thread.Sleep(Math.Min((int)timeoutLeft, retryMs + Random.Shared.Next(100)));
+                                retryMs = Math.Min(2400, retryMs * 2);
                                 continue;
                             }
                             else
@@ -1280,10 +1271,18 @@ namespace MouseWithoutBorders.Class
 
             try
             {
-                currentSocket.SendBufferSize = Package.PACKAGE_SIZE * 10000;
+                currentSocket.SendBufferSize = 8192;
                 currentSocket.ReceiveBufferSize = Package.PACKAGE_SIZE * 10000;
                 currentSocket.NoDelay = true; // This is very interesting to know:(
                 currentSocket.SendTimeout = 500;
+                currentSocket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+                try
+                {
+                    currentSocket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime, 3);
+                    currentSocket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveInterval, 1);
+                    currentSocket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveRetryCount, 3);
+                }
+                catch (SocketException) { /* Basic keepalive on older Windows versions. */ }
                 d.MachineName = Common.MachineName;
 
                 d.Type = PackageType.Handshake;
@@ -1441,6 +1440,7 @@ namespace MouseWithoutBorders.Class
                                     currentTcp.MachineId = (uint)remoteID;
                                     currentTcp.Status = SocketStatus.Connected;
                                     UpdateTcpSockets(currentTcp, SocketStatus.Connected);
+                                    Hub.Attach(this, currentTcp);
                                     Logger.LogDebug("))))))))))))))) Machine got trusted: " + remoteMachine + ":" + strIP + ", Is client: " + isClient);
 
                                     if (Math.Abs(Common.GetTick() - Common.LastReconnectByHotKeyTime) < 5000)
@@ -1558,6 +1558,7 @@ namespace MouseWithoutBorders.Class
                 }
             }
 
+            currentTcp.Link?.Stop();
             if (remoteID != ID.NONE)
             {
                 _ = MachineStuff.RemoveDeadMachines(remoteID);
@@ -1685,8 +1686,6 @@ namespace MouseWithoutBorders.Class
             }
 
             const int CLOSE_TIMEOUT = 10;
-            byte[] header = new byte[1024];
-            string headerString = string.Empty;
             string fileName = Clipboard.LastDragDropFile;
             if (fileName != null)
             {
@@ -1694,68 +1693,18 @@ namespace MouseWithoutBorders.Class
                 try { _ = SendFile(s, ecStream, fileName); }
                 finally { s.Close(); }
             }
-            else if (!Clipboard.IsClipboardDataImage && Clipboard.LastClipboardData != null)
+            else if (Clipboard.Published is { } copy)
             {
                 try
                 {
-                    byte[] data = Clipboard.LastClipboardData;
-
-                    headerString = $"{data.Length}*{"text"}";
-                    Common.GetBytesU(headerString).CopyTo(header, 0);
-
-                    if (data != null)
-                    {
-                        ecStream.Write(header, 0, header.Length);
-                        _ = SendData(s, ecStream, data);
-                        Logger.LogDebug("Text sent: " + data.Length.ToString(CultureInfo.CurrentCulture));
-                    }
-
-                    s.Close(CLOSE_TIMEOUT);
+                    ecStream.Write(new TransferHeader(copy.Bytes.Length, copy.Image ? "image" : "text").Encode());
+                    _ = SendData(s, ecStream, copy.Bytes);
                 }
-                catch (IOException e)
+                catch (Exception error) when (error is IOException or SocketException or ObjectDisposedException)
                 {
-                    string log = $"{nameof(SendClipboardData)}: Exception accessing the socket: {e.InnerException?.GetType()}/{e.Message}. (This is expected when the remote machine closes the connection during desktop switch or reconnection.)";
-                    Logger.Log(log);
+                    Logger.Log("Clipboard connection closed: " + error.Message);
                 }
-                catch (SocketException e)
-                {
-                    string log = $"{nameof(SendClipboardData)}: {e.GetType()}/{e.Message}. This is expected when the connection is closed by the remote host.";
-                    Logger.Log(log);
-                }
-                catch (ObjectDisposedException e)
-                {
-                    string log = $"{nameof(SendClipboardData)}: {e.GetType()}/{e.Message}. This is expected when the socket is disposed by a machine switch for ex..";
-                    Logger.Log(log);
-                }
-            }
-            else if (Clipboard.LastClipboardData != null && Clipboard.LastClipboardData.Length > 0)
-            {
-                byte[] data = Clipboard.LastClipboardData;
-
-                headerString = $"{data.Length}*{"image"}";
-                Common.GetBytesU(headerString).CopyTo(header, 0);
-                try
-                {
-                    ecStream.Write(header, 0, header.Length);
-                    _ = SendData(s, ecStream, data);
-                    Logger.LogDebug("Image sent: " + data.Length.ToString(CultureInfo.CurrentCulture));
-                    s.Close(CLOSE_TIMEOUT);
-                }
-                catch (IOException e)
-                {
-                    string log = $"{nameof(SendClipboardData)}: Exception accessing the socket: {e.InnerException?.GetType()}/{e.Message}. (This is expected when the remote machine closes the connection during desktop switch or reconnection.)";
-                    Logger.Log(log);
-                }
-                catch (SocketException e)
-                {
-                    string log = $"{nameof(SendClipboardData)}: {e.GetType()}/{e.Message}. This is expected when the connection is closed by the remote host.";
-                    Logger.Log(log);
-                }
-                catch (ObjectDisposedException e)
-                {
-                    string log = $"{nameof(SendClipboardData)}: {e.GetType()}/{e.Message}. This is expected when the socket is disposed by a machine switch for ex..";
-                    Logger.Log(log);
-                }
+                finally { s.Close(CLOSE_TIMEOUT); }
             }
             else
             {
