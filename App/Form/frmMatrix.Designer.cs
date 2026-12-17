@@ -1045,11 +1045,7 @@ namespace MouseWithoutBorders
             // linkLabelHelp
             // 
             this.linkLabelHelp.AutoSize = true;
-            this.linkLabelHelp.Dock = System.Windows.Forms.DockStyle.Right;
-            this.linkLabelHelp.Location = new System.Drawing.Point(416, 0);
             this.linkLabelHelp.Name = "linkLabelHelp";
-            this.linkLabelHelp.Size = new System.Drawing.Size(108, 13);
-            this.linkLabelHelp.TabIndex = 300;
             this.linkLabelHelp.TabStop = true;
             this.linkLabelHelp.Text = "&Help / Project page";
             this.linkLabelHelp.LinkClicked += new System.Windows.Forms.LinkLabelLinkClickedEventHandler(this.LinkLabelHelp_LinkClicked);
@@ -1057,11 +1053,7 @@ namespace MouseWithoutBorders
             // linkLabelMiniLog
             // 
             this.linkLabelMiniLog.AutoSize = true;
-            this.linkLabelMiniLog.Dock = System.Windows.Forms.DockStyle.Right;
-            this.linkLabelMiniLog.Location = new System.Drawing.Point(524, 0);
             this.linkLabelMiniLog.Name = "linkLabelMiniLog";
-            this.linkLabelMiniLog.Size = new System.Drawing.Size(47, 13);
-            this.linkLabelMiniLog.TabIndex = 301;
             this.linkLabelMiniLog.TabStop = true;
             this.linkLabelMiniLog.Text = "Mini Log";
             this.linkLabelMiniLog.LinkClicked += new System.Windows.Forms.LinkLabelLinkClickedEventHandler(this.LinkLabelMiniLog_LinkClicked);
@@ -1073,8 +1065,6 @@ namespace MouseWithoutBorders
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Dpi;
             this.BackColor = System.Drawing.SystemColors.Control;
             this.ClientSize = new System.Drawing.Size(571, 391);
-            this.Controls.Add(this.linkLabelHelp);
-            this.Controls.Add(this.linkLabelMiniLog);
             this.Controls.Add(this.tabControlSetting);
             this.Controls.Add(this.pictureBoxMouseWithoutBorders0);
             this.FormBorderStyle = System.Windows.Forms.FormBorderStyle.FixedDialog;

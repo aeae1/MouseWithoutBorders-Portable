@@ -219,6 +219,18 @@ public sealed class Rc8SettingsTests
                 foreach (var name in new[] { "checkBoxSameSubNet", "checkBoxClipNetStatus", "checkBoxDisableCAD", "checkBoxHideLogo" })
                     Assert.IsFalse(controls.Single(c => c.Name == name).Visible);
                 Assert.IsTrue(tabs.TabPages.Cast<TabPage>().Any(t => t.Text == "Installation"));
+                var escape = Descendants(other).OfType<CheckBox>().Single(c => c.Name == "emergencyReturn");
+                Assert.IsTrue(escape.Visible && escape.Enabled);
+                Assert.AreEqual("Return to this PC (Ctrl+Alt+Home)", escape.Text);
+                StringAssert.Contains(tips.GetToolTip(escape)!, "on this keyboard");
+                StringAssert.Contains(tips.GetToolTip(escape)!, "other keyboard shortcuts are off");
+                StringAssert.Contains(tips.GetToolTip(escape)!, "Default: Off");
+                Assert.IsFalse(escape.Checked);
+                escape.Checked = true;
+                Assert.IsTrue(PortableSettingsStore.Read(path).Properties.EmergencyReturnEnabled);
+                escape.Checked = false;
+                Assert.IsFalse(Setting.Values.EmergencyReturnEnabled);
+                Assert.IsFalse(PortableSettingsStore.Read(path).Properties.EmergencyReturnEnabled);
                 var network = tabs.TabPages.Cast<TabPage>().Single(t => t.Text == "Network");
                 tabs.SelectedTab = network; Application.DoEvents();
                 var automatic = Descendants(network).OfType<CheckBox>().Single(c => c.Name == "automaticUdp");
@@ -227,13 +239,6 @@ public sealed class Rc8SettingsTests
                 Assert.IsFalse(Setting.Values.LiteUdp);
                 automatic.Checked = true;
                 Assert.IsTrue(Setting.Values.LiteUdp);
-                var escape = Descendants(network).OfType<CheckBox>().Single(c => c.Name == "emergencyReturn");
-                Assert.IsFalse(escape.Checked);
-                escape.Checked = true;
-                Assert.IsTrue(PortableSettingsStore.Read(path).Properties.EmergencyReturnEnabled);
-                escape.Checked = false;
-                Assert.IsFalse(Setting.Values.EmergencyReturnEnabled);
-                Assert.IsFalse(PortableSettingsStore.Read(path).Properties.EmergencyReturnEnabled);
                 var chart = Descendants(network).OfType<FrmMatrix.LatencyPlot>().Single();
                 var probes = new ProbeHistory(3200);
                 for (int i = 0; i < 120; i++)
@@ -282,6 +287,102 @@ public sealed class Rc8SettingsTests
                 Setting.Values.SaveSettingsSynchronously(); host.Close();
             }
             finally { Setting.Values = original; Common.MachineName = originalName; }
+        });
+    }
+
+    [DataTestMethod]
+    [DataRow(100)]
+    [DataRow(125)]
+    [DataRow(150)]
+    [DataRow(200)]
+    public async Task SettingsLinksStayInsideTheirTabsAndReuseTheLogWindow(int scalePercent)
+    {
+        await OnSta(() =>
+        {
+            var original = Setting.Values;
+            string machine = Common.MachineName;
+            try
+            {
+                Common.MachineName = "LOCAL-PC";
+                var document = new MouseWithoutBordersSettings();
+                document.Properties.DefaultReceivingFolder = @"C:\Users\Test\Desktop\MouseWithoutBorders";
+                Setting.Values = Settings(document);
+                Setting.Values.Username = "ui-test";
+                using var form = new SettingsWindowWithoutNetworkTimer();
+                float scale = scalePercent / 100f;
+                form.Scale(new SizeF(scale, scale));
+                using var font = new Font(form.Font.FontFamily, form.Font.SizeInPoints * scale);
+                form.Font = font;
+                form.Show();
+                Application.DoEvents();
+                var tabs = form.Controls.OfType<TabControl>().Single();
+                var other = tabs.TabPages.Cast<TabPage>().Single(t => t.Text == "Other Options");
+                var network = tabs.TabPages["networkTab"]!;
+                var about = tabs.TabPages["aboutTab"]!;
+                Assert.IsFalse(form.Controls.OfType<LinkLabel>().Any(), "No links should overlay the tab strip.");
+                Assert.AreEqual("Installation", tabs.TabPages[tabs.TabCount - 2].Text);
+                Assert.AreSame(about, tabs.TabPages[tabs.TabCount - 1]);
+                Assert.AreEqual("About", about.Text);
+                var mini = Descendants(form).OfType<LinkLabel>().Single(l => l.Name == "linkLabelMiniLog");
+                var help = Descendants(form).OfType<LinkLabel>().Single(l => l.Name == "linkLabelHelp");
+                var home = Descendants(form).OfType<CheckBox>().Single(l => l.Name == "emergencyReturn");
+                Assert.IsFalse(home.Checked);
+                Assert.AreEqual("Mini Log", mini.Text);
+                Assert.AreEqual("Help / Project page", help.Text.Replace("&", ""));
+
+                void Inspect(TabPage page, Control control, string label)
+                {
+                    tabs.SelectedTab = page;
+                    Application.DoEvents();
+                    Assert.IsTrue(page.Contains(control) && control.Visible && control.Enabled, label);
+                    var bounds = page.RectangleToClient(control.RectangleToScreen(control.ClientRectangle));
+                    Assert.IsTrue(page.ClientRectangle.Contains(bounds), $"{label} is clipped at {scalePercent}%: {bounds} in {page.ClientRectangle}");
+                    for (int i = 0; i < tabs.TabCount; i++)
+                    {
+                        var tab = tabs.GetTabRect(i);
+                        Assert.IsTrue(tab.Left >= 0 && tab.Right <= tabs.ClientSize.Width, $"Tab {i} at {scalePercent}%: {tab} in {tabs.ClientRectangle}");
+                    }
+                    var output = Environment.GetEnvironmentVariable("MWB_SETTINGS_PREVIEWS");
+                    if (string.IsNullOrEmpty(output)) return;
+                    Directory.CreateDirectory(output);
+                    // Render only the selected page and its header. Never capture a key or the log.
+                    using var bitmap = new Bitmap(tabs.Width, tabs.Height);
+                    tabs.DrawToBitmap(bitmap, new Rectangle(Point.Empty, bitmap.Size));
+                    bitmap.Save(Path.Combine(output, $"{label}-{scalePercent}.png"), System.Drawing.Imaging.ImageFormat.Png);
+                }
+
+                Inspect(other, home, "options");
+                Assert.IsFalse(mini.Visible || help.Visible);
+                Inspect(about, help, "about");
+                Assert.IsFalse(mini.Visible || home.Visible);
+                StringAssert.Contains(Descendants(about).Single(c => c.Name == "aboutVersion").Text, Application.ProductVersion);
+                Assert.IsTrue(Descendants(about).Single(c => c.Name == "aboutCheckUpdates").Enabled);
+                Assert.AreEqual("", Descendants(about).Single(c => c.Name == "aboutUpdateResult").Text);
+                Inspect(network, mini, "network");
+                Assert.IsFalse(help.Visible || home.Visible);
+                var title = Descendants(network).Single(c => c.Name == "networkHeading");
+                Assert.IsTrue(title.Right < mini.Left);
+                ((IButtonControl)mini).PerformClick();
+                Application.DoEvents();
+                var log = form.OwnedForms.OfType<MiniLogForm>().Single();
+                Assert.IsTrue(log.Visible && !log.Modal && form.Enabled);
+                var report = log.Controls.OfType<TextBox>().Single();
+                StringAssert.Contains(report.Text, "(0) " + home.Text);
+                tabs.SelectedTab = other;
+                Application.DoEvents();
+                Assert.IsTrue(log.Visible && home.Enabled);
+                home.Checked = true;
+                tabs.SelectedTab = network;
+                Application.DoEvents();
+                ((IButtonControl)mini).PerformClick();
+                Application.DoEvents();
+                Assert.AreSame(log, form.OwnedForms.OfType<MiniLogForm>().Single());
+                StringAssert.Contains(report.Text, "(1) " + home.Text);
+                log.Close();
+                Assert.IsTrue(form.Visible);
+                form.Close();
+            }
+            finally { Common.MachineName = machine; Setting.Values = original; }
         });
     }
 

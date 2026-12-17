@@ -1,4 +1,4 @@
-# Trying Mouse Without Borders Portable 1.2.0 beta 1
+# Trying Mouse Without Borders Portable 1.2.0 beta 2
 
 This Windows x64 build includes .NET 10, Windows Forms and the clipboard helper in one compressed `MouseWithoutBorders.exe`. It creates preferences, logs, recovery data and a runtime cache as needed. The EXE is unsigned. Use the normal Windows desktop. Sign-in and protected UAC screens remain unsupported.
 
@@ -9,14 +9,23 @@ This Windows x64 build includes .NET 10, Windows Forms and the clipboard helper 
 3. To reuse a portable 1.1.1 layout, copy that PC's own `MouseWithoutBorders.prefs.json` into its new folder before first launch. This skips the welcome dialog. Preferences contain the key and PC identity. Keep them private and use each PC's own file. For an existing per-user installation, start with an empty beta folder so copied settings do not put the beta into installed mode.
 4. To roll back, exit the beta and start the old EXE. Leave installation, startup and uninstall options alone during testing.
 
+## Settings → Other Options
+
+Under **Mouse and screen switching**, **Return to this PC (Ctrl+Alt+Home)** is off by default. If you enable it on the PC with the physical keyboard, press Ctrl+Alt+Home while controlling another PC to bring the mouse and keyboard back here. This works even when other keyboard shortcuts are off. Existing preferences are preserved.
+
+## Settings → About
+
+Find the running version and **Help / Project page** here. **Check for updates** contacts GitHub only when you select it.
+
 ## Settings → Network
+
+Select **Mini Log** to open a separate diagnostic window. You can keep using Settings while it is open. Select **Mini Log** again to refresh the same window.
 
 Select a paired PC. The mouse-event rate and file throughput at the top cover all peers.
 
 | Control or reading | What it means |
 | --- | --- |
 | Automatically use UDP | On by default. Both peers must support and enable it. Only absolute pointer positions with no button held can use it. Uncheck it on either end to compare with TCP. |
-| Emergency return to this PC | **Off by default**, including for older preferences without this setting. Enable it on the PC with the physical keyboard to use **Ctrl+Alt+Home** while controlling another PC. It works independently of other keyboard shortcuts. When disabled, the chord passes through to applications. |
 | Latency and jitter | The plot shows TCP probe round trips over the last minute. Gaps mean samples are missing. Median is the middle reply time. P95 and P99 show the slower end of the range. These figures include processing time. Actual mouse-to-screen delay also depends on the devices and displays. |
 | Estimated UDP probe loss | The share of completed checks without a round-trip response within 750 ms. Pending checks are excluded. Both directions, late replies and filtering affect the estimate. It cannot tell you exactly how many pointer packets were lost. |
 | Queue and moves combined | Queue age shows waiting time on the sender. A rising move count means the sender combined consecutive positions while preserving the order of clicks, keys and wheel actions. |
@@ -27,7 +36,7 @@ Portable 1.1.1 uses TCP and does not report the new probe data. Use the beta at 
 
 - Each paired PC has its own bounded input queue. The keyboard hook can continue while a socket write waits. The receiver tracks held keys and buttons across connections to that peer.
 - The encrypted TCP connection negotiates temporary UDP ports. Per-session authenticated datagrams carry positions or probes. The receiver rejects stale or altered positions. TCP checkpoints also send the final position before a click and when motion stops. Motion returns to TCP if UDP replies stop for about a second.
-- Keys, clicks, scrolling, relative movement and drags stay on TCP. Emergency return switches locally first, clears pending remote input, requests release of held keys and buttons, and briefly prevents an immediate switch back.
+- Keys, clicks, scrolling, relative movement and drags stay on TCP. The return shortcut switches locally first, clears pending remote input, requests release of held keys and buttons, and briefly prevents an immediate switch back.
 - Transfers give input priority while the mouse or keyboard is busy. Copied selections of multiple files or folders use the transfer queue after confirmation on the other updated PC. A fresh remote clipboard update retires the previous local file offer.
 - The build keeps single-file compression and leaves .NET trimming off. It removes unused service and compatibility dependencies and uses the platform-neutral threading assembly from the same Microsoft package for clipboard messaging.
 
@@ -39,6 +48,6 @@ Test the following on two physical PCs, in both directions, using disposable fil
 
 - Start with one 1.1.1 peer. Check switching, typing, scroll, clicks and clipboard. Then run the beta at both ends and check that absolute movement increases the UDP counters.
 - Copy a large file over your usual Wi-Fi. Move in small circles, stop on a target and click. Repeat with automatic UDP off. Compare pointer behavior, queue time and P95.
-- Interrupt the connection while holding Shift or dragging a window. Check release, local recovery and reconnection. With emergency return enabled on the controller, test Ctrl+Alt+Home during remote control. Disable it, restart and verify the choice persists.
+- Interrupt the connection while holding Shift or dragging a window. Check release, local recovery and reconnection. With the return shortcut enabled on the controller, test Ctrl+Alt+Home during remote control. Disable it, restart and verify the choice persists.
 - Copy formatted text and an image, decline a folder offer, then accept a fresh one. Interrupt and resume a folder drag. Compare file hashes and existing files at the destination.
 - Check mixed display scales, lock/unlock and sleep/wake, then relaunch the original version and confirm its settings.

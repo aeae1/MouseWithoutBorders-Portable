@@ -129,10 +129,11 @@ internal partial class FrmMatrix
         SetOptionTip(option, defaults, explanation);
         parent.Add(option);
     }
-    private static Button SettingsButton(string text, EventHandler click)
+    private static Button SettingsButton(string text, EventHandler click = null)
     {
         var button = new Button { Text = text, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(8, 4, 8, 4) };
-        button.Click += click; return button;
+        if (click != null) button.Click += click;
+        return button;
     }
     private static FlowLayoutPanel Actions(params Control[] controls)
     {
@@ -204,6 +205,21 @@ internal partial class FrmMatrix
             checkBoxBlockMouseAtCorners.Text = "Block switching at screen corners";
             AddOption(mouse, checkBoxBlockMouseAtCorners, "Off", "Reduce accidental switches near a corner.");
             AddOption(mouse, checkBoxBlockScreenSaver, "On", "Keep other PCs' screen savers from starting while you are actively using MWB.");
+
+            var returnHome = new CheckBox
+            {
+                Name = "emergencyReturn", Text = "Return to this PC (Ctrl+Alt+Home)",
+                Checked = Setting.Values.EmergencyReturnEnabled,
+            };
+            AddOption(mouse, returnHome, "Off",
+                "If you’re controlling another PC, press Ctrl+Alt+Home on this keyboard to bring the mouse and keyboard back to this PC.\n\n" +
+                "This works even when the other keyboard shortcuts are off.");
+            returnHome.CheckedChanged += (_, _) =>
+            {
+                if (returnHome.Checked == Setting.Values.EmergencyReturnEnabled) return;
+                try { Setting.Values.SetEmergencyReturnEnabled(returnHome.Checked); }
+                catch (Exception error) { returnHome.Checked = Setting.Values.EmergencyReturnEnabled; SettingsError(error); }
+            };
 
             var sharing = Section("Clipboard and file transfers");
             AddOption(sharing, checkBoxShareClipboard, "On", "Share copied text and images between PCs.");
@@ -374,8 +390,12 @@ internal partial class FrmMatrix
 
     private IEnumerable<Control.ControlCollection> PortableDiagnosticControls()
     {
-        foreach (var tab in new[] { tabPageOther, tabPageAdvancedSettings, tabControlSetting.TabPages[tabControlSetting.TabPages.Count - 1] })
-            foreach (var collection in VisibleCollections(tab)) yield return collection;
+        // About can follow Installation. Collect settings by page identity, independent of tab order.
+        foreach (TabPage tab in tabControlSetting.TabPages)
+        {
+            if (tab == tabPageOther || tab == tabPageAdvancedSettings || tab.Name is "networkTab" or "installationTab")
+                foreach (var collection in VisibleCollections(tab)) yield return collection;
+        }
     }
     private static IEnumerable<Control.ControlCollection> VisibleCollections(Control parent)
     {

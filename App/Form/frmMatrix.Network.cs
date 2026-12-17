@@ -20,7 +20,16 @@ internal partial class FrmMatrix
     private void AddNetworkTab()
     {
         var tab = new TabPage { Text = "Network", Name = "networkTab", BackColor = tabPageOther.BackColor };
-        var content = Section("Live connections");
+        var content = new SettingsStack();
+        var header = new TableLayoutPanel { AutoSize = true, RowCount = 1, ColumnCount = 2 };
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        header.Controls.Add(new Label { Name = "networkHeading", Text = "Live connections",
+            AutoSize = true, ForeColor = Color.DarkGreen, Margin = Padding.Empty }, 0, 0);
+        linkLabelMiniLog.Margin = Padding.Empty;
+        toolTip.SetToolTip(linkLabelMiniLog, "Open or refresh the diagnostic log in a separate window.");
+        header.Controls.Add(linkLabelMiniLog, 1, 0);
+        content.Add(header);
         var rates = new Label { Name = "networkActivity", AutoSize = true, UseMnemonic = false };
         var selector = new ComboBox { Name = "networkPeer", DropDownStyle = ComboBoxStyle.DropDownList,
             AccessibleName = "Computer to inspect", Width = 170 };
@@ -41,19 +50,6 @@ internal partial class FrmMatrix
         var option = new CheckBox { Name = "automaticUdp", Text = "Automatically use UDP for absolute pointer movement", Checked = Setting.Values.LiteUdp };
         AddOption(content, option, "On", "Falls back to TCP if either PC lacks support or UDP stops responding. Turn off to force TCP.");
         content.Add(Explanation("Clicks, drags, typing, scrolling and relative motion always use TCP."));
-        var escape = new CheckBox
-        {
-            Name = "emergencyReturn", Text = "Emergency return to this PC (Ctrl+Alt+Home)",
-            Checked = Setting.Values.EmergencyReturnEnabled,
-        };
-        AddOption(content, escape, "Off", "When enabled on the controlling PC, this works during remote control even if other keyboard shortcuts are disabled.");
-        escape.CheckedChanged += (_, _) =>
-        {
-            if (escape.Checked == Setting.Values.EmergencyReturnEnabled) return;
-            try { Setting.Values.SetEmergencyReturnEnabled(escape.Checked); }
-            catch (Exception error) { escape.Checked = Setting.Values.EmergencyReturnEnabled; SettingsError(error); }
-        };
-
         bool updating = false;
         void DisplayPeer()
         {

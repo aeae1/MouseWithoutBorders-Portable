@@ -37,6 +37,7 @@ internal partial class FrmMatrix
         LayoutPortableSettingsPages();
         AddNetworkTab();
         AddPortableSettingsTab();
+        AddAboutTab();
         InitAll();
         ConfigurePortableMachineTiles();
     }

@@ -15,13 +15,15 @@
   <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/actions/workflows/build.yml">Windows build status</a>
 </p>
 
-## Portable 1.2.0 beta 1
+## Portable 1.2.0 beta 2
 
 This branch builds a single Windows x64 EXE with .NET included. For the beta, open the [Windows test runs](https://github.com/aeae1/MouseWithoutBorders-Portable/actions/workflows/portable-beta.yml?query=branch%3Abeta%2Fportable-1.2.0), choose a successful run and download the **MouseWithoutBorders-Portable-x64** artifact. The stable link above continues to offer 1.1.1.
 
 Exit MWB and extract the beta to a separate writable folder on each PC. Choose **Run portable here**. Keep your working installation for rollback. The [beta guide](docs/PORTABLE_BETA.md) explains how to reuse portable settings and check a mixed-version pair.
 
-In **Settings → Network**, automatic UDP is on for absolute pointer movement. It falls back to TCP. **Emergency return (Ctrl+Alt+Home) is off by default.** The graph shows a minute of round-trip times for the selected PC.
+In **Settings → Network**, automatic UDP is on for absolute pointer movement with TCP fallback. The graph shows a minute of round-trip times for the selected PC. **Mini Log** opens a separate diagnostic window.
+
+Under **Other Options**, **Return to this PC (Ctrl+Alt+Home)** is off by default. The new **About** tab includes the version, **Help / Project page**, and the manual update check.
 
 ## A much better file-transfer experience
 
@@ -65,8 +67,8 @@ Share one mouse and keyboard across up to four Windows PCs, without installing o
 - **Other Options:** mouse switching, clipboard sharing, file transfers, receiving-folder choice, automatic transfer-window closing, and optional keyboard shortcuts. Hover over an option for its explanation and initial value.
 - **IP Mappings:** a large multiline editor with visible connection-help instructions for PCs that need a manually specified address.
 - **Installation:** install a portable copy, manage Start with Windows, open the app folder, or uninstall an installed copy.
-- **Mini Log:** a reusable diagnostic window with an explicit Copy all button and a bounded recent-event history.
-- **About:** manually check for updates and open GitHub to download them. Updates are never installed automatically.
+- **Network** shows live connection details. Select **Mini Log** to open or refresh the separate diagnostic window.
+- **About** shows the current version, links to the project page and lets you check for updates manually.
 
 The tray contains Settings, File transfers, About, and Exit. Service-only settings and optional clipboard/network status popups are removed. The tray icon stays plain.
 

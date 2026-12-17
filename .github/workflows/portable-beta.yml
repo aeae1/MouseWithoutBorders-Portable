@@ -40,12 +40,19 @@ jobs:
         shell: pwsh
         run: |
           $env:MWB_NEW_PREFS_FIXTURE = Join-Path $env:RUNNER_TEMP 'fresh-settings.json'
+          $env:MWB_SETTINGS_PREVIEWS = Join-Path $env:RUNNER_TEMP 'settings-previews'
           $env:MWB_NETWORK_PREVIEW = Join-Path $env:RUNNER_TEMP 'Network-preview.png'
           .\build.ps1 -Platform x64 -Configuration Release -RunTests
       - uses: actions/upload-artifact@v4
         with:
           name: Portable-network-preview
           path: ${{ runner.temp }}/Network-preview.png
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Portable-settings-preview
+          path: ${{ runner.temp }}/settings-previews/*.png
           retention-days: 7
       - name: Measure both bundles and check the embedded runtime
         shell: pwsh
