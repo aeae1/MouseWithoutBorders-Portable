@@ -61,4 +61,5 @@
     <PackageReference Include="Newtonsoft.Json" />
     <PackageReference Include="StreamJsonRpc" />
   </ItemGroup>
+  <Import Project="..\PortableThreading.targets" />
 </Project>

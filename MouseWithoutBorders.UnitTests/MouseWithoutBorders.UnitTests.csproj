@@ -32,4 +32,5 @@
     <ProjectReference Include="..\App\MouseWithoutBorders.csproj" />
   </ItemGroup>
 
+  <Import Project="..\PortableThreading.targets" />
 </Project>
