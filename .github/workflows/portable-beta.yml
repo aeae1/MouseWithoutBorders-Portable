@@ -39,7 +39,13 @@ jobs:
       - name: Validate and test Portable x64
         shell: pwsh
         run: |
+          $env:MWB_NETWORK_PREVIEW = Join-Path $env:RUNNER_TEMP 'Network-preview.png'
           .\build.ps1 -Platform x64 -Configuration Release -RunTests
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Portable-network-preview
+          path: ${{ runner.temp }}/Network-preview.png
+          retention-days: 7
       - name: Measure both bundles and check the embedded runtime
         shell: pwsh
         run: |

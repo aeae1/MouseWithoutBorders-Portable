@@ -199,6 +199,47 @@ public sealed class Rc8SettingsTests
                 foreach (var name in new[] { "checkBoxSameSubNet", "checkBoxClipNetStatus", "checkBoxDisableCAD", "checkBoxHideLogo" })
                     Assert.IsFalse(controls.Single(c => c.Name == name).Visible);
                 Assert.IsTrue(tabs.TabPages.Cast<TabPage>().Any(t => t.Text == "Installation"));
+                var network = tabs.TabPages.Cast<TabPage>().Single(t => t.Text == "Network");
+                tabs.SelectedTab = network; Application.DoEvents();
+                var automatic = Descendants(network).OfType<CheckBox>().Single(c => c.Name == "automaticUdp");
+                Assert.IsTrue(automatic.Checked);
+                automatic.Checked = false;
+                Assert.IsFalse(Setting.Values.LiteUdp);
+                automatic.Checked = true;
+                Assert.IsTrue(Setting.Values.LiteUdp);
+                var chart = Descendants(network).OfType<FrmMatrix.LatencyPlot>().Single();
+                var probes = new ProbeHistory(3200);
+                for (int i = 0; i < 120; i++)
+                {
+                    double stamp = 500 * i;
+                    Assert.IsTrue(probes.Reply(probes.Begin(stamp), stamp + 3 + Math.Sin(i * 0.3) + (i % 23 == 0 ? 9 : 0), out _));
+                }
+                var history = probes.Read(60000);
+                chart.UpdateHistory(history, "");
+                var summary = Descendants(network).Single(c => c.Name == "latencySummary");
+                summary.Text = FrmMatrix.Summary(history);
+                Assert.IsTrue(chart.AccessibleDescription!.Contains("P99"));
+                Assert.IsTrue(chart.Height >= chart.Font.Height * 7);
+                using (var bitmap = new Bitmap(network.Width, network.Height))
+                {
+                    // Synthetic data only. Exercise the custom renderer on Windows.
+                    var preview = Environment.GetEnvironmentVariable("MWB_NETWORK_PREVIEW");
+                    if (!string.IsNullOrWhiteSpace(preview))
+                    {
+                        var selector = Descendants(network).OfType<ComboBox>().Single();
+                        selector.Items.Add(new FrmMatrix.PeerChoice((ID)3, "TEST-PC"));
+                        selector.Enabled = true;
+                        selector.SelectedIndex = 0;
+                        chart.UpdateHistory(history, "");
+                        summary.Text = FrmMatrix.Summary(history);
+                        Descendants(network).Single(c => c.Name == "udpLoss").Text = "Estimated UDP probe loss 0.5%  (1/200)     UDP moves  3,270 sent, 152 received";
+                        Descendants(network).Single(c => c.Name == "networkDetails").Text = "Queue 2 ms     174 moves combined     1 reconnects";
+                        Descendants(network).Single(c => c.Name == "connectionStatus").Text = "Good    UDP ready    2.9 ms round trip    1 ms jitter";
+                    }
+                    network.PerformLayout();
+                    network.DrawToBitmap(bitmap, new Rectangle(Point.Empty, network.ClientSize));
+                    if (!string.IsNullOrWhiteSpace(preview)) bitmap.Save(preview, System.Drawing.Imaging.ImageFormat.Png);
+                }
                 host.ClientSize = new Size(900, 760);
                 using var bigger = new Font(SystemFonts.MessageBoxFont.FontFamily, 14);
                 host.Font = bigger; tabs.Font = bigger; host.PerformLayout(); Application.DoEvents();
