@@ -1,0 +1,89 @@
+name: Publish verified Portable 1.2.0 Beta 3
+on:
+  push:
+    branches: ['publish/portable-1.2.0-beta.3']
+permissions: {}
+jobs:
+  publish:
+    if: github.repository == 'aeae1/MouseWithoutBorders-Portable' && github.ref == 'refs/heads/publish/portable-1.2.0-beta.3'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      actions: read
+      contents: write
+    concurrency:
+      group: mwb-release-publishing
+      cancel-in-progress: false
+    env:
+      GH_REPO: aeae1/MouseWithoutBorders-Portable
+      SOURCE_SHA: '72293c36538de4055e3643551b1ed259f149b0a7'
+      RELEASE_TAG: 'mwb-v1.2.0-beta.3'
+      RUN_ID: '50156009953'
+      BUILD_ID: '17161609946'
+    steps:
+      - name: Read the tested source
+        uses: actions/checkout@v4
+        with:
+          ref: '72293c36538de4055e3643551b1ed259f149b0a7'
+          persist-credentials: false
+      - name: Verify the Windows run and original single-file artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          python3 .github/scripts/verify-release.py "$RELEASE_TAG" true
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID" | jq -e '
+            .head_sha == env.SOURCE_SHA and .head_repository.full_name == env.GH_REPO and
+            .path == ".github/workflows/portable-beta.yml" and .conclusion == "success"'
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID/artifacts" | jq -e '
+            .artifacts[] | select((.id | tostring) == env.BUILD_ID) |
+            (.workflow_run.id | tostring) == env.RUN_ID and .workflow_run.head_sha == env.SOURCE_SHA and
+            .expired == false and .digest == "sha256:6a31e8043d9f99ea5014c4b8970fa6a504d71031e6c43f6abe79c7e12bbef082"'
+          mkdir "$RUNNER_TEMP/release"
+          cd "$RUNNER_TEMP/release"
+          gh api "repos/$GH_REPO/actions/artifacts/$BUILD_ID/zip" > ../portable.zip
+          echo '6a31e8043d9f99ea5014c4b8970fa6a504d71031e6c43f6abe79c7e12bbef082  ../portable.zip' | sha256sum -c -
+          test "$(unzip -Z1 ../portable.zip)" = 'MouseWithoutBorders.exe'
+          unzip -p ../portable.zip MouseWithoutBorders.exe > MouseWithoutBorders.exe
+          echo '78150c1f38050cb1bb3e3b9c58f5890d85954d43247640208547a028e6cffdc8  MouseWithoutBorders.exe' > MouseWithoutBorders.exe.sha256
+          sha256sum -c MouseWithoutBorders.exe.sha256
+          python3 "$GITHUB_WORKSPACE/.github/scripts/check-portable.py" MouseWithoutBorders.exe portable
+      - name: Create this prerelease only
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/git/matching-refs/tags/$RELEASE_TAG" | jq -e 'length == 0'
+          gh api "repos/$GH_REPO/releases?per_page=100" | jq -e 'all(.[]; .tag_name != env.RELEASE_TAG)'
+          cd "$RUNNER_TEMP/release"
+          sha256sum -c MouseWithoutBorders.exe.sha256
+          cat > ../notes.md <<'RELEASE_NOTES'
+          Download **MouseWithoutBorders.exe** from Assets. This single unsigned Windows x64 file (53.8 MB) includes .NET 10 and the clipboard helper.
+
+          ### Finding your files
+
+          - The receiving window shows the actual folder and an **Open folder** button. When items go to different locations, the window shows their folders separately. If a name already exists, look for the numbered copy. For a single finished file, MWB asks Explorer to select it.
+          - **Open folder after receiving files** is on by default under **Settings → Other Options**. A successful batch opens its folder once. MWB tries to restore and bring forward an existing Explorer window. Windows can limit foreground activation. Turn this option off for manual opening.
+          - **Open last received folder** in the tray gives you another way back after the transfer window closes. This shortcut lasts until you exit MWB.
+          - The sender can open the original source folder. A copied batch shows the destination before you accept. For a temporary clipboard copy, the smaller window identifies the staging folder. Windows determines the eventual paste location.
+
+          ### Closing the window
+
+          The transfer windows now show a **10-second countdown** after successful transfers and local cleanup. **Click anywhere inside that window** to stop the timer for that window only. Buttons still perform their normal actions, including **Open folder**. Keyboard users can choose **Keep open**. The × closes the finished window immediately. Moving the pointer alone does not stop the countdown. New work interrupts it and errors stay visible.
+
+          Both windows honor **Automatically close finished transfers** under **Other Options**. The transfer protocol and mouse networking are unchanged from Beta 2.
+
+          ### Updating a portable copy
+
+          Finish active transfers and exit MWB from the tray. Replace only the EXE. Leave the preferences and recovery files on each PC in place. For a first beta test, choose **Run portable here** in a separate writable folder.
+
+          On Windows x64, 195 tests passed with one existing skip. The Explorer test restored a minimized folder, brought it forward and selected the new copy in the same window.
+
+          [Setup and test guide](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.2.0-beta.3/docs/PORTABLE_BETA.md) · [Windows checks](https://github.com/aeae1/MouseWithoutBorders-Portable/actions/runs/50156009953)
+          RELEASE_NOTES
+          gh release create "$RELEASE_TAG" MouseWithoutBorders.exe MouseWithoutBorders.exe.sha256 \
+            --target "$SOURCE_SHA" --prerelease --latest=false \
+            --title 'Mouse Without Borders Portable 1.2.0 Beta 3' --notes-file ../notes.md
