@@ -19,7 +19,7 @@ internal partial class FrmAbout
     {
         Opacity = 1D;
         Text = "About Mouse Without Borders Lite";
-        labelProductName.Text = $"Mouse Without Borders Lite {AssemblyVersion}";
+        labelProductName.Text = $"Mouse Without Borders Lite {Application.ProductVersion}";
         labelCompanyName.Text = "Original creator: Truong Do (Đỗ Đức Trường)";
         groupBoxContributors.Text = " Portable edition and project credits ";
 

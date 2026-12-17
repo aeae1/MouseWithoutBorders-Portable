@@ -18,10 +18,27 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - uses: microsoft/setup-msbuild@v2
+      - name: Verify the Lite repository layout
+        shell: pwsh
+        run: .\validate-repository.ps1
+      - name: Read the released 1.1.1 source for compatibility tests
+        uses: actions/checkout@v4
+        with:
+          ref: e9feba6da37b35a763a638a7e071c7189180cc14
+          path: .compat
+          persist-credentials: false
+      - name: Build the reference in isolation
+        shell: pwsh
+        run: |
+          $reference = Join-Path $env:RUNNER_TEMP 'reference'
+          Move-Item .compat $reference
+          msbuild "$reference\App\MouseWithoutBorders.csproj" /restore /m /v:minimal /p:Configuration=Release /p:Platform=x64 /p:SelfContained=false
+          if ($LASTEXITCODE -ne 0) { throw 'Reference build failed' }
+          $assembly = Get-Item "$reference\artifacts\app\x64\Release\MouseWithoutBorders.dll"
+          "MWB_COMPAT_DLL=$($assembly.FullName)" >> $env:GITHUB_ENV
       - name: Validate and test Lite x64
         shell: pwsh
         run: |
-          .\validate-repository.ps1
           .\build.ps1 -Platform x64 -Configuration Release -RunTests
       - name: Publish and verify single-file build
         shell: pwsh
@@ -30,6 +47,22 @@ jobs:
           .\publish-portable.ps1 -Platform x64 -Destination $out
           $exe = Get-Item "$out\MouseWithoutBorders.exe"
           if ($exe.VersionInfo.ProductVersion -ne ([xml](Get-Content Directory.Build.props -Raw)).Project.PropertyGroup[0].Version) { throw 'Unexpected EXE version' }
+          $app = Start-Process -FilePath $exe.FullName -WorkingDirectory $out -PassThru
+          try {
+            $limit = [datetime]::UtcNow.AddSeconds(20)
+            do {
+              Start-Sleep -Milliseconds 200
+              $app.Refresh()
+              if ($app.HasExited) { throw 'Lite stopped before first launch' }
+            } until ($app.MainWindowTitle -eq 'Welcome to Mouse Without Borders Lite' -or [datetime]::UtcNow -gt $limit)
+            if ($app.MainWindowTitle -ne 'Welcome to Mouse Without Borders Lite') { throw "Unexpected first window $($app.MainWindowTitle)" }
+            Write-Host 'Verified the published EXE reached Lite first launch.'
+          } finally {
+            if (!$app.HasExited) {
+              [void]$app.CloseMainWindow()
+              if (!$app.WaitForExit(5000)) { $app.Kill() }
+            }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: MouseWithoutBorders-Lite-x64-${{ github.sha }}
