@@ -28,16 +28,18 @@ internal partial class FrmMatrix
         private bool updatingWidths, arranging;
         private int constrainedWidth = -1;
         private readonly bool sideBySide;
-        internal SettingsStack(bool sideBySide = false)
+        private readonly int rowMargin;
+        internal SettingsStack(bool sideBySide = false, bool compact = false)
         {
             this.sideBySide = sideBySide;
+            rowMargin = compact ? 0 : 1;
             AutoSize = true; AutoSizeMode = AutoSizeMode.GrowAndShrink;
             Dock = DockStyle.Top; Margin = new Padding(0); Padding = new Padding(2);
         }
         internal void Add(Control control)
         {
             control.Dock = DockStyle.None; control.Anchor = AnchorStyles.Top | AnchorStyles.Left;
-            control.Margin = new Padding(3, 1, 3, 1);
+            control.Margin = new Padding(3, rowMargin, 3, rowMargin);
             Controls.Add(control);
         }
         private int ColumnWidth(int width) => Math.Max(1, (width - Padding.Horizontal) /
@@ -111,9 +113,9 @@ internal partial class FrmMatrix
     }
 
     private static Label Explanation(string text) => new() { Text = text, AutoSize = true, ForeColor = SystemColors.GrayText, UseMnemonic = false };
-    private static SettingsStack Section(string title)
+    private static SettingsStack Section(string title, bool compact = false)
     {
-        var stack = new SettingsStack();
+        var stack = new SettingsStack(compact: compact);
         stack.Add(new Label { Text = title, AutoSize = true, ForeColor = Color.DarkGreen, UseMnemonic = false });
         return stack;
     }
@@ -189,7 +191,7 @@ internal partial class FrmMatrix
         groupBoxShortcuts.SizeChanged -= GroupBoxShortcuts_SizeChanged;
         try
         {
-            var mouse = Section("Mouse and screen switching");
+            var mouse = Section("Mouse and screen switching", compact: true);
             AddOption(mouse, checkBoxMouseEdgeSwitching, "On");
             labelEasyMouse.Text = "Activation:"; labelEasyMouse.AutoSize = true;
             comboBoxEasyMouseOption.ResetFont();
@@ -221,7 +223,7 @@ internal partial class FrmMatrix
                 catch (Exception error) { returnHome.Checked = Setting.Values.EmergencyReturnEnabled; SettingsError(error); }
             };
 
-            var sharing = Section("Clipboard and file transfers");
+            var sharing = Section("Clipboard and file transfers", compact: true);
             AddOption(sharing, checkBoxShareClipboard, "On", "Share copied text and images between PCs.");
             AddOption(sharing, checkBoxTransferFile, "On");
             UpdatePortableTransferFileText();
@@ -252,7 +254,7 @@ internal partial class FrmMatrix
             var columns = new SettingsStack(sideBySide: true) { Padding = new Padding(0) };
             columns.Add(mouse); columns.Add(sharing);
 
-            var shortcuts = new SettingsStack();
+            var shortcuts = new SettingsStack(compact: true);
             AddOption(shortcuts, checkBoxEnableKeyboardShortcuts, "Off", "Assignments below are preserved while shortcuts are disabled.");
             labelSwitchBetweenMachine.Text = "Switch PCs, Ctrl+Alt:"; labelSwitchBetweenMachine.AutoSize = true; labelSwitchBetweenMachine.ResetFont();
             foreach (var control in new Control[] { labelSwitchBetweenMachine, radioButtonF1, radioButtonNum, radioButtonDisable })
