@@ -4,7 +4,7 @@ This file is the working map for modification of the `main` product branch. A fe
 
 ## Current stable baseline
 
-Version **1.1.1** promotes `mwb-v1.1.1-rc.3` without application-code or dependency changes. It includes RC1 transfer-recovery hardening and the RC3 buffered computer matrix. See [RELEASE_1.1.1.md](RELEASE_1.1.1.md) for upgrade and validation scope and [FILE_TRANSFERS.md](FILE_TRANSFERS.md) for current behavior. RC-numbered documents remain historical implementation records.
+**[1.2.0](RELEASE_1.2.0.md)** promotes the application from the tag `mwb-v1.2.0-beta.5` with stable version metadata. It retains the self-contained .NET 10 runtime, uses optional UDP for pointer positions alongside TCP, and uses the same transfer window for clipboard copies and queued transfers. See [file transfer behavior](FILE_TRANSFERS.md) and [compatibility with 1.1.1](RELEASE_1.2.0.md#upgrading).
 
 ## Branch convention
 
@@ -135,11 +135,7 @@ No Windows service is registered, so protected UAC and Windows sign-in-screen in
 
 ## Build validation
 
-The focused workflow is:
-
-`.github/workflows/build.yml`
-
-It is triggered by relevant pushes to `main` and is intended to build/test only MWB rather than all of PowerToys.
+The [Windows x64 workflow](../.github/workflows/build.yml) runs on pushes to the main and release branches, matching tags, pull requests to main and manual dispatch. It builds the pinned 1.1.1 reference outside the project checkout and uses its assembly in encrypted loopback tests. The hosted Windows job also exercises Explorer, records UI previews with synthetic settings, checks the published EXE version and embedded runtime, and launches the packaged app and clipboard helper when an active console is available.
 
 ### GitHub release publishing
 

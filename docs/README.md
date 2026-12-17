@@ -2,9 +2,18 @@
 
 The `main` branch contains a portable Windows build of Mouse Without Borders derived from the actively maintained PowerToys-era source. The `STANDALONE` build symbol remains an internal compatibility identifier; the user-facing product name is **Mouse Without Borders — Portable**.
 
-## Current stable release — 1.1.1
+## Current stable release
 
-Version 1.1.1 promotes RC3's smoother computer matrix and transfer-recovery hardening into `main`. See [release and upgrade notes](RELEASE_1.1.1.md), the [current file-transfer guide](FILE_TRANSFERS.md), and [DEVELOPMENT.md](DEVELOPMENT.md) for implementation rules. The entries below record the original extraction and subsequent RC history; current controls and behavior are described in those guides.
+**[Portable 1.2.0](RELEASE_1.2.0.md)** brings automatic UDP pointer movement with TCP fallback, per-PC latency diagnostics and one reusable File Transfers window to the stable channel. The Windows x64 EXE includes the .NET runtime and clipboard helper.
+
+- [Setup, screenshots and downloads](../README.md)
+- [Upgrading from 1.1.1 or a 1.2.0 beta](RELEASE_1.2.0.md#upgrading)
+- [Network readings](RELEASE_1.2.0.md#reading-the-network-tab)
+- [File transfers and recovery](FILE_TRANSFERS.md)
+- [Development guide](DEVELOPMENT.md) and [upstream tracking](UPSTREAM_SYNC.md)
+- [Original 1.0 extraction notes](EXTRACTION_HISTORY.md) and [1.1.1 release notes](RELEASE_1.1.1.md)
+
+The rest of this page records earlier development work. Use the guides above for current controls, packaging and release behavior.
 
 ## Extraction milestones — historical
 

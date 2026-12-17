@@ -1,14 +1,22 @@
-# File transfers in Portable 1.2.0 Beta 5
+# File transfers in Portable 1.2.0
 
-For the full feature set, use this version on both PCs. Dragging files or folders and accepting copied multi-item or folder offers use the transfer queue. Ordinary clipboard copies show their file list and progress in the same window.
+Use 1.2.0 on both PCs for all features. Turn on **Share Clipboard** and **Allow file transfers** under **Settings → Other Options** on each PC. Choose **File Transfers** in the tray or on any Settings tab to restore the window.
+
+| How you start | What happens |
+| --- | --- |
+| Drag files or folders across an edge | Drop over an Explorer folder or use the receiving PC’s default folder. The selection joins the queue. |
+| Copy several files or a folder | The receiving PC can review and accept the offer. Accepted items join the same queue. |
+| Copy a single file through the clipboard | The clipboard list shows the transfer. **Clipboard copy in** identifies the temporary location before you paste. |
+
+![An outgoing job and a received file showing their separate local folders](images/file-transfers.png)
 
 ## Where files go
 
 Drag selected files or folders across the screen edge and release them over an open Explorer folder to copy there. Otherwise, MWB uses this PC's receiving-folder preference under Settings → Other Options. The initial destination is **Desktop / MouseWithoutBorders**. A copied batch shows its destination before you accept.
 
-A selected folder is copied as a folder beneath the destination, preserving its contents and subfolders. If that name already exists, MWB reserves a separate numbered copy rather than merging into or overwriting the existing folder. Loose files follow the same separate-copy rule. Source files stay in place.
+MWB preserves the selected folder’s structure beneath the destination. If that name already exists, MWB creates a numbered copy and leaves the existing folder intact. Loose files follow the same separate-copy rule. Source files stay in place.
 
-A missing or inaccessible custom receiving folder produces an error. MWB does not silently redirect that transfer elsewhere. Changing the preference affects later drops, not transfers already in the list.
+A missing or inaccessible custom receiving folder produces an error. MWB does not silently redirect that transfer elsewhere. Changing the preference affects future drops only.
 
 ### Finding a received file
 
@@ -24,9 +32,9 @@ Windows supplies icons from the receiving PC's file associations without opening
 
 ## The transfer window
 
-The window appears with preparation feedback, then lists files and folder groups. Expand a folder to inspect its children. Each row has progress and controls; the title bar shows overall percentage, speed and estimated remaining time. Additional drops join the same window.
+The window appears with preparation feedback, then lists files and folder groups. Expand a folder to inspect its children. Queued files have separate progress bars and controls. The title bar summarizes the active queue. Additional drops join the same window.
 
-You can pause, resume, retry or cancel individual entries. A file needing attention stays visible; other runnable work can continue. ETA is an estimate of remaining copying, not a guarantee about verification or recovery time.
+You can pause, resume, retry or cancel individual queue entries. A file needing attention stays visible while other runnable work continues. The time estimate covers copying. Verification and recovery can take longer. Clipboard copies have their own progress display and can be cancelled while active.
 
 The up/down arrows change priority. The sender confirms the order, so the other window may take a few seconds to catch up.
 
@@ -55,7 +63,7 @@ Each sender/destination pair has its own queue. Four outgoing file workers are s
 | Final acknowledgement is lost | A saved completion receipt or a checked existing destination can confirm completion. Retry the existing entry before starting a fresh drag. |
 | Cancel | Unfinished work stops and owned partial data is removed. Completed files and source files stay. Remote cancellation is retried after reconnection. |
 
-A folder transfer is **not all-or-nothing**. A failed child does not roll back completed children. Retry that child instead of dragging the whole folder again unless you want another separate folder copy.
+**Folder copies can partially complete.** Files that arrived successfully stay in place. Retry just the failed file. Dragging the whole folder again creates another separate copy.
 
 Hidden `.mwb-<id>.partial` files remain while work is paused/recoverable. Cancelling removes owned partials and empty directories created by that transfer; directories containing completed files remain. An offline PC cannot clean up until it is running and reachable. Keep the adjacent recovery metadata and the original source/destination locations if you want to resume after restarting.
 
@@ -75,8 +83,8 @@ Minimize the window to keep copying. Closing unfinished work asks whether to can
 
 ## Reporting a problem
 
-Open **Mini Log** on both PCs as soon as practical. Include which PC was sending, the versions, what you dragged, the error, and whether either PC slept or disconnected. Logs contain names, addresses and paths, so review them before sharing publicly.
+Open **Settings → Network → Mini Log** on both PCs as soon as practical. Include which PC was sending, the versions, what you dragged, the error, and whether either PC slept or disconnected. Logs contain names, addresses and paths, so review them before sharing publicly.
 
 Busy Wi-Fi can still make mouse movement lag during full-speed transfers. Relative mouse movement changes pointer behavior, not network capacity.
 
-Temporarily unreadable regular files can be rescanned with Retry in 1.1.1. Links and unreadable directory trees remain skipped. Paused transfers do not reserve the receiving drive’s free space; space is checked again when resumed. Recovery storage errors pause work visibly until storage is writable and Resume/Retry is requested.
+Use **Retry** to rescan a temporarily unreadable regular file. Links and unreadable directory trees remain skipped. Paused transfers do not reserve space on the receiving drive. MWB checks space again when you resume. Recovery storage errors pause work visibly until storage is writable and Resume/Retry is requested.
