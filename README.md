@@ -15,6 +15,14 @@
   <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/actions/workflows/build.yml">Windows build status</a>
 </p>
 
+## Portable 1.2.0 beta 1
+
+This branch builds a single Windows x64 EXE with .NET included. For the beta, open the [Windows test runs](https://github.com/aeae1/MouseWithoutBorders-Portable/actions/workflows/portable-beta.yml?query=branch%3Abeta%2Fportable-1.2.0), choose a successful run and download the **MouseWithoutBorders-Portable-x64** artifact. The stable link above continues to offer 1.1.1.
+
+Exit MWB and extract the beta to a separate writable folder on each PC. Choose **Run portable here**. Keep your working installation for rollback. The [beta guide](docs/PORTABLE_BETA.md) explains how to reuse portable settings and check a mixed-version pair.
+
+In **Settings → Network**, automatic UDP is on for absolute pointer movement. It falls back to TCP. **Emergency return (Ctrl+Alt+Home) is off by default.** The graph shows a minute of round-trip times for the selected PC.
+
 ## A much better file-transfer experience
 
 **[Version 1.1.1 is now stable](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/tag/mwb-v1.1.1).** The new drag-and-drop system goes well beyond the original file-copy feature.
@@ -62,7 +70,7 @@ Share one mouse and keyboard across up to four Windows PCs, without installing o
 
 The tray contains Settings, File transfers, About, and Exit. Service-only settings and optional clipboard/network status popups are removed. The tray icon stays plain.
 
-## Download and run
+## Download and run the stable version
 
 1. [Download the latest stable EXE](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest/download/MouseWithoutBorders.exe).
 2. Put it in a folder where you want to keep it, then run it.
@@ -72,13 +80,13 @@ The tray contains Settings, File transfers, About, and Exit. Service-only settin
 Already using this fork? Finish or cancel active transfers, exit MWB, and replace the existing EXE while keeping the adjacent preferences and recovery files. For an installed copy, the new EXE's **Install for me** flow can update the same installation and relaunch it. A portable copy can also install later through Settings → **Installation**. See the [1.1.1 upgrade notes](docs/RELEASE_1.1.1.md#upgrading).
 
 > [!NOTE]
-> **Why is the EXE roughly 88 MB (about 84 MiB)?** It is a self-contained .NET 10 Windows build. The EXE bundles the .NET runtime, Windows Forms desktop assemblies, and required native runtime components, so the destination PC does not need a separate .NET installation. Most of the download size is this bundled platform.
+> **Why is the stable 1.1.1 EXE roughly 88 MB (about 84 MiB)?** It is a self-contained .NET 10 Windows build. The EXE bundles the .NET runtime, Windows Forms desktop assemblies, and required native runtime components, so the destination PC does not need a separate .NET installation. Most of the download size is this bundled platform.
 
 ## Compatibility and limitations
 
 - The published download is for Windows x64. Use the same fork release on all connected PCs for the complete file-transfer feature set.
 - This edition supports normal interactive desktops. It does not install a service or control protected UAC prompts and the Windows sign-in screen.
-- Clipboard file copy/paste retains its separate transport; the transfer window and recovery controls described above apply to drag-and-drop.
+- In 1.1.1, the transfer window handles drag-and-drop. The beta also uses the queue for copied folders and multiple files between updated PCs.
 - Busy Wi-Fi can still affect mouse responsiveness during full-speed copying.
 - Builds are unsigned and may trigger Windows SmartScreen. The release workflow publishes the EXE only after its source builds, tests, and package checks pass.
 
@@ -92,6 +100,7 @@ GitHub Actions builds Windows Release x64, runs the unit suite, checks the EXE v
 
 ## Documentation
 
+- [Portable 1.2.0 beta setup, network controls and checks](docs/PORTABLE_BETA.md)
 - [What's new in 1.1.1 and upgrading](docs/RELEASE_1.1.1.md)
 - [File transfers, queue controls, and recovery](docs/FILE_TRANSFERS.md)
 - [Detailed extraction and product status](docs/README.md)

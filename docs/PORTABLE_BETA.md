@@ -1,0 +1,44 @@
+# Trying Mouse Without Borders Portable 1.2.0 beta 1
+
+This Windows x64 build includes .NET 10, Windows Forms and the clipboard helper in one compressed `MouseWithoutBorders.exe`. It creates preferences, logs, recovery data and a runtime cache as needed. The EXE is unsigned. Use the normal Windows desktop. Sign-in and protected UAC screens remain unsupported.
+
+## Keep a working copy
+
+1. Finish transfers and exit MWB from the tray on both PCs. Leave the working copy and its settings in place.
+2. Extract the beta EXE into a **separate writable folder** on each PC. Choose **Run portable here** for a clean start. Configure the same key on both PCs.
+3. To reuse a portable 1.1.1 layout, copy that PC's own `MouseWithoutBorders.prefs.json` into its new folder before first launch. This skips the welcome dialog. Preferences contain the key and PC identity. Keep them private and use each PC's own file. For an existing per-user installation, start with an empty beta folder so copied settings do not put the beta into installed mode.
+4. To roll back, exit the beta and start the old EXE. Leave installation, startup and uninstall options alone during testing.
+
+## Settings → Network
+
+Select a paired PC. The mouse-event rate and file throughput at the top cover all peers.
+
+| Control or reading | What it means |
+| --- | --- |
+| Automatically use UDP | On by default. Both peers must support and enable it. Only absolute pointer positions with no button held can use it. Uncheck it on either end to compare with TCP. |
+| Emergency return to this PC | **Off by default**, including for older preferences without this setting. Enable it on the PC with the physical keyboard to use **Ctrl+Alt+Home** while controlling another PC. It works independently of other keyboard shortcuts. When disabled, the chord passes through to applications. |
+| Latency and jitter | The plot shows TCP probe round trips over the last minute. Gaps mean samples are missing. Median is the middle reply time. P95 and P99 show the slower end of the range. These figures include processing time. Actual mouse-to-screen delay also depends on the devices and displays. |
+| Estimated UDP probe loss | The share of completed checks without a round-trip response within 750 ms. Pending checks are excluded. Both directions, late replies and filtering affect the estimate. It cannot tell you exactly how many pointer packets were lost. |
+| Queue and moves combined | Queue age shows waiting time on the sender. A rising move count means the sender combined consecutive positions while preserving the order of clicks, keys and wheel actions. |
+
+Portable 1.1.1 uses TCP and does not report the new probe data. Use the beta at both ends to try the new diagnostics and UDP. Both settings are saved per PC.
+
+## What changed
+
+- Each paired PC has its own bounded input queue. The keyboard hook can continue while a socket write waits. The receiver tracks held keys and buttons across connections to that peer.
+- The encrypted TCP connection negotiates temporary UDP ports. Per-session authenticated datagrams carry positions or probes. The receiver rejects stale or altered positions. TCP checkpoints also send the final position before a click and when motion stops. Motion returns to TCP if UDP replies stop for about a second.
+- Keys, clicks, scrolling, relative movement and drags stay on TCP. Emergency return switches locally first, clears pending remote input, requests release of held keys and buttons, and briefly prevents an immediate switch back.
+- Transfers give input priority while the mouse or keyboard is busy. Copied selections of multiple files or folders use the transfer queue after confirmation on the other updated PC. A fresh remote clipboard update retires the previous local file offer.
+- The build keeps single-file compression and leaves .NET trimming off. It removes unused service and compatibility dependencies and uses the platform-neutral threading assembly from the same Microsoft package for clipboard messaging.
+
+## Before promoting this build
+
+The [Windows workflow](../.github/workflows/portable-beta.yml) builds the pinned 1.1.1 reference separately. It exercises encrypted loopback traffic, a stalled queue of 5,000 pointer positions, negotiated UDP, fallback, emergency release ordering and local clipboard messaging. It checks both compressed and uncompressed manifests and launches the welcome screen. The settings and helper launch check requires an active Windows console. Check the workflow log for its result.
+
+Test the following on two physical PCs, in both directions, using disposable files.
+
+- Start with one 1.1.1 peer. Check switching, typing, scroll, clicks and clipboard. Then run the beta at both ends and check that absolute movement increases the UDP counters.
+- Copy a large file over your usual Wi-Fi. Move in small circles, stop on a target and click. Repeat with automatic UDP off. Compare pointer behavior, queue time and P95.
+- Interrupt the connection while holding Shift or dragging a window. Check release, local recovery and reconnection. With emergency return enabled on the controller, test Ctrl+Alt+Home during remote control. Disable it, restart and verify the choice persists.
+- Copy formatted text and an image, decline a folder offer, then accept a fresh one. Interrupt and resume a folder drag. Compare file hashes and existing files at the destination.
+- Check mixed display scales, lock/unlock and sleep/wake, then relaunch the original version and confirm its settings.
