@@ -41,6 +41,14 @@ internal sealed class FileTransferSession : IDisposable
 
     private TransferLocation location;
     internal TransferLocation Location { get { lock (sync) return location; } }
+    internal string DisplayName
+    {
+        get
+        {
+            var target = Location;
+            return !target.Sending && target.Selection != null ? Path.GetFileName(target.Selection) : Name;
+        }
+    }
     internal void SetReceivingFolder(string folder, bool staging = false)
     {
         lock (sync) location = new TransferLocation(folder, Staging: staging);

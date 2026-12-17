@@ -112,7 +112,10 @@ public sealed class TransferWindowTests
                 var row = form.Controls.OfType<FlowLayoutPanel>().Single(p => p.Dock == DockStyle.Fill).Controls[0];
                 Assert.IsTrue(row.Controls.Cast<Control>().Any(c => c.Text.Contains("Bracket (1).step")));
                 Preview(form, "complete");
-                Click(row.Controls.OfType<ProgressBar>().Single());
+                var progress = row.Controls.OfType<ProgressBar>().Single();
+                Assert.IsTrue(NativeMethods.PostMessage(progress.Handle, 0x201, (IntPtr)1, IntPtr.Zero));
+                Assert.IsTrue(NativeMethods.PostMessage(progress.Handle, 0x202, IntPtr.Zero, IntPtr.Zero));
+                Pump();
                 Assert.IsFalse(countdown.ShouldClose(true, Environment.TickCount64 + 15000));
                 StringAssert.Contains(countdown.Controls["closeNotice"]!.Text, "stay open");
                 Assert.IsTrue(form.Visible);
@@ -175,6 +178,7 @@ public sealed class TransferWindowTests
             var location = form.Controls.OfType<TransferFolderBar>().Single();
             Assert.IsTrue(location.Target.Staging && location.Visible);
             StringAssert.EndsWith(location.Target.Selection, "Report (1).txt");
+            Assert.AreEqual("Report (1).txt", session.DisplayName);
             Preview(form, "clipboard");
             Click(location.Controls["openTransferFolder"]!);
             Assert.IsFalse(timer.ShouldClose(true, Environment.TickCount64 + 15000));
@@ -219,6 +223,8 @@ public sealed class TransferWindowTests
             var dir = Directory.CreateTempSubdirectory("MWB folder & space ");
             string saved = Path.Combine(dir.FullName, "Example (1).txt");
             File.WriteAllText(saved, "Temporary test document");
+            string second = Path.Combine(dir.FullName, "Another file (2).txt");
+            File.WriteAllText(second, "Second temporary document");
             var location = new TransferLocation(dir.FullName, saved);
             IntPtr handle = IntPtr.Zero;
             bool WaitFor(Func<bool> condition, int timeout)
@@ -246,11 +252,19 @@ public sealed class TransferWindowTests
                 Assert.IsTrue(WaitFor(() => TransferExplorer.IsIconic(handle), 2000), "Explorer did not minimize.");
                 using var owner = new System.Windows.Forms.Form();
                 owner.Show(); owner.Activate(); Application.DoEvents();
-                TransferExplorer.Show(location, TransferExplorer.Activate, _ => Assert.Fail("Attempted to open a duplicate window."));
+                TransferExplorer.Show(new TransferLocation(dir.FullName, second), TransferExplorer.Activate,
+                    _ => Assert.Fail("Attempted to open a duplicate window."));
                 Assert.IsTrue(WaitFor(() => !TransferExplorer.IsIconic(handle), 2500), "Explorer stayed minimized.");
                 bool foreground = WaitFor(() => NativeMethods.GetForegroundWindow() == handle, 1500);
+                bool selected = WaitFor(() => TransferExplorer.FindWindow((hwnd, _, window) =>
+                {
+                    if (hwnd != handle) return false;
+                    dynamic selection = ((dynamic)window).Document.SelectedItems();
+                    return selection.Count == 1 && second.Equals((string)selection.Item(0).Path, StringComparison.OrdinalIgnoreCase);
+                }) != null, 2000);
+                Assert.IsTrue(selected, "The already open folder did not select the new copy.");
                 File.WriteAllText(Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP")!, "mwb-explorer-result.txt"),
-                    $"Explorer opened the folder, matched the drop target and restored the same window. Foreground = {foreground}");
+                    $"Explorer opened the folder, matched the drop target, restored the same window and selected the new copy. Foreground = {foreground}");
             }
             finally
             {

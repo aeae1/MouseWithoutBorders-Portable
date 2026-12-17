@@ -3,7 +3,6 @@
 using System;
 using System.Diagnostics;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Drawing;
 using System.Windows.Forms;
@@ -52,7 +51,7 @@ internal sealed class FileTransferForm : System.Windows.Forms.Form
         files.Columns.Add("Status", 180);
         files.MultiSelect = false;
         files.HideSelection = false;
-        foreach (var item in sessions) files.Items.Add(new ListViewItem(new[] { item.Name, item.Snapshot.Status }));
+        foreach (var item in sessions) files.Items.Add(new ListViewItem(new[] { item.DisplayName, item.Snapshot.Status }));
         files.SelectedIndexChanged += (_, _) => RefreshLocation();
         layout.Controls.Add(files);
         layout.Controls.Add(progress);
@@ -114,9 +113,8 @@ internal sealed class FileTransferForm : System.Windows.Forms.Form
         for (int i = 0; i < sessions.Count; i++)
         {
             string status = sessions[i].Snapshot.Status;
-            var target = sessions[i].Location;
-            if (!target.Sending && target.Selection != null && files.Items[i].Text != Path.GetFileName(target.Selection))
-                files.Items[i].Text = Path.GetFileName(target.Selection);
+            string name = sessions[i].DisplayName;
+            if (files.Items[i].Text != name) files.Items[i].Text = name;
             if (files.Items[i].SubItems[1].Text != status) files.Items[i].SubItems[1].Text = status;
         }
         int value = active.Length == 0 ? (snapshot.Succeeded ? 1000 : 0)
@@ -127,7 +125,7 @@ internal sealed class FileTransferForm : System.Windows.Forms.Form
             ? $"About {TimeSpan.FromSeconds(Math.Min(864000, (active.Length - snapshot.Bytes) / bytesPerSecond)):d\\.hh\\:mm\\:ss} remaining" : "";
         readout.UpdateDisplay(
             $"{FormatSize(snapshot.Bytes)} of {FormatSize(active.Length)} · {FormatSize((long)bytesPerSecond)}/s",
-            remaining, active.Name + " — " + snapshot.Status);
+            remaining, active.DisplayName + " · " + snapshot.Status);
         string action = terminal ? "Close" : "Cancel all";
         if (cancel.Text != action) cancel.Text = action;
         bool enabled = terminal || sessions.Any(s => s.Snapshot.CanCancel);
@@ -147,7 +145,7 @@ internal sealed class FileTransferForm : System.Windows.Forms.Form
         foreach (var item in added)
         {
             sessions.Add(item);
-            files.Items.Add(new ListViewItem(new[] { item.Name, item.Snapshot.Status }));
+            files.Items.Add(new ListViewItem(new[] { item.DisplayName, item.Snapshot.Status }));
         }
         terminal = false;
         batches.Add(added);
