@@ -187,6 +187,7 @@ internal static class InitAndCleanup
 
             // UnhookClipboard();
             AskHelperThreadsToExit(500);
+            IpcHelper.CreateIpcServer(true);
             Common.MainForm.NotifyIcon.Visible = false;
             Common.MainForm.NotifyIcon.Dispose();
             Common.CloseAllFormsAndHooks();

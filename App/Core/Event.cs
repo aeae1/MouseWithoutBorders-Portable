@@ -214,7 +214,7 @@ internal static class Event
 
                 if (MachineStuff.desMachineID == Common.MachineID)
                 {
-                    if (Common.GetTick() - Clipboard.clipboardCopiedTime < Clipboard.BIG_CLIPBOARD_DATA_TIMEOUT)
+                    if (!Clipboard.TryReceiveFiles(ID.NONE, Common.MachineID) && Clipboard.clipboardCopiedTime > 0 && Common.GetTick() - Clipboard.clipboardCopiedTime < Clipboard.BIG_CLIPBOARD_DATA_TIMEOUT)
                     {
                         Clipboard.clipboardCopiedTime = 0;
                         Clipboard.GetRemoteClipboard("PrepareToSwitchToMachine");

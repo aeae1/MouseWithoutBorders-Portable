@@ -26,6 +26,7 @@ namespace MouseWithoutBorders
         private readonly List<FocusArea> focusZone = new();
         private readonly Lock bmScreenLock = new();
         private long lastClipboardEventTime;
+        private uint lastSequence;
 
         private IClipboardHelper remoteClipboardHelper;
         private const string TEXT_TYPE_SEP = "{4CFF57F7-BEDD-43d5-AE8F-27A61E886F2F}";
@@ -179,7 +180,7 @@ namespace MouseWithoutBorders
 
         private long GetTick() // ms
         {
-            return DateTime.Now.Ticks / 10000;
+            return Environment.TickCount64;
         }
 
         private string GetClipboardText()
@@ -250,11 +251,9 @@ namespace MouseWithoutBorders
                 case WM_CLIPBOARDUPDATE:
                     ClipboardMMHelper.PassMessageToTheNextViewer(m);
 
-                    if (GetTick() - lastClipboardEventTime < 1000)
-                    {
-                        lastClipboardEventTime = GetTick();
-                        return;
-                    }
+                    uint sequence = Core.Clipboard.GetClipboardSequenceNumber();
+                    if (sequence != 0 && lastSequence == sequence) return;
+                    lastSequence = sequence;
 
                     if (customScreenCaptureInProgress > 0)
                     {
@@ -272,7 +271,6 @@ namespace MouseWithoutBorders
                     lastClipboardEventTime = GetTick();
 
                     ByteArrayOrString? data = null;
-                    bool isFile = false;
 
                     if (ClipboardMMHelper.ContainsText())
                     {
@@ -295,7 +293,7 @@ namespace MouseWithoutBorders
                                 }
                                 else
                                 {
-                                    data = ms.GetBuffer();
+                                    data = ms.ToArray();
                                     SendLog("Image from clipboard: " + ms.Length.ToString(CultureInfo.InvariantCulture));
                                 }
                             }
@@ -319,10 +317,11 @@ namespace MouseWithoutBorders
                         {
                             if (files.Count > 0)
                             {
-                                data = files[0];
-                                isFile = true;
-
-                                SendLog("File from clipboard: " + files[0]);
+                                var paths = new string[files.Count];
+                                files.CopyTo(paths, 0);
+                                try { remoteClipboardHelper.PublishFiles(paths, sequence); }
+                                catch (Exception error) { SendLog("Clipboard files: " + error.Message); }
+                                return;
                             }
                             else
                             {
@@ -344,7 +343,7 @@ namespace MouseWithoutBorders
                     {
                         try
                         {
-                            remoteClipboardHelper.SendClipboardData((ByteArrayOrString)data, isFile);
+                            remoteClipboardHelper.PublishCopy((ByteArrayOrString)data, sequence);
                         }
                         catch (Exception ex)
                         {
@@ -352,7 +351,6 @@ namespace MouseWithoutBorders
                             QuitDueToCommunicationError();
                         }
 
-                        GC.Collect();
                     }
                     else
                     {

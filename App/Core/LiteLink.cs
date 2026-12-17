@@ -40,7 +40,7 @@ internal sealed class LiteLink
     internal bool UdpReady => motion?.Ready == true;
     internal bool Lite => capable;
     internal volatile bool SentInput;
-    private bool udpFailed;
+    private bool udpFailed, udpEnabled;
 
     internal LiteLink(SocketStuff owner, TcpSk tcp, PacketWindow receivedWindow, int reconnects)
     {
@@ -149,7 +149,7 @@ internal sealed class LiteLink
             {
                 long now = Environment.TickCount64;
                 if (capable && now - Interlocked.Read(ref lastReply) > 3200) { Fail(); break; }
-                if (now - Interlocked.Read(ref lastPing) >= (capable ? 450 : 2000) || (motion != null && !Setting.Values.LiteUdp))
+                if (now - Interlocked.Read(ref lastPing) >= (capable ? 450 : 2000) || (udpEnabled && !Setting.Values.LiteUdp))
                     Pulse(now);
                 motion?.Tick();
                 if (latest != null && (now - latestAt >= 32 || now - lastCheckpoint >= 120 || !UdpReady)) Checkpoint();
@@ -171,17 +171,18 @@ internal sealed class LiteLink
 
     private void Pulse(long now)
     {
-        if (!Setting.Values.LiteUdp || !capable)
+        udpEnabled = Setting.Values.LiteUdp && capable;
+        if (!udpEnabled)
         {
-            motion?.Dispose();
-            motion = null;
+            // Preserve the nonce and replay counters through option changes.
+            // The UDP socket stays silent until both sides opt in again.
+            motion?.Configure(0);
         }
         else if (!udpFailed)
         {
             try
             {
                 int port = Volatile.Read(ref remotePort);
-                if (motion?.RemotePort > 0 && port > 0 && motion.RemotePort != port) { motion.Dispose(); motion = null; }
                 motion ??= new(tcp.BackingSocket, tcp.OutboundSeed, tcp.InboundSeed, ReceiveMotion);
                 motion.Configure(port);
             }
@@ -195,7 +196,37 @@ internal sealed class LiteLink
         }
         Interlocked.Exchange(ref lastPing, now);
         owner.TcpSend(tcp, new DATA { Type = PackageType.Hi, Des = Peer,
-            Md = new MOUSEDATA { dwFlags = Ping, X = unchecked((int)now), Y = motion?.Port ?? 0 } });
+            Md = new MOUSEDATA { dwFlags = Ping, X = unchecked((int)now), Y = udpEnabled ? motion?.Port ?? 0 : 0 } });
+    }
+
+    private readonly object clipboardGate = new();
+    private (byte[] Bytes, bool Image) pendingClipboard;
+    private bool sendingClipboard;
+
+    // A slow previous copy can have only one pending successor.
+    internal void QueueClipboard(byte[] bytes, bool image)
+    {
+        lock (clipboardGate)
+        {
+            pendingClipboard = (bytes, image);
+            if (sendingClipboard) return;
+            sendingClipboard = true;
+        }
+        _ = Task.Run(() =>
+        {
+            while (true)
+            {
+                (byte[] Bytes, bool Image) next;
+                lock (clipboardGate)
+                {
+                    next = pendingClipboard;
+                    pendingClipboard = default;
+                    if (next.Bytes == null || !Alive) { sendingClipboard = false; return; }
+                }
+                try { Clipboard.PushClipboard(this, next.Bytes, next.Image); }
+                catch (Exception e) { Logger.Log(e); }
+            }
+        });
     }
 
     private void Checkpoint()

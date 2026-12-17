@@ -269,6 +269,7 @@ internal static class Receiver
                 Package.PackageReceived.Clipboard++;
                 if (!Common.RunOnLogonDesktop && !Common.RunOnScrSaverDesktop)
                 {
+                    if (Clipboard.NoticeFiles(package, tcp)) break;
                     Clipboard.clipboardCopiedTime = Common.GetTick();
                     GetNameOfMachineWithClipboardData(package);
                     SignalBigClipboardData();
@@ -277,7 +278,8 @@ internal static class Receiver
                 break;
 
             case PackageType.MachineSwitched:
-                if (Common.GetTick() - Clipboard.clipboardCopiedTime < Clipboard.BIG_CLIPBOARD_DATA_TIMEOUT && (package.Des == Common.MachineID))
+                if (Clipboard.TryReceiveFiles(package.Src, package.Des)) break;
+                if (Clipboard.clipboardCopiedTime > 0 && Common.GetTick() - Clipboard.clipboardCopiedTime < Clipboard.BIG_CLIPBOARD_DATA_TIMEOUT && (package.Des == Common.MachineID))
                 {
                     Clipboard.clipboardCopiedTime = 0;
                     Clipboard.GetRemoteClipboard("PackageType.MachineSwitched");

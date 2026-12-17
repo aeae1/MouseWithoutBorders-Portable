@@ -77,8 +77,12 @@ internal sealed class LiteMotion : IDisposable
     internal LiteMotion(Socket tcp, byte[] outbound, byte[] inbound, Action<int, MOUSEDATA> deliver)
     {
         this.deliver = deliver;
-        peer = (IPEndPoint)tcp.RemoteEndPoint;
-        var local = (IPEndPoint)tcp.LocalEndPoint;
+        // A dual-mode TCP client can report ::ffff:127.0.0.1 while the
+        // accepted endpoint is IPv4. Bind UDP in the effective family.
+        static IPEndPoint Normalize(IPEndPoint ip) => ip.Address.IsIPv4MappedToIPv6
+            ? new IPEndPoint(ip.Address.MapToIPv4(), ip.Port) : ip;
+        peer = Normalize((IPEndPoint)tcp.RemoteEndPoint);
+        var local = Normalize((IPEndPoint)tcp.LocalEndPoint);
         sender = new(outbound, inbound);
         receiver = new(inbound, outbound);
         udp = new Socket(local.AddressFamily, SocketType.Dgram, ProtocolType.Udp);
@@ -94,7 +98,7 @@ internal sealed class LiteMotion : IDisposable
     internal void Configure(int port)
     {
         if (stopped) return;
-        if (port == 0)
+        if (port == 0 || (connected && port != RemotePort))
         {
             Volatile.Write(ref enabled, 0);
             Interlocked.Exchange(ref lastEcho, -5000);
@@ -106,7 +110,7 @@ internal sealed class LiteMotion : IDisposable
             udp.Connect(new IPEndPoint(peer.Address, port));
             RemotePort = port;
             connected = true;
-            _ = Listen();
+            _ = Task.Run(Listen);
         }
         Volatile.Write(ref enabled, 1);
     }

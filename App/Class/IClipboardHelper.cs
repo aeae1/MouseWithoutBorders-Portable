@@ -9,6 +9,8 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.IO.Pipes;
+using System.Linq;
+using Microsoft.Win32.SafeHandles;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
@@ -127,6 +129,8 @@ namespace MouseWithoutBorders
         void SendDragFiles(string[] fileNames);
 
         void SendClipboardData(ByteArrayOrString data, bool isFilePath);
+        void PublishCopy(ByteArrayOrString data, uint sequence);
+        void PublishFiles(string[] paths, uint sequence);
     }
 
 #if !MM_HELPER
@@ -157,17 +161,34 @@ namespace MouseWithoutBorders
 
         public void SendDragFiles(string[] fileNames)
         {
-            DragDrop.DragDropFiles(fileNames);
+            if (LocalSelection.Valid(fileNames)) DragDrop.DragDropFiles(fileNames);
         }
 
         public void SendDragFile(string fileName)
         {
-            DragDrop.DragDropFiles(new[] { fileName });
+            SendDragFiles(new[] { fileName });
         }
 
         public void SendClipboardData(ByteArrayOrString data, bool isFilePath)
         {
+            if (isFilePath && (!data.IsString || !LocalSelection.Valid(new[] { data.GetString() }))) return;
             _ = Clipboard.CheckClipboardEx(data, isFilePath);
+        }
+
+        public void PublishCopy(ByteArrayOrString data, uint sequence)
+        {
+            if (!Clipboard.IsOurWrite(sequence)) SendClipboardData(data, false);
+        }
+
+        public void PublishFiles(string[] paths, uint sequence)
+        {
+            try
+            {
+                if (Clipboard.IsOurWrite(sequence) || !LocalSelection.Valid(paths)) return;
+                if (paths.Length == 1 && !Directory.Exists(paths[0])) SendClipboardData(paths[0], true);
+                else Clipboard.OfferFiles(paths);
+            }
+            catch (Exception e) { Common.ShowToolTip(e.Message, 5000, ToolTipIcon.Error); }
         }
     }
 #endif
@@ -199,36 +220,26 @@ namespace MouseWithoutBorders
 
         public static T StartIpcServer(string pipeName, CancellationToken cancellationToken)
         {
-            _ = Task.Factory.StartNew(
-                async () =>
+            _ = Task.Run(async () =>
+            {
+                while (!cancellationToken.IsCancellationRequested)
                 {
                     try
                     {
-                        while (!cancellationToken.IsCancellationRequested)
-                        {
-                            using (var serverChannel = CreateServer(pipeName))
-                            {
-                                await serverChannel.WaitForConnectionAsync();
-                                var taskRpc = JsonRpc.Attach(serverChannel, new T());
-                                await taskRpc.Completion;
-                            }
-                        }
+                        using var server = CreateServer(pipeName);
+                        await server.WaitForConnectionAsync(cancellationToken).ConfigureAwait(false);
+                        LocalSelection.VerifyClient(server, typeof(T) == typeof(ClipboardHelper));
+                        using var rpc = JsonRpc.Attach(server, new T());
+                        await rpc.Completion.WaitAsync(cancellationToken).ConfigureAwait(false);
                     }
-                    catch (OperationCanceledException)
-                    {
-                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { break; }
                     catch (Exception e)
                     {
-#if MM_HELPER
-                        _ = e;
-#else
-                        Logger.Log(e);
-#endif
+                        Logger.Log("Local IPC disconnected: " + e.Message);
+                        await Task.Delay(200, cancellationToken).ConfigureAwait(false);
                     }
-                },
-                cancellationToken,
-                TaskCreationOptions.None,
-                TaskScheduler.Default);
+                }
+            }, cancellationToken);
 
             return default(T);
         }
@@ -262,6 +273,7 @@ namespace MouseWithoutBorders
                     return;
                 }
 
+                if (_serverTaskCancellationSource != null) return;
                 _serverTaskCancellationSource = new CancellationTokenSource();
                 CancellationToken cancellationToken = _serverTaskCancellationSource.Token;
 
@@ -285,8 +297,9 @@ namespace MouseWithoutBorders
                 var stream = new NamedPipeClientStream(".", ChannelName + "/" + RemoteObjectName, PipeDirection.InOut, PipeOptions.Asynchronous);
                 try
                 {
-                    stream.Connect();
+                    stream.Connect(10000);
                     IpcChannel<object>.VerifyServerOwner(stream);
+                    LocalSelection.VerifyServer(stream);
                     return JsonRpc.Attach<IClipboardHelper>(stream);
                 }
                 catch
