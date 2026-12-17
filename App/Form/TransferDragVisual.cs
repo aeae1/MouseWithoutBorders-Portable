@@ -1,7 +1,6 @@
 // Copyright (c) Mouse Without Borders Portable contributors
 // Licensed under the MIT license.
 using System;
-using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -95,50 +94,17 @@ internal static class TransferDropDestination
 {
     [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Point point);
     [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr window, uint flags);
-    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
-
-    internal static string ResolveAndOpen()
+    internal static string Resolve()
     {
         TransferDragVisual.HideImage();
         IntPtr target = GetAncestor(WindowFromPoint(Cursor.Position), 2);
         string configured = Setting.Values.DefaultReceivingFolder;
-        string fallback = TransferReceivePreferences.ResolveFolder(configured, TransferReceivePreferences.DesktopFolder);
-        object shell = null, windows = null;
-        bool matchedTarget = false;
-        try
+        string path = TransferExplorer.FindDropTarget(target);
+        if (path != null)
         {
-            shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application"));
-            windows = ((dynamic)shell).Windows();
-            IntPtr existingDefault = IntPtr.Zero;
-            foreach (var window in (dynamic)windows)
-            {
-                try
-                {
-                    string url = (string)window.LocationURL;
-                    if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || !uri.IsFile) continue;
-                    string path = Path.GetFullPath(uri.LocalPath);
-                    IntPtr hwnd = new IntPtr((long)window.HWND);
-                    if (hwnd == target)
-                    {
-                        matchedTarget = true;
-                        if (!Directory.Exists(path)) throw new IOException("The destination folder is unavailable.");
-                        return path;
-                    }
-                    if (string.Equals(path.TrimEnd('\\'), fallback.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) existingDefault = hwnd;
-                }
-                finally { if (Marshal.IsComObject(window)) Marshal.ReleaseComObject(window); }
-            }
-            TransferReceivePreferences.PrepareFallback(configured, TransferReceivePreferences.DesktopFolder);
-            if (existingDefault != IntPtr.Zero) { SetForegroundWindow(existingDefault); return fallback; }
+            if (!Directory.Exists(path)) throw new IOException("The destination folder is unavailable.");
+            return path;
         }
-        catch (Exception error) { if (matchedTarget) throw; Logger.LogDebug("Explorer drop target lookup: " + error.Message); }
-        finally
-        {
-            if (windows != null && Marshal.IsComObject(windows)) Marshal.ReleaseComObject(windows);
-            if (shell != null && Marshal.IsComObject(shell)) Marshal.ReleaseComObject(shell);
-        }
-        TransferReceivePreferences.PrepareFallback(configured, TransferReceivePreferences.DesktopFolder);
-        Process.Start(new ProcessStartInfo(fallback) { UseShellExecute = true });
-        return fallback;
+        return TransferReceivePreferences.PrepareFallback(configured, TransferReceivePreferences.DesktopFolder);
     }
 }

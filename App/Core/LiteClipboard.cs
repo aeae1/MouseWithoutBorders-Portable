@@ -107,12 +107,15 @@ internal static partial class Clipboard
             {
                 var peer = MachineStuff.NameFromID(copy.Source);
                 if (!Common.IsConnectedTo(copy.Source) || MachineStuff.MachinePool.ResolveID(peer) != copy.Source) return;
-                var answer = MessageBox.Show($"Receive {copy.Count} copied item(s) from {peer}? Folders include their contents. Files will go to your receiving folder.",
+                string configured = Setting.Values.DefaultReceivingFolder;
+                string desktop = TransferReceivePreferences.DesktopFolder;
+                string folder = TransferReceivePreferences.ResolveFolder(configured, desktop);
+                var answer = MessageBox.Show($"Receive {copy.Count} copied item(s) from {peer}? Folders include their contents.\n\nSave to\n{folder}",
                     "Mouse Without Borders", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
                 if (answer != DialogResult.Yes || !Setting.Values.TransferFile || !Setting.Values.ShareClipboard ||
                     !Common.IsConnectedTo(copy.Source) || MachineStuff.MachinePool.ResolveID(peer) != copy.Source) return;
                 lock (Offers) if (version != offerVersion) return;
-                var destination = TransferReceivePreferences.PrepareFallback(Setting.Values.DefaultReceivingFolder, TransferReceivePreferences.DesktopFolder);
+                var destination = TransferReceivePreferences.PrepareFallback(configured, desktop);
                 var preparation = DurableTransfers.BeginPreparation(copy.Offer, peer, false);
                 try { DurableTransfers.RequestPreparedOffer(preparation, destination); }
                 catch (Exception e) { preparation.Fail(e); throw; }

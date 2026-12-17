@@ -45,6 +45,7 @@ internal sealed class TransferJob
     [JsonIgnore] internal DateTime CommandRetryAfter;
     [JsonIgnore] internal CancellationTokenSource CommandCancellation;
     public DateTime Updated { get; set; } = DateTime.UtcNow;
+    [JsonIgnore] internal bool ReceivedHere;
     [JsonIgnore] internal bool Declaring;
     [JsonIgnore] internal bool Running;
     [JsonIgnore] internal readonly object Gate = new();

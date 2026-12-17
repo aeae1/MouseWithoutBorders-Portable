@@ -19,6 +19,10 @@ internal partial class FrmScreen
         var transfers = new ToolStripMenuItem("File transfers");
         transfers.Click += (_, _) => TransferCenter.ShowCenter();
         MainMenu.Items.Add(transfers);
+        var received = new ToolStripMenuItem("Open last received folder") { Visible = false };
+        received.Click += (_, _) => TransferExplorer.Open(new TransferLocation(TransferExplorer.LastFolder), this);
+        MainMenu.Opening += (_, _) => received.Visible = TransferExplorer.LastFolder != null;
+        MainMenu.Items.Add(received);
 
         MainMenu.Items.Add(new ToolStripSeparator());
         MainMenu.Items.Add(menuAbout);

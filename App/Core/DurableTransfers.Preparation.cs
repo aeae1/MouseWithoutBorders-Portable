@@ -17,6 +17,7 @@ internal static partial class DurableTransfers
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(preparation.Token);
         timeout.CancelAfter(TimeSpan.FromMinutes(2));
+        preparation.Destination = folder;
         preparation.Stage = "Checking transfer support";
         CheckPeer(preparation.Peer, requireStartOffer: true, token: timeout.Token);
         RememberDrop(preparation.Offer, preparation.Peer, folder);
@@ -54,7 +55,7 @@ internal static partial class DurableTransfers
     internal static bool Preparing => Preparations.Any(p => !p.Finished && !p.Cancelled);
     internal static bool PreparationCleanupFinished => Preparations.All(p => !p.Sending || p.Finished);
     internal static string PreparationText => string.Join("\n", Preparations.Where(p => !p.Hidden && (!p.Finished || p.Error != ""))
-        .Take(3).Select(p => p.Error != "" ? p.Error : (p.Cancelled ? "Cancelling preparation…" : "Preparing transfer " + (p.Sending ? "to " : "from ") + p.Peer + "…")));
+        .Take(3).Select(p => p.Error != "" ? p.Error : (p.Cancelled ? "Cancelling preparation…" : "Preparing transfer " + (p.Sending ? "to " : "from ") + p.Peer + "…" + (p.Destination == null ? "" : "\nReceiving folder   " + p.Destination))));
 
     internal static Preparation BeginPreparation(int offer, string peer, bool sending)
     {
@@ -158,6 +159,7 @@ internal static partial class DurableTransfers
         internal CancellationToken Token { get; }
         internal bool Finished, Cancelled, Hidden;
         internal string Error = "";
+        internal volatile string Destination;
         internal string Stage = "Starting";
         internal Preparation(int offer, string peer, bool sending)
         { Offer = offer; Peer = peer; Sending = sending; Token = cancellation.Token; }

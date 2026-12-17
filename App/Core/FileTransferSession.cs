@@ -33,8 +33,17 @@ internal sealed class FileTransferSession : IDisposable
         Name = Path.GetFileName(name);
         Length = length;
         Sending = sending;
+        if (sending && Path.IsPathFullyQualified(name))
+            location = new TransferLocation(Path.GetDirectoryName(name), name, Sending: true);
         this.socket = socket;
         FileTransferRegistry.Register(this);
+    }
+
+    private TransferLocation location;
+    internal TransferLocation Location { get { lock (sync) return location; } }
+    internal void SetReceivingFolder(string folder, bool staging = false)
+    {
+        lock (sync) location = new TransferLocation(folder, Staging: staging);
     }
 
     internal Task CleanupCompleted => completion.Task;
@@ -97,11 +106,13 @@ internal sealed class FileTransferSession : IDisposable
         }
     }
 
-    internal void Complete(bool confirmed = false)
+    internal void Complete(bool confirmed = false, string savedPath = null)
     {
         lock (sync)
         {
             Token.ThrowIfCancellationRequested();
+            if (!Sending && savedPath != null)
+                location = new TransferLocation(Path.GetDirectoryName(savedPath), savedPath, Staging: location.Staging);
             finished = succeeded = true;
             clock.Stop();
             status = Sending && !confirmed ? "Sent — check the receiving PC for completion." : "Completed";

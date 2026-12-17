@@ -347,7 +347,7 @@ internal static partial class DragDrop
                     string peer = sources[0].Name.Trim();
                     var preparation = DurableTransfers.BeginPreparation(offer, peer, false);
                     string folder;
-                    try { folder = TransferDropDestination.ResolveAndOpen(); }
+                    try { folder = TransferDropDestination.Resolve(); }
                     catch (Exception error) { preparation.Fail(error); throw; }
                     _ = System.Threading.Tasks.Task.Run(() =>
                     {

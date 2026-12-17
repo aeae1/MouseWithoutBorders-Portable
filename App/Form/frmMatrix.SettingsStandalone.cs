@@ -237,7 +237,7 @@ internal partial class FrmMatrix
             toolTip.SetToolTip(receivingFolderPath, receivingHelp);
             sharing.Add(Actions(SettingsButton("Choose folder…", ChooseReceivingFolder), SettingsButton("Use default", ResetReceivingFolder)));
             automaticTransferClose = new CheckBox { Name = "automaticTransferClose", Text = "Automatically close finished transfers", Checked = Setting.Values.AutoCloseTransferWindow };
-            AddOption(sharing, automaticTransferClose, "On", "Close this PC's completed or cancelled list after cleanup. Errors stay visible.");
+            AddOption(sharing, automaticTransferClose, "On", "Close this window 10 seconds after transfers and cleanup finish. Click anywhere in it to keep it open. Errors stay visible.");
             automaticTransferClose.CheckedChanged += (_, _) =>
             {
                 if (refreshingTransferPreference) return;
@@ -249,6 +249,15 @@ internal partial class FrmMatrix
                     finally { refreshingTransferPreference = false; }
                     SettingsError(error);
                 }
+            };
+
+            var openReceived = new CheckBox { Name = "openReceivedFolder", Text = "Open folder after receiving files", Checked = Setting.Values.OpenReceivedFolder };
+            AddOption(sharing, openReceived, "On", "When a transfer finishes successfully, open its folder in File Explorer on this PC. If the folder is already open, bring it forward. You can always use Open folder in the transfer window.");
+            openReceived.CheckedChanged += (_, _) =>
+            {
+                if (openReceived.Checked == Setting.Values.OpenReceivedFolder) return;
+                try { Setting.Values.SetOpenReceivedFolder(openReceived.Checked); }
+                catch (Exception error) { openReceived.Checked = Setting.Values.OpenReceivedFolder; SettingsError(error); }
             };
 
             var columns = new SettingsStack(sideBySide: true) { Padding = new Padding(0) };

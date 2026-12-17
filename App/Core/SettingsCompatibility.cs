@@ -356,6 +356,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         public bool LiteUdp { get; set; } = true;
         public bool EmergencyReturnEnabled { get; set; }
         public bool AutoCloseTransferWindow { get; set; } = true;
+        public bool OpenReceivedFolder { get; set; } = true;
 
         public object Clone() => JsonSerializer.Deserialize<MouseWithoutBordersProperties>(
             JsonSerializer.Serialize(this, SettingsUtils.SerializerOptions), SettingsUtils.SerializerOptions)!;

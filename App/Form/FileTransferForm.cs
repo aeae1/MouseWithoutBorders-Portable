@@ -3,6 +3,7 @@
 using System;
 using System.Diagnostics;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Drawing;
 using System.Windows.Forms;
@@ -23,17 +24,20 @@ internal sealed class FileTransferForm : System.Windows.Forms.Form
     private readonly Button cancel = new() { Text = "Cancel", AutoSize = true, Anchor = AnchorStyles.Right };
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 200 };
     private readonly Stopwatch visibleTime = new();
-    private readonly Stopwatch completedTime = new();
+    private readonly TransferCountdown countdown = new();
+    private readonly TransferFolderBar location = new() { Dock = DockStyle.Top };
+    private readonly List<FileTransferSession[]> batches = new();
     private bool terminal;
 
-    internal FileTransferForm(FileTransferSession session)
+    internal FileTransferForm(FileTransferSession[] added, Func<bool> autoCloseFinished = null)
     {
-        sessions.Add(session);
+        sessions.AddRange(added);
+        batches.Add(added);
         Text = "File transfers — Mouse Without Borders";
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(600, 390);
-        MinimumSize = new Size(540, 380);
+        ClientSize = new Size(640, 460);
+        MinimumSize = new Size(540, 446);
         StartPosition = FormStartPosition.CenterScreen;
         MaximizeBox = false;
         DoubleBuffered = true;
@@ -46,12 +50,15 @@ internal sealed class FileTransferForm : System.Windows.Forms.Form
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
         files.Columns.Add("File", 330);
         files.Columns.Add("Status", 180);
-        files.Items.Add(new ListViewItem(new[] { session.Name, session.Snapshot.Status }));
+        files.MultiSelect = false;
+        files.HideSelection = false;
+        foreach (var item in sessions) files.Items.Add(new ListViewItem(new[] { item.Name, item.Snapshot.Status }));
+        files.SelectedIndexChanged += (_, _) => RefreshLocation();
         layout.Controls.Add(files);
         layout.Controls.Add(progress);
         layout.Controls.Add(readout);
         layout.Controls.Add(cancel);
-        Controls.Add(layout);
+        Controls.Add(layout); Controls.Add(location); Controls.Add(countdown);
         cancel.Click += (_, _) => { if (terminal) Close(); else CancelAll(); };
         FormClosing += (_, e) =>
         {
@@ -66,16 +73,16 @@ internal sealed class FileTransferForm : System.Windows.Forms.Form
             // Bring the window forward only at startup. Never take focus on progress ticks.
             if (TopMost && visibleTime.Elapsed >= TimeSpan.FromSeconds(2)) TopMost = false;
             RefreshProgress();
-            if (sessions.All(s => s.Snapshot.Succeeded && s.CleanupCompleted.IsCompleted))
+            foreach (var batch in batches.Where(b => b.All(s => s.CleanupCompleted.IsCompleted)).ToArray())
             {
-                if (!completedTime.IsRunning) completedTime.Start();
-                if (completedTime.Elapsed >= TimeSpan.FromSeconds(1)) Close();
+                batches.Remove(batch);
+                if (batch.All(s => s.Snapshot.Succeeded && !s.Sending))
+                    TransferExplorer.Received(TransferLocation.Shared(batch.Select(s => s.Location).ToArray()), this);
             }
-            else
-            {
-                completedTime.Reset();
-                if (terminal && sessions.Any(s => !s.Snapshot.Succeeded)) { TopMost = false; timer.Stop(); }
-            }
+            bool ready = terminal && batches.Count == 0 && sessions.All(s => s.Snapshot.Succeeded);
+            if (countdown.ShouldClose(ready && (autoCloseFinished?.Invoke() ?? Setting.Values.AutoCloseTransferWindow), Environment.TickCount64))
+                Close();
+            else if (terminal && batches.Count == 0 && !ready) { TopMost = false; timer.Stop(); }
         };
         FormClosed += (_, _) => timer.Dispose();
         RefreshProgress();
@@ -92,14 +99,24 @@ internal sealed class FileTransferForm : System.Windows.Forms.Form
         timer.Start();
     }
 
+    private void RefreshLocation()
+    {
+        if (!IsDisposed && !Disposing && sessions.Count != 0)
+            location.Display((files.SelectedIndices.Count == 1 ? sessions[files.SelectedIndices[0]] : session).Location);
+    }
+
     internal void RefreshProgress()
     {
+        RefreshLocation();
         var active = session;
         var snapshot = active.Snapshot;
         terminal = sessions.All(s => s.Snapshot.Finished);
         for (int i = 0; i < sessions.Count; i++)
         {
             string status = sessions[i].Snapshot.Status;
+            var target = sessions[i].Location;
+            if (!target.Sending && target.Selection != null && files.Items[i].Text != Path.GetFileName(target.Selection))
+                files.Items[i].Text = Path.GetFileName(target.Selection);
             if (files.Items[i].SubItems[1].Text != status) files.Items[i].SubItems[1].Text = status;
         }
         int value = active.Length == 0 ? (snapshot.Succeeded ? 1000 : 0)
@@ -133,7 +150,8 @@ internal sealed class FileTransferForm : System.Windows.Forms.Form
             files.Items.Add(new ListViewItem(new[] { item.Name, item.Snapshot.Status }));
         }
         terminal = false;
-        completedTime.Reset();
+        batches.Add(added);
+        countdown.ResetTimer();
         RefreshProgress();
         timer.Start();
         // OnShown handles the initial batch; avoid activating a not-yet-shown form.
@@ -162,8 +180,7 @@ internal sealed class FileTransferForm : System.Windows.Forms.Form
                 {
                     if (current == null || current.IsDisposed)
                     {
-                        current = new FileTransferForm(added[0]);
-                        if (added.Length > 1) current.AddTransfers(added.Skip(1).ToArray());
+                        current = new FileTransferForm(added);
                         current.Show();
                     }
                     else current.AddTransfers(added);

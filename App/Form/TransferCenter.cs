@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Linq;
+using System.IO;
 using System.Windows.Forms;
 using MouseWithoutBorders.Core;
 using MouseWithoutBorders.Class;
@@ -18,14 +19,15 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
     private readonly Dictionary<string, JobRow> rows = new();
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 250 };
     private readonly Stopwatch shown = new();
-    private readonly Stopwatch finished = new();
+    private readonly TransferCountdown countdown = new();
+    private readonly TransferFolderBar location = new() { Dock = DockStyle.Top };
     private readonly Dictionary<string, GroupRow> groups = new();
     private bool closingCancelled;
     private bool allowClose;
     private int page;
     private readonly TransferIconCache icons = new();
     private readonly Stopwatch titleClock = new();
-    private readonly Label preparation = new() { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(10, 8, 10, 8) };
+    private readonly Label preparation = new() { Dock = DockStyle.Top, AutoSize = true, UseMnemonic = false, Padding = new Padding(10, 8, 10, 8) };
     private readonly Button previous = new() { Text = "Previous", AutoSize = true };
     private readonly Button next = new() { Text = "Next", AutoSize = true };
 
@@ -46,7 +48,10 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
         footer.Controls.Add(next); footer.Controls.Add(previous);
         previous.Click += (_, _) => { page = Math.Max(0, page - 1); RefreshRows(); };
         next.Click += (_, _) => { page++; RefreshRows(); };
-        Controls.Add(list); Controls.Add(preparation); Controls.Add(footer);
+        var close = new Button { Text = "Close", AutoSize = true, Visible = false };
+        close.Click += (_, _) => Close();
+        footer.Controls.Add(close); footer.Controls.SetChildIndex(close, 0);
+        Controls.Add(list); Controls.Add(location); Controls.Add(preparation); Controls.Add(countdown); Controls.Add(footer);
         preparation.MaximumSize = new Size(ClientSize.Width, 0);
         SizeChanged += (_, _) => preparation.MaximumSize = new Size(ClientSize.Width, 0);
         list.SizeChanged += (_, _) => { foreach (var row in rows.Values.Cast<Control>().Concat(groups.Values)) row.Width = Math.Max(100, list.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 20); };
@@ -56,9 +61,13 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
             RefreshRows();
             if (closingCancelled && DurableTransfers.LocalCleanupFinished && !DurableTransfers.Preparing && !DurableTransfers.Jobs.Any(j => !j.Hidden && !j.Terminal))
             { DurableTransfers.DismissVisible(); allowClose = true; Close(); return; }
-            if ((autoCloseFinished?.Invoke() ?? Setting.Values.AutoCloseTransferWindow) && DurableTransfers.CanAutoClose)
-            { if (!finished.IsRunning) finished.Start(); if (finished.Elapsed.TotalSeconds > 2) { DurableTransfers.DismissVisible(); allowClose = true; Close(); } }
-            else finished.Reset();
+            bool ready = !closingCancelled && DurableTransfers.CanAutoClose;
+            cancel.Visible = pause.Visible = !ready;
+            close.Visible = ready;
+            if (countdown.ShouldClose(ready && (autoCloseFinished?.Invoke() ?? Setting.Values.AutoCloseTransferWindow), Environment.TickCount64))
+            {
+                DurableTransfers.DismissVisible(); allowClose = true; Close();
+            }
         };
         FormClosing += (_, e) =>
         {
@@ -89,7 +98,7 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
     {
         if (closingCancelled && (DurableTransfers.Preparing || DurableTransfers.Jobs.Any(j => !j.Hidden && !j.Terminal)))
         { closingCancelled = false; Text = "File transfers — Mouse Without Borders"; }
-        WindowState = FormWindowState.Normal; TopMost = true; shown.Restart(); finished.Reset();
+        WindowState = FormWindowState.Normal; TopMost = true; shown.Restart(); countdown.ResetTimer();
         BringToFront(); Activate(); _ = NativeMethods.SetForegroundWindow(Handle);
     }
     private void RefreshRows()
@@ -108,6 +117,18 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
         page = Math.Clamp(page, 0, Math.Max(0, (roots.Length - 1) / 50));
         previous.Visible = next.Visible = roots.Length > 50; previous.Enabled = page > 0; next.Enabled = (page + 1) * 50 < roots.Length;
         var displayed = roots.Skip(page * 50).Take(50).ToArray();
+        // One pinned path for the common case. If several destinations share
+        // this page, label each top-level item instead of implying one folder.
+        var folders = DurableTransfers.Groups.ToDictionary(g => g.Id);
+        var locations = displayed.Select(g =>
+        {
+            var root = g.FirstOrDefault(j => j.RelativePath == "") ?? g.First();
+            return TransferLocation.ForJob(root, folders.GetValueOrDefault(g.Key));
+        }).ToArray();
+        var shared = TransferLocation.Shared(locations);
+        location.Display(shared);
+        if (Visible && !closingCancelled && DurableTransfers.RecoveryError.Length == 0)
+            TransferLocation.NotifyCompleted(jobs, target => TransferExplorer.Received(target, this));
         foreach (var id in groups.Keys.Where(id => !displayed.Any(g => g.Key == id)).ToArray())
         { groups[id].Dispose(); groups.Remove(id); }
         var visible = new HashSet<string>();
@@ -116,6 +137,8 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
         {
             foreach (var root in displayed)
             {
+                int rootIndex = Array.IndexOf(displayed, root);
+                var rowLocation = shared.Available ? default : locations[rootIndex];
                 var members = root.ToArray();
                 var first = members[0];
                 GroupRow parent = null;
@@ -139,9 +162,10 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
                     { row = new JobRow(job, icons) { Width = Math.Max(100, list.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 20) }; rows[job.Id] = row; (parent == null ? list.Controls : parent.Items.Controls).Add(row); }
                     var neighbors = parent == null ? rootNeighbors : childNeighbors;
                     neighbors.TryGetValue(parent == null ? DurableTransfers.QueueRoot(job) : job.Id, out var adjacent);
+                    if (parent == null) row.SetFolder(rowLocation);
                     row.RefreshStatus(adjacent);
                     var container = parent == null ? list : parent.Items;
-                    int index = parent == null ? Array.IndexOf(displayed, root) : Array.IndexOf(parent.VisibleMembers(members), job);
+                    int index = parent == null ? rootIndex : Array.IndexOf(parent.VisibleMembers(members), job);
                     if (container.Controls.GetChildIndex(row) != index) container.Controls.SetChildIndex(row, index);
                 }
                 // Retire old child pages before measuring the group's new height.
@@ -150,9 +174,9 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
                     foreach (var row in parent.Items.Controls.OfType<JobRow>().Where(r => !visible.Contains(r.JobId)).ToArray())
                     { rows.Remove(row.JobId); row.Dispose(); }
                     rootNeighbors.TryGetValue(root.Key, out var adjacent);
-                    parent.RefreshStatus(members, adjacent);
-                    int index = Array.IndexOf(displayed, root);
-                    if (list.Controls.GetChildIndex(parent) != index) list.Controls.SetChildIndex(parent, index);
+                    parent.SetFolder(rowLocation);
+                    parent.RefreshStatus(members, adjacent, folders.GetValueOrDefault(root.Key));
+                    if (list.Controls.GetChildIndex(parent) != rootIndex) list.Controls.SetChildIndex(parent, rootIndex);
                 }
             }
             foreach (var id in rows.Keys.Where(id => !visible.Contains(id)).ToArray())
@@ -223,7 +247,24 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
     private class TransferRow : Panel
     {
         protected bool GroupBoundary;
+        private TransferFolderBar folderBar;
         protected TransferRow() { DoubleBuffered = true; }
+        internal void SetFolder(TransferLocation target)
+        {
+            if (folderBar == null)
+            {
+                if (!target.Available) return;
+                folderBar = new TransferFolderBar { AutoSize = false, Padding = Padding.Empty };
+                Controls.Add(folderBar);
+            }
+            folderBar.Display(target);
+        }
+        protected int PlaceFolder(int y)
+        {
+            if (folderBar == null || !folderBar.Target.Available) return y;
+            folderBar.SetBounds(0, y, Width, ButtonHeight(this) + Units(this, 6));
+            return folderBar.Bottom;
+        }
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
@@ -242,7 +283,7 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
         private (string Up, string Down) adjacent;
         private TransferJob root;
         private void MoveInQueue(bool before) { try { DurableTransfers.MoveQueue(root, before ? adjacent.Up : adjacent.Down, true, before); } catch (Exception e) { MessageBox.Show(this, e.Message, "Queue changed"); } }
-        private readonly Button title = new() { TextAlign = ContentAlignment.MiddleLeft, FlatStyle = FlatStyle.Flat, AutoEllipsis = true };
+        private readonly Button title = new() { UseMnemonic = false, TextAlign = ContentAlignment.MiddleLeft, FlatStyle = FlatStyle.Flat, AutoEllipsis = true };
         private readonly Label totals = new() { AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
         private readonly ProgressBar progress = new() { Maximum = 1000 };
         private readonly Button pause = new() { Text = "Pause" };
@@ -288,7 +329,7 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
             title.SetBounds(icon.Right + gap, top, Math.Max(20, up.Left - icon.Right - 2 * gap), h);
             int line = Font.Height + Units(this, 3);
             totals.SetBounds(0, top + h, Width, line);
-            int y = totals.Bottom + Units(this, 3), barHeight = Units(this, 8);
+            int y = PlaceFolder(totals.Bottom) + Units(this, 3), barHeight = Units(this, 8);
             progress.SetBounds(0, y, Width, barHeight);
             y += barHeight + Units(this, 8);
             if (previous.Visible)
@@ -302,7 +343,7 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
             int needed = y + (Expanded ? Items.Controls.Cast<Control>().Sum(c => c.Height + c.Margin.Vertical) : 0);
             if (Height != needed) Height = needed;
         }
-        internal void RefreshStatus(TransferJob[] jobs, (string Up, string Down) adjacent)
+        internal void RefreshStatus(TransferJob[] jobs, (string Up, string Down) adjacent, TransferGroup group)
         {
             if (jobs.Length == 0) return;
             root = jobs.FirstOrDefault(j => j.RelativePath == "") ?? jobs[0];
@@ -315,11 +356,12 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
             string summary = cancelled == jobs.Length ? "Cancelled" : $"{complete}/{jobs.Length} complete";
             if (cancelled > 0 && cancelled != jobs.Length) summary += $" · {cancelled} cancelled";
             if (issues > 0) summary += $" · {issues} need attention";
-            var group = DurableTransfers.Groups.FirstOrDefault(g => g.Id == id);
             if (group?.CleanupPending == true) summary += " · " + (string.IsNullOrEmpty(group.CleanupError) ? "Cleaning up…" : group.CleanupError);
             if (jobs.Any(j => j.PendingAction == "cancel")) summary += " · Confirming cancellation with other PC…";
             expand.Text = Expanded ? "▼" : "▶";
-            string text = (group?.Name ?? root.Name) + (root.Sending ? " → " : " ← ") + root.Peer + " · " + summary;
+            string name = group?.Name ?? root.Name;
+            string savedName = root.Sending || group?.Folder == null ? name : Path.GetFileName(group.Folder);
+            string text = savedName + (root.Sending ? " → " : " ← ") + root.Peer + " · " + summary;
             if (title.Text != text) { title.Text = text; tips.SetToolTip(title, text); }
             decimal total = jobs.Sum(j => (decimal)j.Length), done = jobs.Sum(j => (decimal)j.Bytes);
             int value = total == 0 ? complete * 1000 / jobs.Length : (int)(done * 1000 / total);
@@ -343,7 +385,7 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
     {
         private readonly TransferJob job;
         internal string JobId => job.Id;
-        private readonly Label title = new() { AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
+        private readonly Label title = new() { UseMnemonic = false, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
         private readonly Label status = new() { AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
         private readonly Label detail = new() { AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
         private readonly ProgressBar progress = new() { Maximum = 1000 };
@@ -357,8 +399,6 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
         internal JobRow(TransferJob item, TransferIconCache icons)
         {
             job = item; this.icons = icons; Margin = new Padding(job.GroupId == null ? 8 : 0, 0, job.GroupId == null ? 8 : 0, 0);
-            title.Text = (job.RelativePath?.Length > 0 ? job.RelativePath : job.Name) + (job.Sending ? " → " : " ← ") + job.Peer;
-            tips.SetToolTip(title, title.Text);
             Controls.AddRange(new Control[] { title, icon, progress, pause, up, down, cancel, status, detail });
             pause.Click += (_, _) => TransferAction(() => DurableTransfers.Change(job, job.State is "Paused" or "Error" ? "resume" : "pause"));
             up.Click += (_, _) => MoveInQueue(true); down.Click += (_, _) => MoveInQueue(false);
@@ -381,13 +421,18 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
             status.SetBounds(0, y, Width, line); y += line;
             detail.Visible = detail.Text.Length > 0;
             if (detail.Visible) { detail.SetBounds(0, y, Width, line); y += line; }
-            progress.SetBounds(0, y + Units(this, 3), Width, Units(this, 8));
+            progress.SetBounds(0, PlaceFolder(y) + Units(this, 3), Width, Units(this, 8));
             if (Height != progress.Bottom + Units(this, 8)) Height = progress.Bottom + Units(this, 8);
         }
         private void MoveInQueue(bool before)
         { try { DurableTransfers.MoveQueue(job, before ? adjacent.Up : adjacent.Down, false, before); } catch (Exception e) { MessageBox.Show(this, e.Message, "Queue changed"); } }
         internal void RefreshStatus((string Up, string Down) adjacent)
         {
+            string name = string.IsNullOrEmpty(job.RelativePath) ? job.Name : job.RelativePath;
+            if (!job.Sending && job.State == "Completed" && job.Destination != null)
+                name = Path.Combine(Path.GetDirectoryName(name) ?? "", Path.GetFileName(job.Destination));
+            string heading = name + (job.Sending ? " → " : " ← ") + job.Peer;
+            if (title.Text != heading) { title.Text = heading; tips.SetToolTip(title, heading); }
             int value = job.Length == 0 ? (job.State == "Completed" ? 1000 : 0) : Math.Clamp((int)(job.Bytes / (double)job.Length * 1000), 0, job.State == "Completed" ? 1000 : 999);
             if (progress.Value != value) progress.Value = value;
             pause.Text = job.State == "Error" ? "Retry" : job.State == "Paused" ? "Resume" : "Pause";

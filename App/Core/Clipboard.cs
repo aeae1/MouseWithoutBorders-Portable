@@ -5,7 +5,6 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
-using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
@@ -680,6 +679,8 @@ internal static partial class Clipboard
                     }
                 }
 
+                // A clipboard copy is held here until the user chooses a paste location.
+                transfer.SetReceivingFolder(Path.GetDirectoryName(tempFile), staging: !postAct.Equals("desktop", StringComparison.OrdinalIgnoreCase));
                 Logger.Log("==> " + tempFile);
             }
 
@@ -758,7 +759,7 @@ internal static partial class Clipboard
                     transfer.BeginCommit();
                     destinationFile.Complete();
                     tempFile = committedPath;
-                    transfer.Complete();
+                    transfer.Complete(savedPath: committedPath);
                 }
                 else
                 {
@@ -812,15 +813,7 @@ internal static partial class Clipboard
                             Path.GetFileName(fileName),
                             remoteMachine);
 
-                        _ = Launch.ImpersonateLoggedOnUserAndDoSomething(() =>
-                        {
-                            ProcessStartInfo startInfo = new();
-                            startInfo.UseShellExecute = true;
-                            startInfo.WorkingDirectory = savingFolder;
-                            startInfo.FileName = savingFolder;
-                            startInfo.Verb = "open";
-                            _ = Process.Start(startInfo);
-                        });
+                        // The same transfer-window preference now handles Explorer for both paths.
                     }
                     else if (postAct.Contains("mspaint"))
                     {

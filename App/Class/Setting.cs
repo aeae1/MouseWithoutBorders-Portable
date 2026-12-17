@@ -1000,6 +1000,22 @@ namespace MouseWithoutBorders.Class
             }
         }
 
+        internal bool OpenReceivedFolder
+        {
+            get { lock (_loadingSettingsLock) return _properties.OpenReceivedFolder; }
+        }
+
+        internal void SetOpenReceivedFolder(bool enabled)
+        {
+            lock (_loadingSettingsLock)
+            {
+                bool previous = _properties.OpenReceivedFolder;
+                _properties.OpenReceivedFolder = enabled;
+                try { SaveSettingsSynchronously(); }
+                catch { _properties.OpenReceivedFolder = previous; throw; }
+            }
+        }
+
         internal void SetAutoCloseTransferWindow(bool enabled)
         {
             lock (_loadingSettingsLock)

@@ -426,6 +426,7 @@ internal static partial class DurableTransfers
     // Called under Sync only after a successful commit or a peer's completion receipt.
     private static void MarkCompleted(TransferJob job)
     {
+        if (!job.Sending) job.ReceivedHere = true;
         job.State = "Completed"; job.Bytes = job.Length; job.Error = ""; job.Updated = DateTime.UtcNow;
     }
 

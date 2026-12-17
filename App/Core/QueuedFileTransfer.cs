@@ -224,6 +224,7 @@ internal static class QueuedFileTransfer
             foreach (var header in headers)
             {
                 var session = new FileTransferSession(header.Name, header.Length, sending: false, socket);
+                session.SetReceivingFolder(folder);
                 session.SetStatus("Queued");
                 sessions.Add(session);
             }
@@ -260,7 +261,7 @@ internal static class QueuedFileTransfer
                     checkPolicy();
                     session.BeginCommit();
                     string saved = FileTransferEngine.CommitKeepingBoth(partial, destination);
-                    session.Complete();
+                    session.Complete(savedPath: saved);
                     Logger.Log($"File queue: received item {i + 1}/{headers.Length}, {header.Length} bytes; saved as {Path.GetFileName(saved)}.");
                     WriteControl(output, ready: true);
                 }

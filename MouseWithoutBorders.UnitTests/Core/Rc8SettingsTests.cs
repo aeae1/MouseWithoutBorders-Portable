@@ -73,6 +73,7 @@ public sealed class Rc8SettingsTests
         Assert.IsFalse(old.Properties.TransferFile); Assert.IsFalse(old.Properties.DrawMouseCursor); Assert.IsTrue(old.Properties.WrapMouse);
         Assert.AreEqual("PC1", old.Properties.MachineMatrixString.Single());
         Assert.AreEqual("", old.Properties.DefaultReceivingFolder); Assert.IsTrue(old.Properties.AutoCloseTransferWindow);
+        Assert.IsTrue(old.Properties.OpenReceivedFolder);
         old.Properties.ShowClipboardAndNetworkStatusMessages = true; old.Properties.SameSubnetOnly = true;
         var settings = Settings(old);
         Assert.IsFalse(settings.ShowClipNetStatus); Assert.IsFalse(settings.SameSubNetOnly);
@@ -83,19 +84,24 @@ public sealed class Rc8SettingsTests
     {
         var settings = Settings();
         settings.SetDefaultReceivingFolder(folder); settings.SetAutoCloseTransferWindow(false);
+        settings.SetOpenReceivedFolder(false);
         var reloaded = new MouseWithoutBorders.Class.Settings(new SettingsUtils(path), false);
         Assert.AreEqual(folder, reloaded.DefaultReceivingFolder); Assert.IsFalse(reloaded.AutoCloseTransferWindow);
+        Assert.IsFalse(reloaded.OpenReceivedFolder);
         string installed = Path.Combine(folder, "installed.json");
         PortableApplication.SavePreferencesForInstall(path, installed);
         var copy = PortableSettingsStore.Read(installed);
         Assert.AreEqual(folder, copy.Properties.DefaultReceivingFolder); Assert.IsFalse(copy.Properties.AutoCloseTransferWindow);
+        Assert.IsFalse(copy.Properties.OpenReceivedFolder);
         Assert.AreEqual("test-key", copy.Properties.SecurityKey.Value);
         using (var locked = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
         {
             Assert.ThrowsException<IOException>(() => settings.SetDefaultReceivingFolder(""));
             Assert.ThrowsException<IOException>(() => settings.SetAutoCloseTransferWindow(true));
+            Assert.ThrowsException<IOException>(() => settings.SetOpenReceivedFolder(true));
         }
         Assert.AreEqual(folder, settings.DefaultReceivingFolder); Assert.IsFalse(settings.AutoCloseTransferWindow);
+        Assert.IsFalse(settings.OpenReceivedFolder);
         Assert.AreEqual(folder, PortableSettingsStore.Read(path).Properties.DefaultReceivingFolder);
     }
 
@@ -219,6 +225,13 @@ public sealed class Rc8SettingsTests
                 foreach (var name in new[] { "checkBoxSameSubNet", "checkBoxClipNetStatus", "checkBoxDisableCAD", "checkBoxHideLogo" })
                     Assert.IsFalse(controls.Single(c => c.Name == name).Visible);
                 Assert.IsTrue(tabs.TabPages.Cast<TabPage>().Any(t => t.Text == "Installation"));
+                var open = Descendants(other).OfType<CheckBox>().Single(c => c.Name == "openReceivedFolder");
+                Assert.IsTrue(open.Visible && open.Enabled && open.Checked);
+                StringAssert.Contains(tips.GetToolTip(open)!, "Default: On");
+                open.Checked = false;
+                Assert.IsFalse(PortableSettingsStore.Read(path).Properties.OpenReceivedFolder);
+                open.Checked = true;
+                Assert.IsTrue(PortableSettingsStore.Read(path).Properties.OpenReceivedFolder);
                 var escape = Descendants(other).OfType<CheckBox>().Single(c => c.Name == "emergencyReturn");
                 Assert.IsTrue(escape.Visible && escape.Enabled);
                 Assert.AreEqual("Return to this PC (Ctrl+Alt+Home)", escape.Text);
@@ -602,7 +615,8 @@ public sealed class Rc8SettingsTests
             bool automatic = false;
             using var window = new MouseWithoutBorders.TransferCenter(() => true, () => automatic); window.Show();
             Pump(TimeSpan.FromSeconds(3)); Assert.IsTrue(window.Visible);
-            automatic = true; Pump(TimeSpan.FromSeconds(3)); Assert.IsTrue(window.IsDisposed);
+            automatic = true; Pump(TimeSpan.FromSeconds(9)); Assert.IsTrue(window.Visible);
+            Pump(TimeSpan.FromSeconds(2)); Assert.IsTrue(window.IsDisposed);
         });
     }
     private static void Pump(TimeSpan duration)
