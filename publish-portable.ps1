@@ -44,10 +44,10 @@ $arguments = @(
     "/p:Configuration=$Configuration",
     "/p:Platform=$Platform",
     "/p:RuntimeIdentifier=$runtimeIdentifier",
-    '/p:SelfContained=true',
+    '/p:SelfContained=false',
     '/p:PublishSingleFile=true',
     '/p:IncludeNativeLibrariesForSelfExtract=true',
-    '/p:EnableCompressionInSingleFile=true',
+    '/p:EnableCompressionInSingleFile=false',
     '/p:PublishTrimmed=false',
     '/p:PublishReadyToRun=false',
     '/p:DebugSymbols=false',
@@ -71,8 +71,9 @@ if ($publishedFiles.Count -ne 1 -or $publishedFiles[0].Name -ne 'MouseWithoutBor
     throw "Portable publish must contain exactly MouseWithoutBorders.exe. Found: $($publishedNames -join ', ')"
 }
 
-if ($publishedFiles[0].Length -lt 1MB) {
-    throw 'The portable executable is unexpectedly small and may not contain the .NET runtime.'
-}
+$exe = $publishedFiles[0]
+Write-Host "Lite bytes $($exe.Length)"
+Write-Host "SHA256 $((Get-FileHash $exe.FullName -Algorithm SHA256).Hash)"
+if ($exe.Length -gt 15MB) { Write-Warning 'Above the Lite size target' }
 
 Write-Host "Single-file portable app published to '$($publishedFiles[0].FullName)' ($([Math]::Round($publishedFiles[0].Length / 1MB, 1)) MB)."

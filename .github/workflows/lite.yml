@@ -1,0 +1,38 @@
+name: MWB Lite Windows beta
+on:
+  push:
+    branches: [lite]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  lite:
+    if: github.ref == 'refs/heads/lite'
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: microsoft/setup-msbuild@v2
+      - name: Validate and test Lite x64
+        shell: pwsh
+        run: |
+          .\validate-repository.ps1
+          .\build.ps1 -Platform x64 -Configuration Release -RunTests
+      - name: Publish and verify single-file build
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'lite'
+          .\publish-portable.ps1 -Platform x64 -Destination $out
+          $exe = Get-Item "$out\MouseWithoutBorders.exe"
+          if ($exe.VersionInfo.ProductVersion -ne ([xml](Get-Content Directory.Build.props -Raw)).Project.PropertyGroup[0].Version) { throw 'Unexpected EXE version' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MouseWithoutBorders-Lite-x64-${{ github.sha }}
+          path: ${{ runner.temp }}/lite/MouseWithoutBorders.exe
+          retention-days: 30
+          if-no-files-found: error

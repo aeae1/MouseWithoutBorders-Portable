@@ -18,8 +18,8 @@ internal partial class FrmAbout
     private void ApplyPortableAboutContent()
     {
         Opacity = 1D;
-        Text = "About Mouse Without Borders — Portable";
-        labelProductName.Text = $"Mouse Without Borders — Portable {AssemblyVersion}";
+        Text = "About Mouse Without Borders Lite";
+        labelProductName.Text = $"Mouse Without Borders Lite {AssemblyVersion}";
         labelCompanyName.Text = "Original creator: Truong Do (Đỗ Đức Trường)";
         groupBoxContributors.Text = " Portable edition and project credits ";
 
@@ -54,7 +54,7 @@ internal partial class FrmAbout
         var originalCredits = textBoxContributors.Text.TrimStart();
         textBoxContributors.Text =
             "ABOUT THIS PORTABLE EDITION\r\n\r\n" +
-            "This is an unofficial Windows-focused edition of Mouse Without Borders. It keeps the familiar MWB connection, input, clipboard, file-transfer, and machine-layout engine while packaging it as one self-contained EXE with its preferences beside it. PowerToys is not required.\r\n\r\n" +
+            "This is an unofficial Windows-focused edition of Mouse Without Borders. It keeps the familiar MWB connection, input, clipboard, file-transfer, and machine-layout engine while packaging it as one EXE that uses the .NET 10 Desktop Runtime with its preferences beside it. PowerToys is not required.\r\n\r\n" +
             "WHAT THIS EDITION CHANGES\r\n\r\n" +
             "- Runs portably or installs a personal copy without a separate installer.\r\n" +
             "- Stores MouseWithoutBorders.prefs.json beside the active EXE.\r\n" +

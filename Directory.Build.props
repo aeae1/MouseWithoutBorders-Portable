@@ -1,13 +1,13 @@
 <Project>
   <PropertyGroup>
     <!-- Portable fork version and repository metadata. -->
-    <Version>1.1.1</Version>
-    <VersionChannel>stable</VersionChannel>
+    <Version>1.2.0-lite-beta.1</Version>
+    <VersionChannel>lite-beta</VersionChannel>
     <ChecksumAlgorithm>SHA256</ChecksumAlgorithm>
 
     <!-- Upstream source copyright headers remain untouched. -->
-    <AssemblyProduct>Mouse Without Borders</AssemblyProduct>
-    <Product>Mouse Without Borders</Product>
+    <AssemblyProduct>Mouse Without Borders Lite</AssemblyProduct>
+    <Product>Mouse Without Borders Lite</Product>
     <RepositoryUrl>https://github.com/aeae1/MouseWithoutBorders-Portable</RepositoryUrl>
     <RepositoryType>GitHub</RepositoryType>
     <NeutralLanguage>en-US</NeutralLanguage>

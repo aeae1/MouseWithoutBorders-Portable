@@ -23,7 +23,8 @@ internal static class ManualUpdates
     internal static string SelectNewer(string json, string current)
     {
         var installed = Parse(current) ?? throw new InvalidOperationException("This app version cannot be compared. Open GitHub to check manually.");
-        return JArray.Parse(json).Where(r => r["draft"]?.Value<bool>() == false)
+        bool lite = current.Contains("-lite-", StringComparison.Ordinal);
+        return JArray.Parse(json).Where(r => (r["tag_name"]?.Value<string>()?.Contains("-lite-", StringComparison.Ordinal) == true) == lite).Where(r => r["draft"]?.Value<bool>() == false)
             .Select(r => (Tag: r["tag_name"]?.Value<string>(), Pre: r["prerelease"]?.Value<bool>() == true))
             .Select(r => (r.Tag, r.Pre, V: Parse(r.Tag?.Replace("mwb-v", "", StringComparison.Ordinal))))
             .Where(r => r.V != null && (installed.Rc != int.MaxValue || !r.Pre)
@@ -35,7 +36,7 @@ internal static class ManualUpdates
     { int result = a.Version.CompareTo(b.Version); return result == 0 ? a.Rc.CompareTo(b.Rc) : result; }
     private static (Version Version, int Rc)? Parse(string value)
     {
-        var match = Regex.Match(value ?? "", @"^(\d+\.\d+\.\d+)(?:-rc\.(\d+))?(?:\+[A-Za-z0-9.-]+)?$");
+        var match = Regex.Match(value ?? "", @"^(\d+\.\d+\.\d+)(?:-(?:rc|lite-beta)\.(\d+))?(?:\+[A-Za-z0-9.-]+)?$");
         if (!match.Success || !Version.TryParse(match.Groups[1].Value, out var v)) return null;
         int rc = int.MaxValue;
         if (match.Groups[2].Success && !int.TryParse(match.Groups[2].Value, out rc)) return null;

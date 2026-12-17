@@ -11,7 +11,6 @@ using System.Threading;
 
 using Microsoft.Win32;
 using MouseWithoutBorders.Class;
-using Windows.UI.Input.Preview.Injection;
 
 // <summary>
 //     Initialization and clean up.
@@ -108,21 +107,6 @@ internal static class InitAndCleanup
             Encryption.KeyCorrupted = true;
             Setting.Values.MyKey = Encryption.MyKey = Encryption.CreateRandomKey();
             Logger.Log(e.Message);
-        }
-
-        try
-        {
-            InputSimulation.Injector = InputInjector.TryCreate();
-            if (InputSimulation.Injector != null)
-            {
-                InputSimulation.MoveMouseRelative(0, 0);
-                NativeMethods.InjectMouseInputAvailable = true;
-            }
-        }
-        catch (EntryPointNotFoundException)
-        {
-            NativeMethods.InjectMouseInputAvailable = false;
-            Logger.Log($"{nameof(NativeMethods.InjectMouseInputAvailable)} = false");
         }
 
         bool dummy = Setting.Values.DrawMouseEx;
