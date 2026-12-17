@@ -1,4 +1,4 @@
-# Trying Mouse Without Borders Portable 1.2.0 beta 3
+# Trying Mouse Without Borders Portable 1.2.0 beta 4
 
 This Windows x64 build includes .NET 10, Windows Forms and the clipboard helper in one compressed `MouseWithoutBorders.exe`. It creates preferences, logs, recovery data and a runtime cache as needed. The EXE is unsigned. Use the normal Windows desktop. Sign-in and protected UAC screens remain unsupported.
 
@@ -15,10 +15,14 @@ Under **Mouse and screen switching**, **Return to this PC (Ctrl+Alt+Home)** is o
 
 ### Transfer windows
 
+Use **File transfers** at the top right of Settings or in the tray. This restores the existing window or opens it for review without starting a countdown. The last finished list is read-only. Select an item to see its local folder and open it in Explorer. MWB keeps this list in memory until you clear it, a newer closed list takes its place or you exit MWB. The current queue stays separate.
+
+**Clear finished** and **Cancel all** ask before proceeding. **No** is selected initially. Clearing removes finished entries and the tray shortcut to the last received folder. Active transfers and your files are unaffected. The × asks before cancelling unfinished work. The bulk action buttons disappear when the list is empty.
+
 Both settings below are on by default and apply to this PC. Change them under **Other Options → Clipboard and file transfers**.
 
 - **Open folder after receiving files** opens Explorer once when the incoming batch succeeds. MWB tries to restore and bring forward a window already showing that folder. Windows may prevent it from taking focus. Use **Open folder** at any time or **Open last received folder** in the tray after the window closes.
-- **Automatically close finished transfers** waits for verification and local cleanup, then shows a ten-second countdown. Click anywhere inside that window or choose **Keep open** to stop it for this window only. Buttons still work. The × closes a finished window immediately. Errors stay visible.
+- **Automatically close finished transfers** waits for verification and local cleanup, then shows a ten-second countdown. Click anywhere inside that window to stop it for this window only. The countdown disappears without a replacement message. Buttons still work. The × closes a finished window immediately. Errors stay visible.
 
 The receiving PC shows where the files are going. A separate path appears for each top-level item when destinations differ. The sender shows the original local folder. Hover over a long path to see it in full. For a single completed file, MWB asks Explorer to select the actual saved copy, including any number added to avoid overwriting an existing file.
 
@@ -62,4 +66,5 @@ Test the following on two physical PCs, in both directions, using disposable fil
 - Interrupt the connection while holding Shift or dragging a window. Check release, local recovery and reconnection. With the return shortcut enabled on the controller, test Ctrl+Alt+Home during remote control. Disable it, restart and verify the choice persists.
 - Copy formatted text and an image, decline a folder offer, then accept a fresh one. Interrupt and resume a folder drag. Compare file hashes and existing files at the destination.
 - Drop into two different Explorer folders. Repeat with an existing name and a minimized Explorer window. Check the actual saved name, window reuse, the last received folder in the tray and a click during the countdown. Repeat with automatic opening off.
+- Reopen the last list from Settings. Add another transfer. Decline **Cancel all** and confirm the transfer continues. Clear the finished items and confirm the new transfer is still listed.
 - Check mixed display scales, lock/unlock and sleep/wake, then relaunch the original version and confirm its settings.

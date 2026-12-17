@@ -20,7 +20,7 @@ internal sealed class FileTransferForm : System.Windows.Forms.Form
         ?? sessions.FirstOrDefault(s => !s.Snapshot.Finished) ?? sessions.Last();
     private readonly ProgressBar progress = new() { Dock = DockStyle.Fill, Maximum = 1000 };
     private readonly TransferReadout readout = new() { Dock = DockStyle.Fill };
-    private readonly Button cancel = new() { Text = "Cancel", AutoSize = true, Anchor = AnchorStyles.Right };
+    private readonly Button cancel = new() { Text = "Cancel all", AutoSize = true, Anchor = AnchorStyles.Right };
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 200 };
     private readonly Stopwatch visibleTime = new();
     private readonly TransferCountdown countdown = new();

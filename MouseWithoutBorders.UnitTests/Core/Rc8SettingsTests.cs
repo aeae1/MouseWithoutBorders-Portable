@@ -376,6 +376,13 @@ public sealed class Rc8SettingsTests
                     // Only Other Options, About and Network with synthetic test data.
                     using var bitmap = new Bitmap(form.Width, form.Height);
                     form.DrawToBitmap(bitmap, new Rectangle(Point.Empty, bitmap.Size));
+                    // DrawToBitmap paints overlapping siblings in reverse order. Verify
+                    // the live hit target before rendering the front button last.
+                    var center = new Point(transfers.Left + transfers.Width / 2, transfers.Top + transfers.Height / 2);
+                    Assert.AreSame(transfers, form.GetChildAtPoint(center));
+                    var origin = form.PointToScreen(transfers.Location);
+                    origin.Offset(-form.Left, -form.Top);
+                    transfers.DrawToBitmap(bitmap, new Rectangle(origin, transfers.Size));
                     bitmap.Save(Path.Combine(output, $"{label}-{scalePercent}.png"), System.Drawing.Imaging.ImageFormat.Png);
                 }
 

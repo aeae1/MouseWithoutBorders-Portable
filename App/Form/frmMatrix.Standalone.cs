@@ -62,10 +62,11 @@ internal partial class FrmMatrix
             void Restore(object sender, FormClosedEventArgs args)
             {
                 window.FormClosed -= Restore;
-                if (!IsDisposed && Visible) TopMost = true;
+                FormClosed -= Restore;
+                if (sender == window && !IsDisposed && Visible) TopMost = true;
             }
             window.FormClosed += Restore;
-            FormClosed += (_, _) => window.FormClosed -= Restore;
+            FormClosed += Restore;
         };
 
         // Reserve space on the right using the actual native tab rectangles.
@@ -73,7 +74,7 @@ internal partial class FrmMatrix
         bool arranging = false;
         void Arrange()
         {
-            if (arranging || !tabs.IsHandleCreated || tabs.Parent != this || WindowState == FormWindowState.Minimized) return;
+            if (arranging || tabs.TabCount == 0 || !tabs.IsHandleCreated || tabs.Parent != this || WindowState == FormWindowState.Minimized) return;
             arranging = true;
             try
             {

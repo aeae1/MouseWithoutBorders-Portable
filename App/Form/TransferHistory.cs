@@ -102,7 +102,7 @@ internal sealed class TransferHistoryView : Panel
         if (alongsideQueue)
         {
             int rows = Math.Min(3, saved.Length);
-            Height = Math.Min(Parent.ClientSize.Height / 2, (Font.Height + 5) * (rows + 2) + Font.Height + 36);
+            Height = Math.Min(Parent.ClientSize.Height / 2, (Font.Height + 5) * (rows + 3) + Font.Height + 36);
         }
         Visible = true;
     }

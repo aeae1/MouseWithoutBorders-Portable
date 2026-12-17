@@ -256,6 +256,7 @@ public sealed class TransferWindowTests
                 Assert.IsTrue(live.Hidden);
                 foreach (var name in new[] { "Clear finished", "Pause all", "Cancel all" })
                     Assert.IsFalse(ActionButton(mixed, name).Visible, name);
+                Assert.AreEqual("MWB transfers", mixed.Text);
                 Preview(mixed, "empty");
                 mixed.Close();
                 Assert.AreEqual(0, TransferHistory.Last.Length);

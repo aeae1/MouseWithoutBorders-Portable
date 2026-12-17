@@ -1,4 +1,4 @@
-# File transfers in Portable 1.2.0 Beta 3
+# File transfers in Portable 1.2.0 Beta 4
 
 For the full feature set, use this version on both PCs. Dragging files or folders and accepting copied multi-item or folder offers use the transfer queue. Ordinary clipboard file copies use a smaller transfer window.
 
@@ -14,7 +14,7 @@ A missing or inaccessible custom receiving folder produces an error. MWB does no
 
 On the receiving PC, use **Open folder** beside the displayed path. MWB will try to select a single completed file, including a renamed copy. On the sender, **Open source folder** takes you to your local original. If a path is shortened, hover over it to see the whole path. The clipboard window shows the selected item’s local folder. **Clipboard copy in** means the temporary copy waiting for you to paste.
 
-**Open folder after receiving files** in **Settings → Other Options** is on by default. It opens the destination once after the batch succeeds. If Explorer already has that folder open, MWB requests that Windows restore it and bring it forward. The tray’s **Open last received folder** remembers the last successful destination until MWB exits. Temporary clipboard copies do not trigger automatic opening or replace this destination.
+**Open folder after receiving files** in **Settings → Other Options** is on by default. It opens the destination once after the batch succeeds. If Explorer already has that folder open, MWB requests that Windows restore it and bring it forward. The tray’s **Open last received folder** remembers the last successful destination until you clear finished transfers or exit MWB. Temporary clipboard copies do not trigger automatic opening or replace this destination.
 
 ## Before dropping
 
@@ -59,9 +59,17 @@ A folder transfer is **not all-or-nothing**. A failed child does not roll back c
 
 Hidden `.mwb-<id>.partial` files remain while work is paused/recoverable. Cancelling removes owned partials and empty directories created by that transfer; directories containing completed files remain. An offline PC cannot clean up until it is running and reachable. Keep the adjacent recovery metadata and the original source/destination locations if you want to resume after restarting.
 
+## Reviewing recent transfers
+
+**File transfers** stays at the upper right of Settings on every tab. It opens the same window as **File transfers** in the tray. Selecting it also restores a minimized window and stops any countdown for that window.
+
+The last finished list is available alongside current transfers. Select an item to open its local folder. The list is a read-only snapshot in memory. It never resends files. Closing a newer finished list replaces that snapshot. **Clear finished** or exiting MWB removes the snapshot. If a separate clipboard transfer window is open, use **Clipboard transfers** to return to it.
+
 ## Closing and cleanup
 
-Minimize the window to keep copying. Closing unfinished work asks whether to cancel and waits for local cleanup after confirmation. After local cleanup, a completed queue counts down for ten seconds. A fully cancelled queue also counts down. Click anywhere inside the window during that countdown or choose **Keep open** to stop it for this window. Moving the pointer or clicking another window leaves it running. More work interrupts the timer. You can also close a finished window immediately. Turn off **Automatically close finished transfers** under **Other Options** to keep windows open on this PC. Errors remain visible either way.
+**Cancel all** and **Clear finished** both ask for confirmation with **No** initially selected. **Clear finished** removes finished entries and the last-folder shortcut without deleting files or cancelling active transfers. The window hides the bulk action buttons when it is empty.
+
+Minimize the window to keep copying. Closing unfinished work asks whether to cancel and waits for local cleanup after confirmation. After local cleanup, a completed queue counts down for ten seconds. A fully cancelled queue also counts down. Click anywhere inside the window during that countdown to stop it for this window. Moving the pointer or clicking another window leaves it running. More work interrupts the timer. You can also close a finished window immediately. Turn off **Automatically close finished transfers** under **Other Options** to keep windows open on this PC. Errors remain visible either way.
 
 ## Reporting a problem
 

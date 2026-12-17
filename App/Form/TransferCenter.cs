@@ -62,7 +62,11 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
         clear.Click += (_, _) =>
         {
             if (!Confirm(() => TransferPrompts.Clear(this, confirmClear))) return;
-            TransferAction(() => { DurableTransfers.ClearFinished(); TransferHistory.Clear(); });
+            TransferAction(() =>
+            {
+                if (HasFinishedEntries()) DurableTransfers.ClearFinished();
+                TransferHistory.Clear();
+            });
             countdown.ResetTimer();
             RefreshRows();
         };
@@ -111,8 +115,14 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
         RefreshRows();
     }
 
+    private static bool HasFinishedEntries() =>
+        DurableTransfers.Jobs.Any(j => !j.Hidden && j.Terminal) ||
+        DurableTransfers.Preparations.Any(p => !p.Hidden && p.Finished);
+
     private static void DismissList()
     {
+        // Closing a read-only review must not rewrite the recovery journal.
+        if (!HasFinishedEntries()) return;
         TransferHistory.RememberQueue();
         DurableTransfers.DismissVisible();
     }
@@ -163,7 +173,7 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
         if (preparation.Text != preparing) preparation.Text = preparing;
         preparation.Visible = preparing.Length != 0;
         DurableTransfers.RefreshQueuePeers();
-        if (!closingCancelled && (!titleClock.IsRunning || titleClock.ElapsedMilliseconds >= 1000))
+        if (!closingCancelled && (!hasQueue || !titleClock.IsRunning || titleClock.ElapsedMilliseconds >= 1000))
         { string text = TitleSummary(jobs, DurableTransfers.Preparing); if (Text != text) Text = text; titleClock.Restart(); }
         var rootNeighbors = DurableTransfers.QueueNeighbors(jobs, true);
         var childNeighbors = DurableTransfers.QueueNeighbors(jobs, false);
