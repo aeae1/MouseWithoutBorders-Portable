@@ -1,0 +1,88 @@
+name: Publish verified Portable 1.2.0 Beta 1
+on:
+  push:
+    branches: ['publish/portable-1.2.0-beta.1']
+permissions: {}
+jobs:
+  publish:
+    if: github.repository == 'aeae1/MouseWithoutBorders-Portable' && github.ref == 'refs/heads/publish/portable-1.2.0-beta.1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      actions: read
+      contents: write
+    concurrency:
+      group: mwb-release-publishing
+      cancel-in-progress: false
+    env:
+      GH_REPO: aeae1/MouseWithoutBorders-Portable
+      SOURCE_SHA: '57b784704d5ed55f7f0ff6e61850a1aeed97e43d'
+      RELEASE_TAG: 'mwb-v1.2.0-beta.1'
+      RUN_ID: '50142086718'
+      BUILD_ID: '17157913107'
+    steps:
+      - name: Read the tested source
+        uses: actions/checkout@v4
+        with:
+          ref: '57b784704d5ed55f7f0ff6e61850a1aeed97e43d'
+          persist-credentials: false
+      - name: Verify the Windows run and original single-file artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          python3 .github/scripts/verify-release.py "$RELEASE_TAG" true
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID" | jq -e '
+            .head_sha == env.SOURCE_SHA and .head_repository.full_name == env.GH_REPO and
+            .path == ".github/workflows/portable-beta.yml" and .conclusion == "success"'
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID/artifacts" | jq -e '
+            .artifacts[] | select((.id | tostring) == env.BUILD_ID) |
+            (.workflow_run.id | tostring) == env.RUN_ID and .workflow_run.head_sha == env.SOURCE_SHA and
+            .expired == false and .digest == "sha256:8cbb48691cec83637d53dafb5f53264f77bee252b90293472e7c8d0b462b0a8f"'
+          mkdir "$RUNNER_TEMP/release"
+          cd "$RUNNER_TEMP/release"
+          gh api "repos/$GH_REPO/actions/artifacts/$BUILD_ID/zip" > ../portable.zip
+          echo '8cbb48691cec83637d53dafb5f53264f77bee252b90293472e7c8d0b462b0a8f  ../portable.zip' | sha256sum -c -
+          test "$(unzip -Z1 ../portable.zip)" = 'MouseWithoutBorders.exe'
+          unzip -p ../portable.zip MouseWithoutBorders.exe > MouseWithoutBorders.exe
+          echo 'f8efaaf1499605f6837afd09472e0346ead93ed2650707c079f0768800c41f75  MouseWithoutBorders.exe' > MouseWithoutBorders.exe.sha256
+          sha256sum -c MouseWithoutBorders.exe.sha256
+          python3 "$GITHUB_WORKSPACE/.github/scripts/check-portable.py" MouseWithoutBorders.exe portable
+      - name: Create this prerelease only
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/git/matching-refs/tags/$RELEASE_TAG" | jq -e 'length == 0'
+          gh api "repos/$GH_REPO/releases?per_page=100" | jq -e 'all(.[]; .tag_name != env.RELEASE_TAG)'
+          cd "$RUNNER_TEMP/release"
+          sha256sum -c MouseWithoutBorders.exe.sha256
+          cat > ../notes.md <<'RELEASE_NOTES'
+          Download **MouseWithoutBorders.exe** under Assets. This is a single self-contained Windows x64 app (53.8 MB). It includes .NET 10 and the clipboard helper. The separate SHA-256 file is optional.
+
+          ### Trying the beta
+
+          Finish any transfers, exit MWB from the tray and run the EXE from a separate writable folder. Choose **Run portable here** and keep your working installation for rollback.
+
+          You can start with one PC on [1.1.1](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/tag/mwb-v1.1.1). That pair uses TCP. To try UDP and see the new latency readings, run the beta on both PCs.
+
+          ### What's new
+
+          - Each paired PC has its own input queue. Transfers give input priority while you type or move the mouse.
+          - Automatic UDP is on for absolute pointer movement when both computers support it. Motion falls back to TCP when needed. Clicks, drags, relative motion, scrolling and keystrokes stay on TCP.
+          - **Settings → Network** shows latency history, jitter, median, P95, P99 and estimated UDP probe loss. Turn off automatic UDP there to compare with TCP.
+          - **Emergency return (Ctrl+Alt+Home) is off by default.** You can enable it on the PC with the physical keyboard.
+          - Clipboard and file-transfer fixes include clearing stale selections and confirming incoming multi-file and folder copies.
+
+          ### Testing status
+
+          [Windows x64 checks](https://github.com/aeae1/MouseWithoutBorders-Portable/actions/runs/50142086718) passed 184 tests with one existing skip. Checks included encrypted loopback traffic with 1.1.1, UDP fallback and launching Settings and the clipboard helper from this EXE. Two-PC Wi-Fi, sleep and reconnect testing is still pending.
+
+          This unsigned prerelease supports the normal Windows desktop. Sign-in and protected UAC screens are unsupported. See the [setup and test guide](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.2.0-beta.1/docs/PORTABLE_BETA.md).
+          RELEASE_NOTES
+          gh release create "$RELEASE_TAG" MouseWithoutBorders.exe MouseWithoutBorders.exe.sha256 \
+            --target "$SOURCE_SHA" --prerelease --latest=false \
+            --title 'Mouse Without Borders Portable 1.2.0 Beta 1' --notes-file ../notes.md
