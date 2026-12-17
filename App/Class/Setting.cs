@@ -131,6 +131,7 @@ namespace MouseWithoutBorders.Class
             lock (_loadingSettingsLock)
             {
                 _settings.AppMode = appMode;
+                _settings.LiteInstall = appMode == PortableApplication.AppModeInstalled;
                 SaveSettingsSynchronously();
             }
         }
@@ -142,6 +143,7 @@ namespace MouseWithoutBorders.Class
                 Name = _settings.Name,
                 Version = _settings.Version,
                 AppMode = _settings.AppMode,
+                LiteInstall = _settings.LiteInstall,
                 Properties = _properties,
             }, SettingsUtils.SerializerOptions);
         }

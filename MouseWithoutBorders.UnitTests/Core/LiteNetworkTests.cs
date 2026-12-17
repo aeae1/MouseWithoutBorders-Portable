@@ -81,6 +81,18 @@ public sealed class LiteNetworkTests
     }
 
     [TestMethod]
+    public void FailedButtonReleaseDoesNotLeaveAKeyHeld()
+    {
+        var held = new HeldInput();
+        held.Track(Move(1, flags: WM.WM_LBUTTONDOWN));
+        held.Track(new DATA { Type = PackageType.Keyboard, Kd = new KEYBDDATA { wVk = 65 } });
+        int sent = 0;
+        Assert.ThrowsException<AggregateException>(() => held.Release(_ => sent++, _ => throw new IOException()));
+        held.Release(_ => sent++, _ => sent++);
+        Assert.AreEqual(1, sent);
+    }
+
+    [TestMethod]
     public void SharedPeerStateHandlesAKeyAndButtonSplitAcrossConnections()
     {
         var state = new PacketWindow();

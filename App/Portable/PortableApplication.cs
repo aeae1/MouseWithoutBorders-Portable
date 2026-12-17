@@ -46,6 +46,11 @@ internal static class PortableApplication
         return args.Length > 1 && args[1].Equals(ClipboardHelperArgument, StringComparison.OrdinalIgnoreCase);
     }
 
+    // Importing a copy of 1.1.1 preferences must not grant Lite ownership
+    // of another installation's shortcuts or uninstall lifecycle.
+    internal static bool IsLiteInstallation(MouseWithoutBordersSettings settings) =>
+        settings.LiteInstall && settings.AppMode.Equals(AppModeInstalled, StringComparison.OrdinalIgnoreCase);
+
     internal static bool PrepareFirstLaunch()
     {
         if (File.Exists(CurrentSettingsPath) || File.Exists(CurrentSettingsPath + ".bak"))
@@ -53,7 +58,7 @@ internal static class PortableApplication
             try
             {
                 var settings = PortableSettingsStore.Read(CurrentSettingsPath);
-                IsInstalledCopy = settings.AppMode.Equals(AppModeInstalled, StringComparison.OrdinalIgnoreCase);
+                IsInstalledCopy = IsLiteInstallation(settings);
                 return true;
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
@@ -337,6 +342,7 @@ internal static class PortableApplication
         var settings = PortableSettingsStore.Read(sourceSettingsPath);
 
         settings.AppMode = AppModeInstalled;
+        settings.LiteInstall = true;
         settings.Properties ??= new MouseWithoutBordersProperties();
         SaveSettingsDocument(installedSettingsPath, settings);
     }
@@ -351,6 +357,7 @@ internal static class PortableApplication
             : PortableSettingsStore.Read(settingsPath);
 
         settings.AppMode = appMode;
+        settings.LiteInstall = appMode == AppModeInstalled;
         settings.Properties ??= new MouseWithoutBordersProperties();
         if (isNewSettingsFile)
         {

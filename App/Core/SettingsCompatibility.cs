@@ -373,6 +373,9 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         [JsonPropertyName("appMode")]
         public string AppMode { get; set; } = "Portable";
 
+        [JsonPropertyName("liteInstall")]
+        public bool LiteInstall { get; set; }
+
         [JsonPropertyName("properties")]
         public MouseWithoutBordersProperties Properties { get; set; } = new();
 

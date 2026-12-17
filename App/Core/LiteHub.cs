@@ -131,20 +131,23 @@ internal sealed class HeldInput
     internal void Release(Action<KEYBDDATA> keyUp, Action<MOUSEDATA> buttonUp)
     {
         source = null;
+        List<Exception> errors = null;
         foreach (var button in buttons.Values)
         {
             var up = button;
             up.dwFlags++; // Each WM_*BUTTONUP follows the corresponding DOWN.
             try { buttonUp(up); }
-            catch (Exception error) { Logger.Log(error); }
+            catch (Exception error) { (errors ??= new()).Add(error); }
         }
         foreach (var key in keys.Values)
         {
             var up = key;
             up.dwFlags |= (int)WM.LLKHF.UP;
             try { keyUp(up); }
-            catch (Exception error) { Logger.Log(error); }
+            catch (Exception error) { (errors ??= new()).Add(error); }
         }
         buttons.Clear();
+        keys.Clear();
+        if (errors != null) throw new AggregateException(errors);
     }
 }

@@ -120,6 +120,24 @@ public sealed class PortableApplicationTests
     }
 
     [TestMethod]
+    public void CopiedStableSettingsRemainPortableUntilLiteInstalls()
+    {
+        WithTemporarySettingsPath(path =>
+        {
+            var original = new MouseWithoutBordersSettings { AppMode = "Installed" };
+            original.Properties.SecurityKey.Value = "same-key";
+            var doc = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(original, SettingsUtils.SerializerOptions))!.AsObject();
+            doc.Remove("liteInstall");
+            File.WriteAllText(path, doc.ToJsonString());
+            Assert.IsFalse(PortableApplication.IsLiteInstallation(PortableSettingsStore.Read(path)));
+            PortableApplication.SaveInitialSettings(path, PortableApplication.AppModeInstalled);
+            var installed = PortableSettingsStore.Read(path);
+            Assert.IsTrue(PortableApplication.IsLiteInstallation(installed));
+            Assert.AreEqual("same-key", installed.Properties.SecurityKey.Value);
+        });
+    }
+
+    [TestMethod]
     public void LiteInstallerShouldRefuseAnyOtherProductBeforeReplacingItsFiles()
     {
         WithTemporarySettingsPath(path =>

@@ -84,6 +84,63 @@ public sealed class PortableWireTests
                 CollectionAssert.AreEqual(expected, roundTrip.Bytes);
             }
 
+            // Send a real burst through the production Lite worker to the
+            // original Portable reader. Simulate a stalled writer by starting
+            // the consumer only after capture finishes.
+            var settings = Setting.Values;
+            int oldId = Package.PackageID;
+            string folder = Directory.CreateTempSubdirectory("lite-send-").FullName;
+            try
+            {
+                string prefs = Path.Combine(folder, "test.json");
+                PortableApplication.SaveInitialSettings(prefs, PortableApplication.AppModePortable);
+                Setting.Values = new MouseWithoutBorders.Class.Settings(
+                    new Microsoft.PowerToys.Settings.UI.Library.SettingsUtils(prefs), false);
+                Setting.Values.PauseInstantSaving = true;
+                Setting.Values.MachineId = 42;
+                lite.MachineId = 43;
+                typeof(SocketStuff).GetField("Hub", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(liteWriter, new LiteHub());
+                var link = new LiteLink(liteWriter, lite, new PacketWindow(), 0);
+                try
+                {
+                    var p = new DATA { Type = PackageType.Mouse, Des = (ID)43, Md = new MOUSEDATA { dwFlags = WM.WM_MOUSEMOVE } };
+                    for (int i = 0; i < 5000; ++i) { p.Md.X = i; Assert.IsTrue(link.Post(p)); }
+                    p.Md.dwFlags = WM.WM_LBUTTONDOWN;
+                    Assert.IsTrue(link.Post(p));
+                    p.Md.X = 8000;
+                    p.Md.dwFlags = WM.WM_MOUSEMOVE;
+                    Assert.IsTrue(link.Post(p));
+                    p.Md.dwFlags = WM.WM_LBUTTONUP;
+                    Assert.IsTrue(link.Post(p));
+                    Assert.AreEqual(4999L, link.Combined);
+                    link.Start();
+                    int last = 0, reads = 0;
+                    foreach (var (flag, x) in new[] { (WM.WM_MOUSEMOVE, 4999), (WM.WM_LBUTTONDOWN, 4999), (WM.WM_MOUSEMOVE, 8000), (WM.WM_LBUTTONUP, 8000) })
+                    {
+                        DATA got;
+                        do
+                        {
+                            Assert.IsTrue(++reads <= 12, "Sender sent only control traffic.");
+                            var raw = receive.Invoke(null, new object[] { other, 0 })!;
+                            got = new DATA((byte[])raw.GetType().GetProperty("Bytes", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(raw)!);
+                        } while (got.Type == PackageType.Hi);
+                        Assert.AreEqual(PackageType.Mouse, got.Type);
+                        Assert.AreEqual(flag, got.Md.dwFlags);
+                        Assert.AreEqual(x, got.Md.X);
+                        Assert.AreEqual((ID)42, got.Src);
+                        if (last != 0) Assert.AreEqual(unchecked(last + 1), got.Id);
+                        last = got.Id;
+                    }
+                }
+                finally { link.Stop(); }
+            }
+            finally
+            {
+                Setting.Values = settings;
+                Package.PackageID = oldId;
+                Directory.Delete(folder, true);
+            }
+
             // Portable ignores unknown optional fields. Older replies also
             // cannot accidentally enable the sender's resume keepalives.
             using var buffer = new MemoryStream();
