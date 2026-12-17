@@ -11,8 +11,7 @@ namespace MouseWithoutBorders;
 
 internal static class TransferExplorer
 {
-    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
-    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")] internal static extern bool IsIconic(IntPtr window);
     [DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr window, int command);
 
     // Session only. No recent paths are added to preferences or sent to peers.
@@ -38,7 +37,7 @@ internal static class TransferExplorer
     }
 
     // Use the same Explorer lookup for drop detection and opening an existing folder.
-    private static string FindWindow(Func<IntPtr, string, object, bool> match)
+    internal static string FindWindow(Func<IntPtr, string, object, bool> match)
     {
         object shell = null, windows = null;
         try
@@ -64,14 +63,14 @@ internal static class TransferExplorer
         return null;
     }
 
-    private static bool Activate(string folder, string file)
+    internal static bool Activate(string folder, string file)
     {
         return FindWindow((handle, path, window) =>
         {
             if (!string.Equals(path, folder, StringComparison.OrdinalIgnoreCase)) return false;
             if (IsIconic(handle)) ShowWindowAsync(handle, 9); // SW_RESTORE
             // Windows may refuse foreground activation. The folder is still open.
-            SetForegroundWindow(handle);
+            NativeMethods.SetForegroundWindow(handle);
             if (file != null)
             {
                 object document = null, directory = null, item = null;
@@ -93,6 +92,9 @@ internal static class TransferExplorer
     {
         try
         {
+            // Fast copies can finish during the initial two seconds on top.
+            // Let Explorer come in front even then.
+            if (owner.FindForm() is TransferCenter or FileTransferForm) owner.FindForm().TopMost = false;
             Show(location, Activate, info => Process.Start(info)?.Dispose());
         }
         catch (Exception error)

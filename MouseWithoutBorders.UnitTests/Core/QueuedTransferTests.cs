@@ -54,6 +54,8 @@ public sealed class QueuedTransferTests
             QueuedFileTransfer.ReceiveInto(socket, replies, decrypted, folder, () => { }, sessions => shown = sessions);
             Assert.AreEqual(3, shown.Length);
             Assert.IsTrue(shown.All(s => s.Snapshot.Succeeded && s.CleanupCompleted.IsCompleted));
+            Assert.AreEqual(folder, shown[0].Location.Folder);
+            Assert.AreEqual(Path.Combine(folder, "same (1).bin"), shown[0].Location.Selection);
             Assert.AreEqual("original", File.ReadAllText(Path.Combine(folder, "same.bin")));
             CollectionAssert.AreEqual(payloads[0], File.ReadAllBytes(Path.Combine(folder, "same (1).bin")));
             CollectionAssert.AreEqual(payloads[1], File.ReadAllBytes(Path.Combine(folder, "text")));

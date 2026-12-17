@@ -1,17 +1,28 @@
-# Trying Mouse Without Borders Portable 1.2.0 beta 2
+# Trying Mouse Without Borders Portable 1.2.0 beta 3
 
 This Windows x64 build includes .NET 10, Windows Forms and the clipboard helper in one compressed `MouseWithoutBorders.exe`. It creates preferences, logs, recovery data and a runtime cache as needed. The EXE is unsigned. Use the normal Windows desktop. Sign-in and protected UAC screens remain unsupported.
 
 ## Keep a working copy
 
 1. Finish transfers and exit MWB from the tray on both PCs. Leave the working copy and its settings in place.
-2. Extract the beta EXE into a **separate writable folder** on each PC. Choose **Run portable here** for a clean start. Configure the same key on both PCs.
+2. Place the beta EXE into a **separate writable folder** on each PC. Choose **Run portable here** for a clean start. Configure the same key on both PCs.
 3. To reuse a portable 1.1.1 layout, copy that PC's own `MouseWithoutBorders.prefs.json` into its new folder before first launch. This skips the welcome dialog. Preferences contain the key and PC identity. Keep them private and use each PC's own file. For an existing per-user installation, start with an empty beta folder so copied settings do not put the beta into installed mode.
 4. To roll back, exit the beta and start the old EXE. Leave installation, startup and uninstall options alone during testing.
 
 ## Settings → Other Options
 
 Under **Mouse and screen switching**, **Return to this PC (Ctrl+Alt+Home)** is off by default. If you enable it on the PC with the physical keyboard, press Ctrl+Alt+Home while controlling another PC to bring the mouse and keyboard back here. This works even when other keyboard shortcuts are off. Existing preferences are preserved.
+
+### Transfer windows
+
+Both settings below are on by default and apply to this PC. Change them under **Other Options → Clipboard and file transfers**.
+
+- **Open folder after receiving files** opens Explorer once when the incoming batch succeeds. MWB tries to restore and bring forward a window already showing that folder. Windows may prevent it from taking focus. Use **Open folder** at any time or **Open last received folder** in the tray after the window closes.
+- **Automatically close finished transfers** waits for verification and local cleanup, then shows a ten-second countdown. Click anywhere inside that window or choose **Keep open** to stop it for this window only. Buttons still work. The × closes a finished window immediately. Errors stay visible.
+
+The receiving PC shows where the files are going. A separate path appears for each top-level item when destinations differ. The sender shows the original local folder. Hover over a long path to see it in full. For a single completed file, MWB asks Explorer to select the actual saved copy, including any number added to avoid overwriting an existing file.
+
+An ordinary clipboard file can be temporarily stored before you paste it. **Clipboard copy in** identifies that local working folder. MWB cannot know which folder you will eventually paste into. Temporary clipboard copies do not automatically open Explorer.
 
 ## Settings → About
 
@@ -50,4 +61,5 @@ Test the following on two physical PCs, in both directions, using disposable fil
 - Copy a large file over your usual Wi-Fi. Move in small circles, stop on a target and click. Repeat with automatic UDP off. Compare pointer behavior, queue time and P95.
 - Interrupt the connection while holding Shift or dragging a window. Check release, local recovery and reconnection. With the return shortcut enabled on the controller, test Ctrl+Alt+Home during remote control. Disable it, restart and verify the choice persists.
 - Copy formatted text and an image, decline a folder offer, then accept a fresh one. Interrupt and resume a folder drag. Compare file hashes and existing files at the destination.
+- Drop into two different Explorer folders. Repeat with an existing name and a minimized Explorer window. Check the actual saved name, window reuse, the last received folder in the tray and a click during the countdown. Repeat with automatic opening off.
 - Check mixed display scales, lock/unlock and sleep/wake, then relaunch the original version and confirm its settings.

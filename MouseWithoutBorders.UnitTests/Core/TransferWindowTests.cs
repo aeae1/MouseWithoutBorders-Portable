@@ -4,6 +4,8 @@ using System.Drawing;
 using System.Windows.Forms;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using MouseWithoutBorders.Core;
+using NativeMethods = MouseWithoutBorders.Class.NativeMethods;
+using Thread = System.Threading.Thread;
 
 namespace MouseWithoutBorders.UnitTests.Core;
 
@@ -202,6 +204,60 @@ public sealed class TransferWindowTests
         Assert.AreEqual(@"D:\Originals", TransferLocation.ForJob(sent).Folder);
         var group = new TransferGroup { Folder = @"C:\Received\Photos (2)" };
         Assert.AreEqual(group.Folder, TransferLocation.ForJob(a, group).Folder);
+    }
+
+    [TestMethod]
+    public async Task HostedDesktopReusesMinimizedExplorer()
+    {
+        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
+            Environment.GetEnvironmentVariable("MWB_EXPLORER_SMOKE") != "github-hosted" ||
+            Process.GetCurrentProcess().SessionId != NativeMethods.WTSGetActiveConsoleSessionId())
+            Assert.Inconclusive("Requires a disposable hosted Windows desktop.");
+
+        await OnSta(() =>
+        {
+            var dir = Directory.CreateTempSubdirectory("MWB folder & space ");
+            string saved = Path.Combine(dir.FullName, "Example (1).txt");
+            File.WriteAllText(saved, "Temporary test document");
+            var location = new TransferLocation(dir.FullName, saved);
+            IntPtr handle = IntPtr.Zero;
+            bool WaitFor(Func<bool> condition, int timeout)
+            {
+                var clock = Stopwatch.StartNew();
+                do
+                {
+                    Application.DoEvents();
+                    if (condition()) return true;
+                    Thread.Sleep(100);
+                } while (clock.ElapsedMilliseconds < timeout);
+                return false;
+            }
+            try
+            {
+                TransferExplorer.Show(location, TransferExplorer.Activate, info => Process.Start(info)?.Dispose());
+                Assert.IsTrue(WaitFor(() => TransferExplorer.FindWindow((hwnd, path, _) =>
+                {
+                    if (!dir.FullName.Equals(path, StringComparison.OrdinalIgnoreCase)) return false;
+                    handle = hwnd;
+                    return true;
+                }) != null, 8000), "Explorer did not show the requested folder.");
+                Assert.IsTrue(dir.FullName.Equals(TransferExplorer.FindDropTarget(handle), StringComparison.OrdinalIgnoreCase));
+                NativeMethods.ShowWindow(handle, 6);
+                Assert.IsTrue(WaitFor(() => TransferExplorer.IsIconic(handle), 2000), "Explorer did not minimize.");
+                using var owner = new System.Windows.Forms.Form();
+                owner.Show(); owner.Activate(); Application.DoEvents();
+                TransferExplorer.Show(location, TransferExplorer.Activate, _ => Assert.Fail("Attempted to open a duplicate window."));
+                Assert.IsTrue(WaitFor(() => !TransferExplorer.IsIconic(handle), 2500), "Explorer stayed minimized.");
+                bool foreground = WaitFor(() => NativeMethods.GetForegroundWindow() == handle, 1500);
+                File.WriteAllText(Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP")!, "mwb-explorer-result.txt"),
+                    $"Explorer opened the folder, matched the drop target and restored the same window. Foreground = {foreground}");
+            }
+            finally
+            {
+                if (handle != IntPtr.Zero) NativeMethods.PostMessage(handle, 0x10, IntPtr.Zero, IntPtr.Zero);
+                dir.Delete(true);
+            }
+        });
     }
 
     [TestMethod]

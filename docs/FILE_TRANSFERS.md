@@ -1,14 +1,20 @@
-# File transfers — 1.1.1
+# File transfers in Portable 1.2.0 Beta 3
 
-Use the same release on every PC. The controls below apply to **drag-and-drop**; clipboard file copy/paste retains its separate transport.
+For the full feature set, use this version on both PCs. Dragging files or folders and accepting copied multi-item or folder offers use the transfer queue. Ordinary clipboard file copies use a smaller transfer window.
 
 ## Where files go
 
-Drag selected files or folders across the screen edge and release them over an open Explorer folder to copy there. Otherwise, MWB uses this PC's receiving-folder preference under Settings → Other Options. The initial destination is **Desktop / MouseWithoutBorders**, and that folder opens when preparation starts.
+Drag selected files or folders across the screen edge and release them over an open Explorer folder to copy there. Otherwise, MWB uses this PC's receiving-folder preference under Settings → Other Options. The initial destination is **Desktop / MouseWithoutBorders**. A copied batch shows its destination before you accept.
 
 A selected folder is copied as a folder beneath the destination, preserving its contents and subfolders. If that name already exists, MWB reserves a separate numbered copy rather than merging into or overwriting the existing folder. Loose files follow the same separate-copy rule. Source files stay in place.
 
 A missing or inaccessible custom receiving folder produces an error. MWB does not silently redirect that transfer elsewhere. Changing the preference affects later drops, not transfers already in the list.
+
+### Finding a received file
+
+On the receiving PC, use **Open folder** beside the displayed path. MWB will try to select a single completed file, including a renamed copy. On the sender, **Open source folder** takes you to your local original. If a path is shortened, hover over it to see the whole path. The clipboard window shows the selected item’s local folder. **Clipboard copy in** means the temporary copy waiting for you to paste.
+
+**Open folder after receiving files** in **Settings → Other Options** is on by default. It opens the destination once after the batch succeeds. If Explorer already has that folder open, MWB requests that Windows restore it and bring it forward. The tray’s **Open last received folder** remembers the last successful destination until MWB exits. Temporary clipboard copies do not trigger automatic opening or replace this destination.
 
 ## Before dropping
 
@@ -55,7 +61,7 @@ Hidden `.mwb-<id>.partial` files remain while work is paused/recoverable. Cancel
 
 ## Closing and cleanup
 
-Minimize the window to keep copying. Closing unfinished work asks whether to cancel and waits for local cleanup after confirmation. Completed/cancelled lists close after local cleanup by default; **Automatically close finished transfers** in Other Options can keep them visible. Errors remain visible either way. This closing preference is local to each PC.
+Minimize the window to keep copying. Closing unfinished work asks whether to cancel and waits for local cleanup after confirmation. After local cleanup, a completed queue counts down for ten seconds. A fully cancelled queue also counts down. Click anywhere inside the window during that countdown or choose **Keep open** to stop it for this window. Moving the pointer or clicking another window leaves it running. More work interrupts the timer. You can also close a finished window immediately. Turn off **Automatically close finished transfers** under **Other Options** to keep windows open on this PC. Errors remain visible either way.
 
 ## Reporting a problem
 

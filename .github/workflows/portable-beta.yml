@@ -37,12 +37,16 @@ jobs:
           $assembly = Get-Item "$reference\artifacts\app\x64\Release\MouseWithoutBorders.dll"
           "MWB_COMPAT_DLL=$($assembly.FullName)" >> $env:GITHUB_ENV
       - name: Validate and test Portable x64
+        env:
+          MWB_EXPLORER_SMOKE: ${{ runner.environment }}
         shell: pwsh
         run: |
           $env:MWB_NEW_PREFS_FIXTURE = Join-Path $env:RUNNER_TEMP 'fresh-settings.json'
           $env:MWB_SETTINGS_PREVIEWS = Join-Path $env:RUNNER_TEMP 'settings-previews'
           $env:MWB_NETWORK_PREVIEW = Join-Path $env:RUNNER_TEMP 'Network-preview.png'
           .\build.ps1 -Platform x64 -Configuration Release -RunTests
+          $report = Join-Path $env:RUNNER_TEMP 'mwb-explorer-result.txt'
+          if (Test-Path $report) { Get-Content $report }
       - uses: actions/upload-artifact@v4
         with:
           name: Portable-network-preview

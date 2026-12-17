@@ -15,17 +15,21 @@
   <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/actions/workflows/build.yml">Windows build status</a>
 </p>
 
-## Portable 1.2.0 beta 2
+## Portable 1.2.0 beta 3
 
-This branch builds a single Windows x64 EXE with .NET included. For the beta, open the [Windows test runs](https://github.com/aeae1/MouseWithoutBorders-Portable/actions/workflows/portable-beta.yml?query=branch%3Abeta%2Fportable-1.2.0), choose a successful run and download the **MouseWithoutBorders-Portable-x64** artifact. The stable link above continues to offer 1.1.1.
+[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.0-beta.3/MouseWithoutBorders.exe) · [Beta 3 release notes](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/tag/mwb-v1.2.0-beta.3)
 
-Exit MWB and extract the beta to a separate writable folder on each PC. Choose **Run portable here**. Keep your working installation for rollback. The [beta guide](docs/PORTABLE_BETA.md) explains how to reuse portable settings and check a mixed-version pair.
+This single EXE includes .NET. The stable link above continues to offer 1.1.1.
+
+Exit MWB and place the beta in a separate writable folder on each PC. Choose **Run portable here**. Keep your working installation for rollback. The [beta guide](docs/PORTABLE_BETA.md) explains how to reuse portable settings and check a mixed-version pair.
 
 In **Settings → Network**, automatic UDP is on for absolute pointer movement with TCP fallback. The graph shows a minute of round-trip times for the selected PC. **Mini Log** opens a separate diagnostic window.
 
 Under **Other Options**, **Return to this PC (Ctrl+Alt+Home)** is off by default. The new **About** tab includes the version, **Help / Project page**, and the manual update check.
 
-## A much better file-transfer experience
+**File transfers** shows the actual receiving folder and the saved name if a copy was renamed. **Open folder** opens it in Explorer. Click anywhere in the transfer window during the ten-second countdown to keep it open. Both automatic closing and opening Explorer after receipt are on by default under **Other Options**.
+
+## File transfers
 
 **[Version 1.1.1 is now stable](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/tag/mwb-v1.1.1).** The new drag-and-drop system goes well beyond the original file-copy feature.
 
@@ -70,7 +74,7 @@ Share one mouse and keyboard across up to four Windows PCs, without installing o
 - **Network** shows live connection details. Select **Mini Log** to open or refresh the separate diagnostic window.
 - **About** shows the current version, links to the project page and lets you check for updates manually.
 
-The tray contains Settings, File transfers, About, and Exit. Service-only settings and optional clipboard/network status popups are removed. The tray icon stays plain.
+The tray contains Settings, File transfers, About, and Exit. After a successful receipt, **Open last received folder** stays available until you exit MWB. Service-only settings and optional clipboard/network status popups are removed. The tray icon stays plain.
 
 ## Download and run the stable version
 
