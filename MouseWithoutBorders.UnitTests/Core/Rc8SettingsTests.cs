@@ -333,6 +333,21 @@ public sealed class Rc8SettingsTests
                 var network = tabs.TabPages["networkTab"]!;
                 var about = tabs.TabPages["aboutTab"]!;
                 Assert.IsFalse(form.Controls.OfType<LinkLabel>().Any(), "No links should overlay the tab strip.");
+                var transfers = form.Controls.OfType<Button>().Single(b => b.Name == "showFileTransfers");
+                Assert.AreEqual("File transfers", transfers.Text);
+                foreach (TabPage page in tabs.TabPages)
+                {
+                    tabs.SelectedTab = page;
+                    Application.DoEvents();
+                    Assert.IsTrue(transfers.Visible && transfers.Enabled && form.ClientRectangle.Contains(transfers.Bounds));
+                    Assert.IsTrue(form.GetChildAtPoint(new Point(transfers.Left + 3, transfers.Top + 3)) == transfers);
+                    Assert.IsTrue(transfers.Width >= TextRenderer.MeasureText(transfers.Text, transfers.Font).Width + 4);
+                    Assert.IsTrue(transfers.Bottom <= tabs.DisplayRectangle.Top,
+                        $"Button covers page at {scalePercent}%: {transfers.Bounds} vs {tabs.DisplayRectangle}");
+                    for (int i = 0; i < tabs.TabCount; i++)
+                        Assert.IsTrue(tabs.GetTabRect(i).Right + 2 <= transfers.Left,
+                            $"Tab {i} touches File transfers at {scalePercent}%: {tabs.GetTabRect(i)} vs {transfers.Bounds}");
+                }
                 Assert.AreEqual("Installation", tabs.TabPages[tabs.TabCount - 2].Text);
                 Assert.AreSame(about, tabs.TabPages[tabs.TabCount - 1]);
                 Assert.AreEqual("About", about.Text);
@@ -358,9 +373,9 @@ public sealed class Rc8SettingsTests
                     var output = Environment.GetEnvironmentVariable("MWB_SETTINGS_PREVIEWS");
                     if (string.IsNullOrEmpty(output)) return;
                     Directory.CreateDirectory(output);
-                    // Render only the selected page and its header. Never capture a key or the log.
-                    using var bitmap = new Bitmap(tabs.Width, tabs.Height);
-                    tabs.DrawToBitmap(bitmap, new Rectangle(Point.Empty, bitmap.Size));
+                    // Only Other Options, About and Network with synthetic test data.
+                    using var bitmap = new Bitmap(form.Width, form.Height);
+                    form.DrawToBitmap(bitmap, new Rectangle(Point.Empty, bitmap.Size));
                     bitmap.Save(Path.Combine(output, $"{label}-{scalePercent}.png"), System.Drawing.Imaging.ImageFormat.Png);
                 }
 
@@ -393,6 +408,17 @@ public sealed class Rc8SettingsTests
                 StringAssert.Contains(report.Text, "(1) " + home.Text);
                 log.Close();
                 Assert.IsTrue(form.Visible);
+                DurableTransfers.ConfigureForTests(Path.Combine(folder, "review.json"));
+                TransferHistory.Clear();
+                transfers.PerformClick(); Application.DoEvents();
+                using var viewer = Application.OpenForms.OfType<TransferCenter>().Single();
+                Assert.IsTrue(viewer.Visible && form.Enabled);
+                viewer.WindowState = FormWindowState.Minimized;
+                transfers.PerformClick(); Application.DoEvents();
+                Assert.AreSame(viewer, Application.OpenForms.OfType<TransferCenter>().Single());
+                Assert.AreEqual(FormWindowState.Normal, viewer.WindowState);
+                viewer.Close();
+                Assert.IsTrue(form.Visible && form.Enabled);
                 form.Close();
             }
             finally { Common.MachineName = machine; Setting.Values = original; }
@@ -617,6 +643,14 @@ public sealed class Rc8SettingsTests
             Pump(TimeSpan.FromSeconds(3)); Assert.IsTrue(window.Visible);
             automatic = true; Pump(TimeSpan.FromSeconds(9)); Assert.IsTrue(window.Visible);
             Pump(TimeSpan.FromSeconds(2)); Assert.IsTrue(window.IsDisposed);
+            DurableTransfers.RunMaintenanceForTests();
+            Assert.AreEqual("done.bin", TransferHistory.Last.Single().Name);
+            using var reopened = TransferCenter.Review();
+            Application.DoEvents();
+            Assert.IsTrue(reopened.Controls.OfType<TransferHistoryView>().Single().Visible);
+            Assert.IsFalse(reopened.Controls.OfType<TransferCountdown>().Single().Visible);
+            reopened.Close();
+            TransferHistory.Clear();
         });
     }
     private static void Pump(TimeSpan duration)

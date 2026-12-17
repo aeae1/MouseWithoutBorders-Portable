@@ -17,6 +17,8 @@ internal static class TransferExplorer
     // Session only. No recent paths are added to preferences or sent to peers.
     internal static string LastFolder { get; private set; }
 
+    internal static void ForgetLastFolder() => LastFolder = null;
+
     internal static void Received(TransferLocation location, Control owner)
     {
         if (!location.Available || location.Sending || location.Staging) return;

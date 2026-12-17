@@ -27,8 +27,23 @@ internal sealed class FileTransferForm : System.Windows.Forms.Form
     private readonly TransferFolderBar location = new() { Dock = DockStyle.Top };
     private readonly List<FileTransferSession[]> batches = new();
     private bool terminal;
+    private bool closingCancelled;
+    private bool confirming;
+    private bool reviewing;
 
-    internal FileTransferForm(FileTransferSession[] added, Func<bool> autoCloseFinished = null)
+    internal static bool HasWindow => current != null && !current.IsDisposed;
+
+    internal static void Review()
+    {
+        if (!HasWindow) return;
+        current.reviewing = true;
+        current.countdown.ResetTimer();
+        current.WindowState = FormWindowState.Normal;
+        current.BringToFront();
+        current.Activate();
+    }
+
+    internal FileTransferForm(FileTransferSession[] added, Func<bool> autoCloseFinished = null, Func<bool> confirmCancellation = null)
     {
         sessions.AddRange(added);
         batches.Add(added);
@@ -46,7 +61,7 @@ internal sealed class FileTransferForm : System.Windows.Forms.Form
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 55));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 45));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         files.Columns.Add("File", 330);
         files.Columns.Add("Status", 180);
         files.MultiSelect = false;
@@ -58,19 +73,31 @@ internal sealed class FileTransferForm : System.Windows.Forms.Form
         layout.Controls.Add(readout);
         layout.Controls.Add(cancel);
         Controls.Add(layout); Controls.Add(location); Controls.Add(countdown);
-        cancel.Click += (_, _) => { if (terminal) Close(); else CancelAll(); };
+        void RequestCancellation(bool closing)
+        {
+            if (confirming || closingCancelled) return;
+            confirming = true;
+            try
+            {
+                if (!TransferPrompts.Cancel(this, confirmCancellation, closing)) return;
+                closingCancelled = closing;
+                CancelAll();
+            }
+            finally { confirming = false; }
+        }
+        cancel.Click += (_, _) => RequestCancellation(false);
         FormClosing += (_, e) =>
         {
-            if (sessions.Any(s => !s.Snapshot.Finished))
-            {
-                CancelAll();
-                e.Cancel = e.CloseReason == CloseReason.UserClosing;
-            }
+            if (!sessions.Any(s => !s.Snapshot.Finished)) return;
+            if (e.CloseReason != CloseReason.UserClosing) { CancelAll(); return; }
+            e.Cancel = true;
+            RequestCancellation(true);
         };
         timer.Tick += (_, _) =>
         {
             // Bring the window forward only at startup. Never take focus on progress ticks.
             if (TopMost && visibleTime.Elapsed >= TimeSpan.FromSeconds(2)) TopMost = false;
+            if (confirming) return;
             RefreshProgress();
             foreach (var batch in batches.Where(b => b.All(s => s.CleanupCompleted.IsCompleted)).ToArray())
             {
@@ -79,11 +106,17 @@ internal sealed class FileTransferForm : System.Windows.Forms.Form
                     TransferExplorer.Received(TransferLocation.Shared(batch.Select(s => s.Location).ToArray()), this);
             }
             bool ready = terminal && batches.Count == 0 && sessions.All(s => s.Snapshot.Succeeded);
-            if (countdown.ShouldClose(ready && (autoCloseFinished?.Invoke() ?? Setting.Values.AutoCloseTransferWindow), Environment.TickCount64))
+            if (closingCancelled && terminal && batches.Count == 0) { Close(); return; }
+            if (countdown.ShouldClose(!reviewing && ready && (autoCloseFinished?.Invoke() ?? Setting.Values.AutoCloseTransferWindow), Environment.TickCount64))
                 Close();
             else if (terminal && batches.Count == 0 && !ready) { TopMost = false; timer.Stop(); }
         };
-        FormClosed += (_, _) => timer.Dispose();
+        FormClosed += (_, _) =>
+        {
+            timer.Dispose();
+            TransferHistory.Remember(sessions);
+            if (current == this) current = null;
+        };
         RefreshProgress();
     }
 
@@ -126,9 +159,8 @@ internal sealed class FileTransferForm : System.Windows.Forms.Form
         readout.UpdateDisplay(
             $"{FormatSize(snapshot.Bytes)} of {FormatSize(active.Length)} · {FormatSize((long)bytesPerSecond)}/s",
             remaining, active.DisplayName + " · " + snapshot.Status);
-        string action = terminal ? "Close" : "Cancel all";
-        if (cancel.Text != action) cancel.Text = action;
-        bool enabled = terminal || sessions.Any(s => s.Snapshot.CanCancel);
+        cancel.Visible = !terminal;
+        bool enabled = !terminal && sessions.Any(s => s.Snapshot.CanCancel);
         if (cancel.Enabled != enabled) cancel.Enabled = enabled;
     }
 
@@ -148,6 +180,7 @@ internal sealed class FileTransferForm : System.Windows.Forms.Form
             files.Items.Add(new ListViewItem(new[] { item.DisplayName, item.Snapshot.Status }));
         }
         terminal = false;
+        closingCancelled = false;
         batches.Add(added);
         countdown.ResetTimer();
         RefreshProgress();

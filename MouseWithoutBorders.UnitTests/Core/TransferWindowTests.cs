@@ -38,6 +38,12 @@ public sealed class TransferWindowTests
         Assert.IsFalse(Application.FilterMessage(ref mouse), "The original click must still reach the control.");
     }
 
+    private static IEnumerable<Control> AllControls(Control parent) =>
+        parent.Controls.Cast<Control>().SelectMany(c => new[] { c }.Concat(AllControls(c)));
+
+    private static Button ActionButton(Control form, string name) =>
+        AllControls(form).OfType<Button>().Single(b => b.Text == name);
+
     private static void Preview(System.Windows.Forms.Form form, string name)
     {
         var folder = Environment.GetEnvironmentVariable("MWB_SETTINGS_PREVIEWS");
@@ -71,7 +77,8 @@ public sealed class TransferWindowTests
                 Assert.IsFalse(timer.ShouldClose(true, 0));
                 Click(target, code);
                 Assert.IsFalse(timer.ShouldClose(true, 11000), target.GetType().Name);
-                StringAssert.Contains(timer.Controls["closeNotice"]!.Text, "stay open");
+                Assert.IsFalse(timer.Visible);
+                Assert.AreEqual(string.Empty, timer.Text);
             }
             using var automatic = new TransferCountdown();
             form.Controls.Add(automatic);
@@ -84,7 +91,8 @@ public sealed class TransferWindowTests
             Assert.IsFalse(automatic.ShouldClose(false, 20500)); // more work arrived
             Assert.IsFalse(automatic.ShouldClose(true, 22000));
             Assert.IsFalse(automatic.ShouldClose(true, 31000));
-            ((Button)automatic.Controls["keepOpen"]!).PerformClick();
+            Assert.IsFalse(automatic.Controls.OfType<Button>().Any());
+            Click(automatic);
             Assert.IsFalse(automatic.ShouldClose(true, 35000));
         });
     }
@@ -108,7 +116,8 @@ public sealed class TransferWindowTests
                 Assert.AreEqual(file.Destination, header.Target.Selection);
                 var countdown = form.Controls.OfType<TransferCountdown>().Single();
                 Assert.IsTrue(countdown.Visible);
-                StringAssert.Contains(countdown.Controls["closeNotice"]!.Text, "Click anywhere");
+                StringAssert.Contains(countdown.Text, "Click anywhere");
+                Assert.IsFalse(AllControls(form).OfType<Button>().Any(b => b.Visible && b.Text is "Close" or "Keep open" or "Cancel all" or "Pause all"));
                 var row = form.Controls.OfType<FlowLayoutPanel>().Single(p => p.Dock == DockStyle.Fill).Controls[0];
                 Assert.IsTrue(row.Controls.Cast<Control>().Any(c => c.Text.Contains("Bracket (1).step")));
                 Preview(form, "complete");
@@ -117,7 +126,9 @@ public sealed class TransferWindowTests
                 Assert.IsTrue(NativeMethods.PostMessage(progress.Handle, 0x202, IntPtr.Zero, IntPtr.Zero));
                 Pump();
                 Assert.IsFalse(countdown.ShouldClose(true, Environment.TickCount64 + 15000));
-                StringAssert.Contains(countdown.Controls["closeNotice"]!.Text, "stay open");
+                Assert.IsFalse(countdown.Visible);
+                Assert.AreEqual(string.Empty, countdown.Text);
+                Preview(form, "pinned");
                 Assert.IsTrue(form.Visible);
             }
             finally { DurableTransfers.ResetAfterTests(); }
@@ -182,7 +193,115 @@ public sealed class TransferWindowTests
             Preview(form, "clipboard");
             Click(location.Controls["openTransferFolder"]!);
             Assert.IsFalse(timer.ShouldClose(true, Environment.TickCount64 + 15000));
-            StringAssert.Contains(timer.Controls["closeNotice"]!.Text, "stay open");
+            Assert.IsFalse(timer.Visible);
+            Assert.AreEqual(string.Empty, timer.Text);
+            Assert.IsFalse(AllControls(form).OfType<Button>().Any(b => b.Visible && b.Text is "Close" or "Keep open" or "Cancel all"));
+        });
+    }
+
+    [TestMethod]
+    public async Task ReviewKeepsLastListSeparateFromWorkAndClearsOnlyAfterConfirmation()
+    {
+        await OnSta(() =>
+        {
+            var dir = Directory.CreateTempSubdirectory("MWB-review");
+            try
+            {
+                string journal = Path.Combine(dir.FullName, "history.json");
+                TransferHistory.Clear();
+                var finished = new TransferJob { Name = "Plans.pdf", Peer = "LAPTOP", State = "Completed",
+                    Folder = @"D:\Design", Destination = @"D:\Design\Plans (1).pdf", Length = 2050, Bytes = 2050 };
+                DurableTransfers.ConfigureForTests(journal, finished);
+                using (var window = new TransferCenter(() => false, () => false))
+                {
+                    window.Show(); Application.DoEvents();
+                    window.Close();
+                }
+                DurableTransfers.RunMaintenanceForTests();
+                Assert.AreEqual(0, DurableTransfers.Jobs.Length, "The queue should still compact to receipts.");
+                Assert.AreEqual("Plans (1).pdf", TransferHistory.Last.Single().Name);
+                bool accept = false;
+                int prompts = 0;
+                using (var viewer = TransferCenter.Review(() => { prompts++; return accept; }))
+                {
+                    Pump();
+                    Assert.AreSame(viewer, TransferCenter.Review());
+                    var history = AllControls(viewer).OfType<ListView>().Single(l => l.Name == "finishedList");
+                    Assert.IsTrue(history.Visible);
+                    Assert.AreEqual("Plans (1).pdf", history.Items[0].Text);
+                    Assert.IsFalse(ActionButton(viewer, "Pause all").Visible || ActionButton(viewer, "Cancel all").Visible);
+                    Assert.IsFalse(AllControls(viewer).OfType<TransferCountdown>().Single().Visible);
+                    Preview(viewer, "history");
+                    ActionButton(viewer, "Clear finished").PerformClick();
+                    Assert.AreEqual(1, prompts); Assert.IsTrue(history.Visible);
+                    viewer.Close();
+                }
+                var live = new TransferJob { Name = "Workshop.step", Source = @"D:\CAD\Workshop.step", Sending = true,
+                    State = "Paused", Peer = "LAPTOP", Length = 102400, Bytes = 20480 };
+                DurableTransfers.ConfigureForTests(journal, live);
+                using var mixed = TransferCenter.Review(() => { prompts++; return accept; });
+                Pump();
+                Assert.IsTrue(mixed.Controls.OfType<TransferHistoryView>().Single().Visible);
+                Assert.IsTrue(ActionButton(mixed, "Cancel all").Visible && ActionButton(mixed, "Pause all").Visible);
+                Assert.AreEqual(1, DurableTransfers.Jobs.Length);
+                Preview(mixed, "review");
+                accept = true;
+                ActionButton(mixed, "Clear finished").PerformClick(); Pump();
+                Assert.AreEqual(2, prompts); Assert.AreEqual(0, TransferHistory.Last.Length);
+                Assert.IsFalse(mixed.Controls.OfType<TransferHistoryView>().Single().Visible);
+                Assert.AreEqual("Paused", live.State); Assert.IsFalse(live.Hidden);
+                Assert.IsFalse(ActionButton(mixed, "Clear finished").Visible);
+                live.State = "Completed"; Pump(); Assert.IsTrue(ActionButton(mixed, "Clear finished").Visible);
+                ActionButton(mixed, "Clear finished").PerformClick(); Pump();
+                Assert.IsTrue(live.Hidden);
+                foreach (var name in new[] { "Clear finished", "Pause all", "Cancel all" })
+                    Assert.IsFalse(ActionButton(mixed, name).Visible, name);
+                Preview(mixed, "empty");
+                mixed.Close();
+                Assert.AreEqual(0, TransferHistory.Last.Length);
+            }
+            finally { TransferHistory.Clear(); DurableTransfers.ResetAfterTests(); dir.Delete(true); }
+        });
+    }
+
+    [TestMethod]
+    public async Task CancelAllRequiresConfirmationInBothWindows()
+    {
+        await OnSta(() =>
+        {
+            var dir = Directory.CreateTempSubdirectory("MWB-confirm");
+            try
+            {
+                bool accept = false;
+                int prompts = 0;
+                bool Ask() { prompts++; return accept; }
+                var active = new TransferJob { Name = "File.txt", Peer = "PC", State = "Paused", Sending = true };
+                var done = new TransferJob { Name = "Saved.txt", Peer = "PC", State = "Completed", Sending = true };
+                DurableTransfers.ConfigureForTests(Path.Combine(dir.FullName, "test.json"), active, done);
+                using var main = new TransferCenter(Ask, () => false);
+                main.Show(); Application.DoEvents();
+                ActionButton(main, "Cancel all").PerformClick();
+                Assert.AreEqual(1, prompts); Assert.AreEqual("Paused", active.State);
+                accept = true;
+                ActionButton(main, "Cancel all").PerformClick();
+                Assert.AreEqual(2, prompts); Assert.AreEqual("Cancelled", active.State);
+                Assert.AreEqual("Completed", done.State); main.Close();
+                accept = false;
+                using var session = new FileTransferSession("Report.txt", 512, true);
+                using var small = new FileTransferForm(new[] { session }, () => false, Ask);
+                small.Show(); Application.DoEvents();
+                ActionButton(small, "Cancel all").PerformClick();
+                Assert.AreEqual(3, prompts); Assert.IsFalse(session.Token.IsCancellationRequested);
+                small.Close();
+                Assert.AreEqual(4, prompts); Assert.IsFalse(session.Token.IsCancellationRequested);
+                Assert.IsTrue(small.Visible);
+                accept = true;
+                ActionButton(small, "Cancel all").PerformClick();
+                Assert.AreEqual(5, prompts); Assert.IsTrue(session.Token.IsCancellationRequested);
+                session.Dispose(); Pump(); small.Close();
+                Assert.AreEqual("Report.txt", TransferHistory.Last.Single().Name);
+            }
+            finally { TransferHistory.Clear(); DurableTransfers.ResetAfterTests(); dir.Delete(true); }
         });
     }
 

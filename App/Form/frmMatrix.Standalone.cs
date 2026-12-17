@@ -38,8 +38,65 @@ internal partial class FrmMatrix
         AddNetworkTab();
         AddPortableSettingsTab();
         AddAboutTab();
+        AddFileTransfersButton();
         InitAll();
         ConfigurePortableMachineTiles();
+    }
+
+    private void AddFileTransfersButton()
+    {
+        var tabs = tabControlSetting;
+        var transfers = new Button
+        {
+            Name = "showFileTransfers", Text = "File transfers", UseVisualStyleBackColor = true,
+            Anchor = AnchorStyles.Top | AnchorStyles.Right, TabIndex = tabs.TabIndex + 1,
+        };
+        toolTip.SetToolTip(transfers, "View current transfers and the last finished list.");
+        transfers.Click += (_, _) =>
+        {
+            var window = TransferCenter.Review();
+            // Settings normally stays on top. Let the separate transfer window
+            // remain in front after its initial two seconds and survive Settings.
+            if (!TopMost) return;
+            TopMost = false;
+            void Restore(object sender, FormClosedEventArgs args)
+            {
+                window.FormClosed -= Restore;
+                if (!IsDisposed && Visible) TopMost = true;
+            }
+            window.FormClosed += Restore;
+            FormClosed += (_, _) => window.FormClosed -= Restore;
+        };
+
+        // Reserve space on the right using the actual native tab rectangles.
+        // A fixed pixel offset would overlap Installation or About at larger fonts.
+        bool arranging = false;
+        void Arrange()
+        {
+            if (arranging || !tabs.IsHandleCreated || tabs.Parent != this || WindowState == FormWindowState.Minimized) return;
+            arranging = true;
+            try
+            {
+                int gap = Math.Max(4, Font.Height / 3);
+                var text = TextRenderer.MeasureText(transfers.Text, transfers.Font);
+                int width = text.Width + gap * 3;
+                int edge = tabs.GetTabRect(tabs.TabCount - 1).Right;
+                int needed = edge + gap * 2 + width;
+                if (ClientSize.Width < needed) ClientSize = new Size(needed, ClientSize.Height);
+                int height = Math.Max(text.Height + 4, tabs.DisplayRectangle.Top - 2);
+                transfers.SetBounds(ClientSize.Width - gap - width, 0, width, height);
+            }
+            finally { arranging = false; }
+        }
+        tabs.Padding = new Point(4, 3);
+        Controls.Add(transfers);
+        transfers.BringToFront();
+        tabs.SizeChanged += (_, _) => Arrange();
+        tabs.FontChanged += (_, _) => Arrange();
+        tabs.HandleCreated += (_, _) => Arrange();
+        DpiChanged += (_, _) => Arrange();
+        Shown += (_, _) => Arrange();
+        Arrange();
     }
 
     private void ConfigurePortableMachineTiles()

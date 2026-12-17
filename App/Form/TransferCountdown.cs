@@ -1,16 +1,13 @@
 // Licensed under the MIT license.
 using System;
-using System.Drawing;
 using System.Windows.Forms;
 
 namespace MouseWithoutBorders;
 
 // Child HWNDs (including native progress bars and scrollbars) do not bubble
 // clicks to Form.Click. Observe the UI thread only while this window counts down.
-internal sealed class TransferCountdown : TableLayoutPanel, IMessageFilter
+internal sealed class TransferCountdown : Label, IMessageFilter
 {
-    private readonly Label notice = new() { Name = "closeNotice", AutoSize = true, Anchor = AnchorStyles.Left, UseMnemonic = false };
-    private readonly Button keep = new() { Name = "keepOpen", Text = "Keep open", AutoSize = true, Anchor = AnchorStyles.Right };
     private long? started;
     private bool pinned;
 
@@ -18,17 +15,24 @@ internal sealed class TransferCountdown : TableLayoutPanel, IMessageFilter
     {
         Name = "transferCountdown";
         Dock = DockStyle.Bottom;
-        AutoSize = true;
-        AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        Padding = new Padding(8, 2, 8, 2);
-        ColumnCount = 2;
-        RowCount = 1;
-        ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        Controls.Add(notice, 0, 0);
-        Controls.Add(keep, 1, 0);
-        keep.Click += (_, _) => KeepOpen();
+        AutoSize = false;
+        UseMnemonic = false;
+        Padding = new Padding(12, 6, 12, 6);
         Visible = false;
+    }
+
+    protected override void OnSizeChanged(EventArgs e)
+    {
+        base.OnSizeChanged(e);
+        FitNotice();
+    }
+
+    private void FitNotice()
+    {
+        if (Text.Length == 0 || Width <= Padding.Horizontal) return;
+        int needed = TextRenderer.MeasureText(Text, Font, new System.Drawing.Size(Width - Padding.Horizontal, 0),
+            TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + Padding.Vertical;
+        if (Height != needed) Height = needed;
     }
 
     internal bool ShouldClose(bool ready, long now)
@@ -36,9 +40,7 @@ internal sealed class TransferCountdown : TableLayoutPanel, IMessageFilter
         if (!ready) { ResetTimer(); return false; }
         if (pinned)
         {
-            notice.Text = "This window will stay open until you close it.";
-            keep.Visible = false;
-            Visible = true;
+            if (Control.MouseButtons == MouseButtons.None) Visible = false;
             return false;
         }
         if (!started.HasValue)
@@ -48,7 +50,8 @@ internal sealed class TransferCountdown : TableLayoutPanel, IMessageFilter
         }
         long remaining = 10 - (now - started.Value) / 1000;
         if (remaining <= 0) { ResetTimer(); return true; }
-        notice.Text = $"Closing in {remaining} {(remaining == 1 ? "second" : "seconds")}. Click anywhere in this window to keep it open.";
+        Text = $"Closing in {remaining} {(remaining == 1 ? "second" : "seconds")}. Click anywhere in this window to keep it open.";
+        FitNotice();
         Visible = true;
         return false;
     }
@@ -57,6 +60,7 @@ internal sealed class TransferCountdown : TableLayoutPanel, IMessageFilter
     {
         if (started.HasValue) Application.RemoveMessageFilter(this);
         started = null;
+        Text = string.Empty;
         Visible = false;
     }
 
@@ -67,7 +71,8 @@ internal sealed class TransferCountdown : TableLayoutPanel, IMessageFilter
         started = null;
         pinned = true;
         // Keep the layout stable until the current click reaches its original target.
-        notice.Text = "This window will stay open until you close it.";
+        Text = string.Empty;
+        if (Control.MouseButtons == MouseButtons.None) Visible = false;
     }
 
     public bool PreFilterMessage(ref Message m)
