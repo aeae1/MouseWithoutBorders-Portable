@@ -1,0 +1,88 @@
+name: Publish verified Portable 1.2.0 Beta 2
+on:
+  push:
+    branches: ['publish/portable-1.2.0-beta.2']
+permissions: {}
+jobs:
+  publish:
+    if: github.repository == 'aeae1/MouseWithoutBorders-Portable' && github.ref == 'refs/heads/publish/portable-1.2.0-beta.2'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      actions: read
+      contents: write
+    concurrency:
+      group: mwb-release-publishing
+      cancel-in-progress: false
+    env:
+      GH_REPO: aeae1/MouseWithoutBorders-Portable
+      SOURCE_SHA: 'cc54c36c2dbb9ed651dfe3285ef3aa3f2dcf52e0'
+      RELEASE_TAG: 'mwb-v1.2.0-beta.2'
+      RUN_ID: '50149178358'
+      BUILD_ID: '17161257581'
+    steps:
+      - name: Read the tested source
+        uses: actions/checkout@v4
+        with:
+          ref: 'cc54c36c2dbb9ed651dfe3285ef3aa3f2dcf52e0'
+          persist-credentials: false
+      - name: Verify the Windows run and original single-file artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          python3 .github/scripts/verify-release.py "$RELEASE_TAG" true
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID" | jq -e '
+            .head_sha == env.SOURCE_SHA and .head_repository.full_name == env.GH_REPO and
+            .path == ".github/workflows/portable-beta.yml" and .conclusion == "success"'
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID/artifacts" | jq -e '
+            .artifacts[] | select((.id | tostring) == env.BUILD_ID) |
+            (.workflow_run.id | tostring) == env.RUN_ID and .workflow_run.head_sha == env.SOURCE_SHA and
+            .expired == false and .digest == "sha256:d9e70d4139eb0f43eab147d9e33be50a87c439cddbe107ec18d7084714f1bee8"'
+          mkdir "$RUNNER_TEMP/release"
+          cd "$RUNNER_TEMP/release"
+          gh api "repos/$GH_REPO/actions/artifacts/$BUILD_ID/zip" > ../portable.zip
+          echo 'd9e70d4139eb0f43eab147d9e33be50a87c439cddbe107ec18d7084714f1bee8  ../portable.zip' | sha256sum -c -
+          test "$(unzip -Z1 ../portable.zip)" = 'MouseWithoutBorders.exe'
+          unzip -p ../portable.zip MouseWithoutBorders.exe > MouseWithoutBorders.exe
+          echo '96b9b4759f23189dc8b5cbd33326079d72849d5d48ebb624bf6a6ef9d351e84d  MouseWithoutBorders.exe' > MouseWithoutBorders.exe.sha256
+          sha256sum -c MouseWithoutBorders.exe.sha256
+          python3 "$GITHUB_WORKSPACE/.github/scripts/check-portable.py" MouseWithoutBorders.exe portable
+      - name: Create this prerelease only
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/git/matching-refs/tags/$RELEASE_TAG" | jq -e 'length == 0'
+          gh api "repos/$GH_REPO/releases?per_page=100" | jq -e 'all(.[]; .tag_name != env.RELEASE_TAG)'
+          cd "$RUNNER_TEMP/release"
+          sha256sum -c MouseWithoutBorders.exe.sha256
+          cat > ../notes.md <<'RELEASE_NOTES'
+          Download **MouseWithoutBorders.exe** from Assets. This unsigned Windows x64 prerelease includes .NET 10 and the clipboard helper in a single 53.8 MB file.
+
+          ### Settings changes since Beta 1
+
+          The links that overlapped **Installation** now have their own places in Settings.
+
+          - **Network → Mini Log** opens a separate, resizable window. You can keep using Settings while it’s open. Select Mini Log again to refresh the same window.
+          - **About** has the **Help / Project page** link, the running version and a manual update check.
+          - **Other Options → Mouse and screen switching** now includes **Return to this PC (Ctrl+Alt+Home)**. Enable it on the PC with your physical keyboard. While controlling another PC, press **Ctrl+Alt+Home** to bring your mouse and keyboard back, even if the other shortcuts are off. The setting is off by default and keeps your previous choice.
+
+          Mouse movement, keyboard handling and networking are unchanged from Beta 1.
+
+          ### Updating a portable copy
+
+          Finish active transfers and exit the app from the tray. Replace just the EXE in your beta folder. Leave each PC’s preferences and recovery files in place. If you’re trying the beta for the first time, use a separate writable folder and choose **Run portable here**.
+
+          ### Testing
+
+          The [Windows x64 checks](https://github.com/aeae1/MouseWithoutBorders-Portable/actions/runs/50149178358) passed 188 tests with one existing skip. Checks included simulated layout scaling from 100% to 200%, opening and refreshing Mini Log, encrypted loopback traffic with 1.1.1 and launching Settings and the clipboard helper from this EXE.
+
+          See the [setup and test guide](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.2.0-beta.2/docs/PORTABLE_BETA.md) for two-PC testing.
+          RELEASE_NOTES
+          gh release create "$RELEASE_TAG" MouseWithoutBorders.exe MouseWithoutBorders.exe.sha256 \
+            --target "$SOURCE_SHA" --prerelease --latest=false \
+            --title 'Mouse Without Borders Portable 1.2.0 Beta 2' --notes-file ../notes.md
