@@ -659,6 +659,34 @@ public sealed class Rc8SettingsTests
     }
 
     [TestMethod]
+    public async Task RestoringFinishedQueueDoesNotNotifyExplorerTwice()
+    {
+        await OnSta(() =>
+        {
+            var original = Setting.Values;
+            try
+            {
+                var settings = Settings();
+                settings.SetOpenReceivedFolder(false);
+                Setting.Values = settings;
+                var job = new TransferJob { Name = "Plan.txt", Destination = Path.Combine(folder, "Plan.txt"),
+                    Folder = folder, State = "Completed", ReceivedHere = true, Peer = "TEST-PC" };
+                DurableTransfers.ConfigureForTests(Path.Combine(folder, "received.json"), job);
+                using var window = new TransferCenter(autoCloseFinished: () => false);
+                window.Show(); Pump(TimeSpan.FromMilliseconds(600));
+                Assert.AreEqual(folder, TransferExplorer.LastFolder);
+                Assert.IsFalse(job.ReceivedHere);
+                window.Close(); DurableTransfers.RunMaintenanceForTests();
+                TransferExplorer.ForgetLastFolder();
+                Assert.AreSame(window, TransferCenter.Review());
+                Pump(TimeSpan.FromMilliseconds(600));
+                Assert.IsNull(TransferExplorer.LastFolder);
+            }
+            finally { Setting.Values = original; TransferExplorer.ForgetLastFolder(); }
+        });
+    }
+
+    [TestMethod]
     public async Task CompletedWindowStaysOpenUntilAutoCloseIsEnabled()
     {
         await OnSta(() =>

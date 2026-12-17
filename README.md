@@ -15,9 +15,9 @@
   <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/actions/workflows/build.yml">Windows build status</a>
 </p>
 
-## Portable 1.2.0 beta 4
+## Portable 1.2.0 beta 5
 
-[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.0-beta.4/MouseWithoutBorders.exe) · [Beta 4 release notes](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/tag/mwb-v1.2.0-beta.4)
+[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.0-beta.5/MouseWithoutBorders.exe) · [Beta 5 release notes](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/tag/mwb-v1.2.0-beta.5)
 
 This single EXE includes .NET. The stable link above continues to offer 1.1.1.
 
@@ -27,7 +27,7 @@ In **Settings → Network**, automatic UDP is on for absolute pointer movement w
 
 Under **Other Options**, **Return to this PC (Ctrl+Alt+Home)** is off by default. The new **About** tab includes the version, **Help / Project page**, and the manual update check.
 
-Open **File transfers** from the upper right of any Settings tab or from the tray. You can review the last finished list alongside current transfers until you clear it, another finished list replaces it or you exit MWB.
+Choose **File Transfers** from any Settings tab or the tray to bring back the same window. It keeps the progress bars, expanded folders and clipboard list in place after it closes. The latest finished list stays available alongside new transfers until you clear it, dismiss a newer list or exit MWB.
 
 The transfer window shows the actual receiving folder and the saved name if a copy was renamed. **Open folder** opens it in Explorer. Click anywhere in the transfer window during the ten-second countdown to keep it open. Both automatic closing and opening Explorer after receipt are on by default under **Other Options**.
 
@@ -76,7 +76,7 @@ Share one mouse and keyboard across up to four Windows PCs, without installing o
 - **Network** shows live connection details. Select **Mini Log** to open or refresh the separate diagnostic window.
 - **About** shows the current version, links to the project page and lets you check for updates manually.
 
-The tray contains Settings, File transfers, About, and Exit. After a successful receipt, **Open last received folder** stays available until you clear the finished list or exit MWB. Service-only settings and optional clipboard/network status popups are removed. The tray icon stays plain.
+The tray contains Settings, File Transfers, About, and Exit. After a successful receipt, **Open last received folder** stays available until you clear the finished list or exit MWB. Service-only settings and optional clipboard/network status popups are removed. The tray icon stays plain.
 
 ## Download and run the stable version
 

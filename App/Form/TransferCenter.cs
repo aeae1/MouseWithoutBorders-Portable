@@ -121,7 +121,11 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
             current = this;
             timer.Start();
         };
-        Shown += (_, _) => Foreground();
+        Shown += (_, _) =>
+        {
+            StartPosition = FormStartPosition.Manual;
+            Foreground();
+        };
         RefreshRows();
     }
 
@@ -171,6 +175,7 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
             if (!review) window.page = 0;
             window.Show();
         }
+        window.titleClock.Reset();
         window.RefreshRows();
         if (foreground) window.Foreground();
         return window;
@@ -213,7 +218,7 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
         if (Visible && live.Length > 0) DurableTransfers.RefreshQueuePeers();
         if (!closingCancelled && (live.Length == 0 || !titleClock.IsRunning || titleClock.ElapsedMilliseconds >= 1000))
         {
-            string text = clipboard.Unfinished ? "File Transfers" :
+            string text = clipboard.Unfinished || (live.Length == 0 && clipboard.HasItems) ? "File Transfers" :
                 TitleSummary(live.Length == 0 ? history.Jobs : live, DurableTransfers.Preparing);
             if (Text != text) Text = text;
             titleClock.Restart();
@@ -293,10 +298,18 @@ internal sealed class TransferCenter : System.Windows.Forms.Form
             { rows[id].Dispose(); rows.Remove(id); }
             if (clipboard.HasItems)
             {
-                if (clipboard.Parent == null) list.Controls.Add(clipboard);
+                if (clipboard.Parent == null)
+                {
+                    list.Controls.Add(clipboard);
+                    clipboard.Show();
+                }
                 SizeClipboard();
             }
-            else if (clipboard.Parent != null) list.Controls.Remove(clipboard);
+            else if (clipboard.Parent != null)
+            {
+                clipboard.Hide();
+                list.Controls.Remove(clipboard);
+            }
         }
         finally { list.ResumeLayout(); }
     }

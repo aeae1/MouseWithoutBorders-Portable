@@ -1,6 +1,6 @@
-# File transfers in Portable 1.2.0 Beta 4
+# File transfers in Portable 1.2.0 Beta 5
 
-For the full feature set, use this version on both PCs. Dragging files or folders and accepting copied multi-item or folder offers use the transfer queue. Ordinary clipboard file copies use a smaller transfer window.
+For the full feature set, use this version on both PCs. Dragging files or folders and accepting copied multi-item or folder offers use the transfer queue. Ordinary clipboard copies show their file list and progress in the same window.
 
 ## Where files go
 
@@ -12,7 +12,7 @@ A missing or inaccessible custom receiving folder produces an error. MWB does no
 
 ### Finding a received file
 
-On the receiving PC, use **Open folder** beside the displayed path. MWB will try to select a single completed file, including a renamed copy. On the sender, **Open source folder** takes you to your local original. If a path is shortened, hover over it to see the whole path. The clipboard window shows the selected item’s local folder. **Clipboard copy in** means the temporary copy waiting for you to paste.
+On the receiving PC, use **Open folder** beside the displayed path. MWB will try to select a single completed file, including a renamed copy. On the sender, **Open source folder** takes you to your local original. If a path is shortened, hover over it to see the whole path. The clipboard list shows the selected item’s local folder. **Clipboard copy in** means the temporary copy waiting for you to paste.
 
 **Open folder after receiving files** in **Settings → Other Options** is on by default. It opens the destination once after the batch succeeds. If Explorer already has that folder open, MWB requests that Windows restore it and bring it forward. The tray’s **Open last received folder** remembers the last successful destination until you clear finished transfers or exit MWB. Temporary clipboard copies do not trigger automatic opening or replace this destination.
 
@@ -61,9 +61,11 @@ Hidden `.mwb-<id>.partial` files remain while work is paused/recoverable. Cancel
 
 ## Reviewing recent transfers
 
-**File transfers** stays at the upper right of Settings on every tab. It opens the same window as **File transfers** in the tray. Selecting it also restores a minimized window and stops any countdown for that window.
+**File Transfers** appears at the upper right of every Settings tab and in the tray. Both commands bring the original transfer window forward, restore it if minimized and stop its countdown. They work for drag-and-drop transfers and clipboard copies.
 
-The last finished list is available alongside current transfers. Select an item to open its local folder. The list is a read-only snapshot in memory. It never resends files. Closing a newer finished list replaces that snapshot. **Clear finished** or exiting MWB removes the snapshot. If a separate clipboard transfer window is open, use **Clipboard transfers** to return to it.
+After a transfer finishes, the × and the automatic countdown hide the window. Reopen it to see the same rows, progress bars, expanded folders and folder buttons. Reopening does not resend anything or open Explorer again.
+
+MWB keeps the last finished list in memory alongside new transfers. The next time you dismiss a newer finished list, it takes the previous list's place. Choose **Clear finished** or exit MWB to forget it.
 
 ## Closing and cleanup
 
