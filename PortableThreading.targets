@@ -9,7 +9,6 @@
   </ItemGroup>
   <Target Name="UsePortableThreading" AfterTargets="ResolvePackageAssets" BeforeTargets="AddTransitiveFrameworkReferences">
     <Error Condition="!Exists('$(PortableThreadingAssembly)')" Text="The portable Microsoft.VisualStudio.Threading assembly is missing. Check the selected package version." />
-    <Message Importance="high" Text="Desktop dependencies before selecting the Forms profile: @(TransitiveFrameworkReference)" />
     <ItemGroup>
       <TransitiveFrameworkReference Remove="Microsoft.WindowsDesktop.App.WPF" />
     </ItemGroup>

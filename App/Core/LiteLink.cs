@@ -27,7 +27,6 @@ internal sealed class LiteLink
     private volatile LiteMotion motion;
     private long lastCheckpoint, latestAt;
     private DATA latest;
-    private long sent, received;
     internal bool Alive => Volatile.Read(ref stopped) == 0 && tcp.Status == SocketStatus.Connected;
     internal string Name => tcp.MachineName;
     internal ID Peer { get; }
@@ -37,8 +36,8 @@ internal sealed class LiteLink
     internal int Jitter => jitter;
     internal int Delay => (int)Math.Max(queue.Age, Interlocked.Read(ref maxDelay));
     internal long Combined => queue.Combined;
-    internal long UdpSent => Interlocked.Read(ref sent);
-    internal long UdpReceived => Interlocked.Read(ref received);
+    internal long UdpSent => Interlocked.Read(ref Received.UdpSent);
+    internal long UdpReceived => Interlocked.Read(ref Received.UdpReceived);
     internal bool UdpReady => motion?.Ready == true && Setting.Values.LiteUdp;
     internal bool Lite => capable;
     internal volatile bool SentInput;
@@ -167,7 +166,7 @@ internal sealed class LiteLink
         lock (Received.Gate)
         {
             if (!Alive || epoch != rxEpoch || !UdpReady || !InputQueue.Absolute(point)) return;
-            Interlocked.Increment(ref received);
+            Interlocked.Increment(ref Received.UdpReceived);
             LinkMetrics.Input(PackageType.Mouse);
             Receiver.Deliver(new DATA { Type = PackageType.Mouse, Des = Common.MachineID, Src = Peer, Md = point }, tcp);
         }
@@ -302,7 +301,7 @@ internal sealed class LiteLink
         {
             latest = packet;
             latestAt = now;
-            Interlocked.Increment(ref sent);
+            Interlocked.Increment(ref Received.UdpSent);
             return;
         }
         // The last position precedes every click/key, even on total UDP loss.

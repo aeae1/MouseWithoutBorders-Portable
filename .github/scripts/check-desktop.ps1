@@ -1,0 +1,57 @@
+# Only start desktop input handling in an isolated Windows Actions session.
+$ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:MWB_RUNNER_KIND -ne 'github-hosted') {
+    throw 'This test requires a GitHub-hosted Windows runner.'
+}
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class DesktopCheck {
+    [DllImport("kernel32.dll")] public static extern uint WTSGetActiveConsoleSessionId();
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint process);
+    public static uint WindowOwner(string title) {
+        uint process = 0;
+        var h = FindWindow(null, title);
+        if (h != IntPtr.Zero) GetWindowThreadProcessId(h, out process);
+        return process;
+    }
+}
+'@
+if ([Diagnostics.Process]::GetCurrentProcess().SessionId -ne [DesktopCheck]::WTSGetActiveConsoleSessionId()) {
+    Write-Host 'No active console in runner session. Skipping desktop-only smoke test.'
+    return
+}
+$work = Join-Path $env:RUNNER_TEMP 'Desktop test'
+New-Item -ItemType Directory -Path $work | Out-Null
+Copy-Item "$env:RUNNER_TEMP\fresh-settings.json" "$work\MouseWithoutBorders.prefs.json"
+Copy-Item "$env:RUNNER_TEMP\portable\MouseWithoutBorders.exe" $work
+$exe = Get-Item "$work\MouseWithoutBorders.exe"
+$title = "Mouse Without Borders $($exe.VersionInfo.ProductVersion) - Settings"
+$env:DOTNET_ROOT = Join-Path $env:RUNNER_TEMP 'no-shared-runtime'
+$env:DOTNET_ROOT_X64 = $env:DOTNET_ROOT
+$env:DOTNET_MULTILEVEL_LOOKUP = '0'
+$clock = [Diagnostics.Stopwatch]::StartNew()
+$app = Start-Process $exe.FullName -WorkingDirectory $work -PassThru
+try {
+    do {
+        Start-Sleep -Milliseconds 200
+        $app.Refresh()
+        if ($app.HasExited) { throw "Early desktop exit $($app.ExitCode)" }
+        $settings = [DesktopCheck]::WindowOwner($title)
+        $helper = [DesktopCheck]::WindowOwner('Mouse without Borders Helper')
+    } until (($settings -eq $app.Id -and $helper -gt 0) -or $clock.Elapsed.TotalSeconds -gt 25)
+    if ($settings -ne $app.Id) { throw "Missing settings window. Current title '$($app.MainWindowTitle)'." }
+    if ($helper -eq 0 -or $helper -eq $app.Id -or (Get-Process -Id $helper).Path -ne $exe.FullName) {
+        throw 'The portable clipboard helper did not open from this executable.'
+    }
+    Start-Sleep -Seconds 2
+    if ($app.HasExited -or [DesktopCheck]::WindowOwner('Mouse without Borders Helper') -ne $helper) {
+        throw 'Main or helper process stopped unexpectedly.'
+    }
+    Write-Host 'Packaged settings and clipboard helper windows confirmed.'
+} finally {
+    if (!$app.HasExited) { $app.Kill($true); [void]$app.WaitForExit(5000) }
+    Get-Process -Name MouseWithoutBorders -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -eq $exe.FullName } | Stop-Process -Force
+}

@@ -40,6 +40,7 @@ def inspect(data):
 def verify(data, compressed):
     files = inspect(data)
     mandatory = {"MouseWithoutBorders.dll", "System.Private.CoreLib.dll", "System.Windows.Forms.dll",
+                 "Microsoft.VisualStudio.Threading.dll", "StreamJsonRpc.dll",
                  "System.Drawing.Common.dll", "MouseWithoutBorders.runtimeconfig.json"}
     if mandatory - files.keys():
         raise ValueError(f"Missing assemblies: {mandatory - files.keys()}")
@@ -51,6 +52,7 @@ def verify(data, compressed):
     if bool(files["System.Private.CoreLib.dll"][2]) != compressed:
         raise ValueError("Unexpected compression setting")
     print(f"Bundle test passed, {len(files)} files, compressed={compressed}, core and Windows Forms included")
+    print("WPF present:", "PresentationFramework.dll" in files)
     ranked = sorted([(p or n, key) for key, (_, n, p, _) in files.items()], reverse=True)
     print("Largest entries:", ranked[:15])
 

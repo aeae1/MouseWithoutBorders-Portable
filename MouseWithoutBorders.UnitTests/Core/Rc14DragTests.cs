@@ -32,6 +32,19 @@ public sealed class Rc14DragTests
     }
 
     [TestMethod]
+    public void ReplacingClipboardRetiresThePreviousFileButPreservesActiveDrag()
+    {
+        Drag.ResetDragForTests();
+        MouseWithoutBorders.Core.Clipboard.LastDragDropFile = "old-selection.txt";
+        MouseWithoutBorders.Core.Clipboard.ClearOldOffer();
+        Assert.IsNull(MouseWithoutBorders.Core.Clipboard.LastDragDropFile);
+        Drag.SetDragForTests((ID)12, 44, true);
+        MouseWithoutBorders.Core.Clipboard.LastDragDropFile = "drag-in-progress.txt";
+        MouseWithoutBorders.Core.Clipboard.ClearOldOffer();
+        Assert.AreEqual("drag-in-progress.txt", MouseWithoutBorders.Core.Clipboard.LastDragDropFile);
+    }
+
+    [TestMethod]
     public void RightClickCancelsPreviewAndConsumesBothButtonReleases()
     {
         Drag.SetDragForTests((ID)12, 44, false);

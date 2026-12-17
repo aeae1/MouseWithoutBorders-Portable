@@ -103,6 +103,10 @@ public sealed class PortableWireTests
                 PostMouse(792, WM.WM_MOUSEMOVE);
                 Assert.AreEqual(792, Read().Md.X);
                 Assert.AreEqual(1L, link.UdpSent, "A drag must stay on TCP");
+                var alternate = new LiteLink(owner, source, link.Received, 0);
+                Assert.AreEqual(1L, alternate.UdpSent);
+                Interlocked.Increment(ref alternate.Received.UdpReceived);
+                Assert.AreEqual(1L, link.UdpReceived, "Show traffic on both sockets for this peer.");
                 Assert.IsTrue(link.Post(new DATA { Type = PackageType.Keyboard, Des = (ID)43, Kd = new KEYBDDATA { wVk = 65 } }));
                 Assert.AreEqual(PackageType.Keyboard, Read().Type);
                 link.CancelInput(null);

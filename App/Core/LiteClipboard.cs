@@ -37,8 +37,11 @@ internal static partial class Clipboard
         return pid == Environment.ProcessId;
     }
 
-    private static void ClearOldOffer()
+    internal static void ClearOldOffer()
     {
+        // A request arriving after a remote clipboard update must not
+        // retrieve a stale, locally copied file. A live drag owns its path.
+        if (!DragDrop.IsDragging && !DragDrop.IsDropping) LastDragDropFile = null;
         Published = null;
         clipboardCopiedTime = 0;
         int old = Interlocked.Exchange(ref offeredCopy, 0);

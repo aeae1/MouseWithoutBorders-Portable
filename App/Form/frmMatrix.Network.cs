@@ -39,11 +39,11 @@ internal partial class FrmMatrix
         toolTip.SetToolTip(percentiles, "P95 is the time within which 95% of measured replies arrived. Small samples can make P99 equal to the maximum.");
         toolTip.SetToolTip(loss, "Estimated from unanswered UDP round trips after 750 ms. Congestion, filtering and late replies count as misses. Pending probes are excluded.");
         var option = new CheckBox { Name = "automaticUdp", Text = "Automatically use UDP for absolute pointer movement", Checked = Setting.Values.LiteUdp };
-        AddOption(content, option, "On", "Both PCs must support it. Turn off to force TCP.");
-        content.Add(Explanation("Clicks, dragging, typing, scrolling and relative motion use TCP. If UDP stops responding, the pointer also switches to TCP."));
+        AddOption(content, option, "On", "Falls back to TCP if either PC lacks support or UDP stops responding. Turn off to force TCP.");
+        content.Add(Explanation("Clicks, drags, typing, scrolling and relative motion always use TCP."));
         var escape = new CheckBox
         {
-            Name = "emergencyReturn", Text = "Emergency return to this PC  (Ctrl+Alt+Home)",
+            Name = "emergencyReturn", Text = "Emergency return to this PC (Ctrl+Alt+Home)",
             Checked = Setting.Values.EmergencyReturnEnabled,
         };
         AddOption(content, escape, "Off", "When enabled on the controlling PC, this works during remote control even if other keyboard shortcuts are disabled.");
@@ -75,7 +75,7 @@ internal partial class FrmMatrix
                 : link.Rtt > 50 || link.Jitter > 15 ? "Variable" : "Good";
             state.Text = status + "    " + mode + (rtt.Matched == 0 ? "" :
                 $"    {rtt.Samples[^1].Elapsed:N1} ms round trip    {link.Jitter} ms jitter");
-            details.Text = $"Queue {link.Delay} ms     {link.Combined:N0} moves combined     {link.Reconnects:N0} reconnects";
+            details.Text = $"Queue {link.Delay} ms     {link.Combined:N0} moves combined     Reconnects {link.Reconnects:N0}";
             plot.UpdateHistory(rtt, "This PC has not reported timing data. Portable 1.1.1 uses TCP.");
             percentiles.Text = rtt.Matched == 0 ? "No round-trip samples yet" : Summary(rtt);
             var checks = link.UdpChecks(now);
@@ -145,7 +145,7 @@ internal partial class FrmMatrix
             AccessibleRole = AccessibleRole.Graphic;
         }
         public override Size GetPreferredSize(Size proposedSize) =>
-            new(Math.Max(80, proposedSize.Width), Font.Height * 8);
+            new(Math.Max(80, proposedSize.Width), Font.Height * 7);
         internal void UpdateHistory(ProbeHistory.Snapshot snapshot, string message)
         {
             data = snapshot;

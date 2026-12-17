@@ -141,6 +141,8 @@ internal sealed class PacketWindow
     // 1.1.1 can deliver a down event first on one connection and its up
     // first on the other. Deduplication and held state must have the same scope.
     internal readonly HeldInput Held = new();
+    // Each PC can select a different primary socket for this peer.
+    internal long UdpSent, UdpReceived;
     internal readonly object Gate = new();
     private readonly HashSet<int> seen = new();
     private int newest;

@@ -31,6 +31,11 @@ public sealed class PortableApplicationTests
             var settings = ReadSettings(settingsPath);
             Assert.AreEqual(PortableApplication.AppModePortable, settings.AppMode);
             Assert.IsTrue(settings.Properties.FirstRun);
+            Assert.IsFalse(settings.Properties.EmergencyReturnEnabled);
+            Assert.IsTrue(settings.Properties.LiteUdp);
+            // Use the real first-run schema for the optional packaged Windows smoke test.
+            string? fixture = Environment.GetEnvironmentVariable("MWB_NEW_PREFS_FIXTURE");
+            if (!string.IsNullOrWhiteSpace(fixture)) File.Copy(settingsPath, fixture, overwrite: false);
             Assert.IsFalse(settings.Properties.WrapMouse, "New preferences should not wrap the pointer across the outside edges of the matrix by default.");
             Assert.IsFalse(settings.Properties.KeyboardShortcutsEnabled, "New preferences should disable all keyboard shortcuts by default.");
             Assert.AreEqual(0, settings.Properties.HotKeySwitchMachine.Value, "New preferences should disable direct machine-switch shortcuts by default.");

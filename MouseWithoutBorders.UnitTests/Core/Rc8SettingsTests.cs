@@ -260,7 +260,7 @@ public sealed class Rc8SettingsTests
                         chart.UpdateHistory(history, "");
                         summary.Text = FrmMatrix.Summary(history);
                         Descendants(network).Single(c => c.Name == "udpLoss").Text = "Estimated UDP probe loss 0.5%  (1/200)     UDP moves  3,270 sent, 152 received";
-                        Descendants(network).Single(c => c.Name == "networkDetails").Text = "Queue 2 ms     174 moves combined     1 reconnects";
+                        Descendants(network).Single(c => c.Name == "networkDetails").Text = "Queue 2 ms     174 moves combined     Reconnects 1";
                         Descendants(network).Single(c => c.Name == "connectionStatus").Text = "Good    UDP ready    2.9 ms round trip    1 ms jitter";
                     }
                     network.PerformLayout();
