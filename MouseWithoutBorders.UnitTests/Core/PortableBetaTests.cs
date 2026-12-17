@@ -120,6 +120,25 @@ public sealed class PortableBetaTests
     }
 
     [TestMethod]
+    public void StableReleaseUpgradesBothPreviousStableAndBetaWithoutOfferingPreviews()
+    {
+        const string json = """
+            [{"tag_name":"mwb-v1.3.0","draft":true,"prerelease":false},
+             {"tag_name":"mwb-v1.2.1-beta.1","draft":false,"prerelease":true},
+             {"tag_name":"mwb-v1.2.0","draft":false,"prerelease":false},
+             {"tag_name":"mwb-v1.2.0-beta.5","draft":false,"prerelease":true},
+             {"tag_name":"mwb-v1.1.1","draft":false,"prerelease":false}]
+            """;
+        Assert.AreEqual("mwb-v1.2.0", ManualUpdates.SelectNewer(json, "1.1.1"));
+        Assert.IsNull(ManualUpdates.SelectNewer(json, "1.2.0"));
+        const string promoted = """
+            [{"tag_name":"mwb-v1.2.0","draft":false,"prerelease":false},
+             {"tag_name":"mwb-v1.2.0-beta.5","draft":false,"prerelease":true}]
+            """;
+        Assert.AreEqual("mwb-v1.2.0", ManualUpdates.SelectNewer(promoted, "1.2.0-beta.5"));
+    }
+
+    [TestMethod]
     public void BetaUpgradeOrderExcludesTheSeparateLiteChannel()
     {
         const string json = """

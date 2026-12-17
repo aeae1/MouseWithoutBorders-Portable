@@ -24,6 +24,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up .NET 10
         uses: actions/setup-dotnet@v4
@@ -40,28 +42,50 @@ jobs:
       - name: Test release metadata validation
         run: python .github/scripts/test-release.py
 
-      - name: Build and test
-        shell: pwsh
-        run: .\build.ps1 -Configuration Release -Platform x64 -RunTests
-
-      - name: Record settings rendering
-        if: always()
+      - name: Read the released 1.1.1 source for compatibility tests
+        uses: actions/checkout@v4
+        with:
+          ref: e9feba6da37b35a763a638a7e071c7189180cc14
+          path: .compat
+          persist-credentials: false
+      - name: Build the reference in isolation
         shell: pwsh
         run: |
-          foreach ($name in @('settings-150.png', 'transfers-9.png', 'transfers-14.png', 'drag-alpha.png', 'matrix-1-100.png', 'matrix-2-100.png', 'matrix-1-150.png', 'matrix-2-150.png')) {
-            $preview = Join-Path $env:RUNNER_TEMP ('mwb-ui-previews/' + $name)
-            if (Test-Path $preview) {
-              Write-Output ('MWB_UI_PREVIEW ' + $name + ' ' + [Convert]::ToBase64String([IO.File]::ReadAllBytes($preview)))
-            }
-          }
-          Get-ChildItem (Join-Path $env:RUNNER_TEMP 'mwb-settings-stage-*.txt') | ForEach-Object {
-            Write-Output ($_.Name + ': ' + (Get-Content $_.FullName -Raw))
-          }
+          $reference = Join-Path $env:RUNNER_TEMP 'reference'
+          Move-Item .compat $reference
+          msbuild "$reference\App\MouseWithoutBorders.csproj" /restore /m /v:minimal /p:Configuration=Release /p:Platform=x64 /p:SelfContained=false
+          if ($LASTEXITCODE -ne 0) { throw 'Reference build failed' }
+          $assembly = Get-Item "$reference\artifacts\app\x64\Release\MouseWithoutBorders.dll"
+          "MWB_COMPAT_DLL=$($assembly.FullName)" >> $env:GITHUB_ENV
+      - name: Build and test
+        env:
+          MWB_EXPLORER_SMOKE: ${{ runner.environment }}
+        shell: pwsh
+        run: |
+          $env:MWB_NEW_PREFS_FIXTURE = Join-Path $env:RUNNER_TEMP 'fresh-settings.json'
+          $env:MWB_SETTINGS_PREVIEWS = Join-Path $env:RUNNER_TEMP 'settings-previews'
+          $env:MWB_NETWORK_PREVIEW = Join-Path $env:MWB_SETTINGS_PREVIEWS 'network-graph.png'
+          New-Item -ItemType Directory -Force -Path $env:MWB_SETTINGS_PREVIEWS | Out-Null
+          .\build.ps1 -Platform x64 -Configuration Release -RunTests
+          $report = Join-Path $env:RUNNER_TEMP 'mwb-explorer-result.txt'
+          if (Test-Path $report) { Get-Content $report }
+
+      - name: Record Windows UI previews
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Portable-settings-preview
+          path: |
+            ${{ runner.temp }}/settings-previews/*.png
+            ${{ runner.temp }}/mwb-ui-previews/*.png
+            ${{ runner.temp }}/mwb-settings-stage-*.txt
+          if-no-files-found: warn
+          retention-days: 1
 
       - name: Publish single-file portable app
         shell: pwsh
         run: |
-          $portableRoot = Join-Path $env:RUNNER_TEMP 'mwb-portable'
+          $portableRoot = Join-Path $env:RUNNER_TEMP 'portable'
           $scripts = @(
             'build.ps1',
             'publish-portable.ps1',
@@ -96,11 +120,22 @@ jobs:
             throw "Published executable version '$exeVersion' differs from source '$expectedVersion'."
           }
 
+          $exe = Get-Item (Join-Path $portableRoot 'MouseWithoutBorders.exe')
+          python .github/scripts/check-portable.py $exe.FullName portable
+          if ($LASTEXITCODE -ne 0) { throw 'Invalid self-contained bundle' }
+          Write-Host "SHA256 $((Get-FileHash $exe.FullName -Algorithm SHA256).Hash)"
+
+      - name: Launch the packaged app and clipboard helper on an active console
+        shell: pwsh
+        env:
+          MWB_RUNNER_KIND: ${{ runner.environment }}
+        run: .\.github\scripts\check-desktop.ps1
+
       - name: Upload single-file portable x64 build
         uses: actions/upload-artifact@v4
         with:
           name: MouseWithoutBorders-portable-x64-${{ github.sha }}
-          path: ${{ runner.temp }}/mwb-portable/MouseWithoutBorders.exe
+          path: ${{ runner.temp }}/portable/MouseWithoutBorders.exe
           if-no-files-found: error
           retention-days: 1
 

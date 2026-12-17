@@ -1,25 +1,23 @@
 {
-  "tag": "mwb-v1.1.1",
-  "title": "Mouse Without Borders Portable 1.1.1",
+  "tag": "mwb-v1.2.0",
+  "title": "Mouse Without Borders Portable 1.2.0",
   "prerelease": false,
-  "summary": "Version 1.1.1 brings smoother computer arrangement and stronger file-transfer recovery. Promotes the tested RC3 application code unchanged.",
+  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.0/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.0/MouseWithoutBorders.exe.sha256)\n\n1.2.0 brings the tested Beta 5 application to the stable channel. One portable EXE includes .NET 10, Windows Forms and the clipboard helper. The download is about 54 MB, down from 88 MB in 1.1.1.",
   "changes": [
-    "Smooth, double-buffered computer matrix with immediate dragging, one/two rows, keyboard arrangement and reliable drag cancellation.",
-    "Readable monitor tiles and status labels at enlarged display sizes, retaining native name editors and checkboxes.",
-    "Pause transfers visibly when recovery information cannot be saved; resume explicitly after storage is available.",
-    "Recover missing or damaged transfer journals from backup, and retain compact completion receipts to handle lost acknowledgements.",
-    "Retry temporarily unreadable regular files safely, verify receiving-folder identity, and budget disk space against active transfers.",
-    "Reuse receive buffers and reduce redundant recovery writes while retaining checksums and durable completion checkpoints."
+    "Both PCs can use UDP for absolute mouse movement, with automatic TCP fallback. Clicks, drags, scrolling, relative movement and keyboard input stay on TCP.",
+    "Each peer has its own input queue. File transfers give input priority while you use the mouse or keyboard.",
+    "**Network** shows round-trip times, jitter, estimated probe loss and transfer speed. **Mini Log** opens beside Settings. Enable **Return to this PC (Ctrl+Alt+Home)** in **Other Options** if you want a local return shortcut.",
+    "**File Transfers** in Settings or the tray restores the original window, with progress bars, expanded folders and the last finished list. Clipboard copies and drag-and-drop transfers share it.",
+    "See the saved name and destination. Use **Open folder** to find the file. Explorer opens after a successful receipt by default. Click anywhere in the ten-second countdown to keep the window open.",
+    "**Clear finished** and **Cancel all** ask first. An empty window hides the bulk controls. Copied folders and multi-file selections can join the queue after the receiver accepts."
   ],
   "testing": [
-    "RC3 passed 155 automated Windows tests with one existing skip; the owner reports that RC3 is working well on real PCs.",
-    "The stable release repeats Windows Release x64 build, automated tests, executable-version and single-file package checks before publication.",
-    "Use 1.1.1 on every PC. Finish or cancel transfers, replace the EXE while keeping adjacent preferences and recovery files, or update through Install for me."
+    "The Windows x64 build checks the embedded runtime, the executable version, input and transfer behavior, and encrypted communication with the 1.1.1 reference.",
+    "Finish transfers and exit MWB on each PC. For a portable copy, replace just the EXE and keep the adjacent preferences and recovery files. For an installed copy, use **Install for me** and choose the existing folder.",
+    "Upgrade both ends for UDP and full diagnostics. Confirm **1.2.0** under **Settings → About**. [Upgrade guide](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.2.0/docs/RELEASE_1.2.0.md#upgrading) · [File transfers](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.2.0/docs/FILE_TRANSFERS.md)"
   ],
   "known_limitations": [
-    "One self-contained, unsigned Windows x64 EXE; no Windows service or protected-desktop support.",
-    "Full-speed copies can still compete with mouse sharing on busy Wi-Fi.",
-    "Folder copies can partially complete. Unsupported links and unreadable directories require a fresh drag.",
-    "Recovery records now include compact receipts; keep backups and avoid downgrading while transfers are unfinished."
+    "The EXE is unsigned. Windows may show a SmartScreen prompt. This edition runs on a normal Windows desktop and cannot control sign-in or protected UAC screens.",
+    "Network congestion can still affect pointer response. Folder copies may partially complete. Already saved files stay in place."
   ]
 }

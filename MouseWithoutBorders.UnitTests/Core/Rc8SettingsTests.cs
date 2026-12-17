@@ -373,7 +373,7 @@ public sealed class Rc8SettingsTests
                     var output = Environment.GetEnvironmentVariable("MWB_SETTINGS_PREVIEWS");
                     if (string.IsNullOrEmpty(output)) return;
                     Directory.CreateDirectory(output);
-                    // Only Other Options, About and Network with synthetic test data.
+                    // Only render test fixtures with synthetic names, settings and probe data.
                     using var bitmap = new Bitmap(form.Width, form.Height);
                     form.DrawToBitmap(bitmap, new Rectangle(Point.Empty, bitmap.Size));
                     // DrawToBitmap paints overlapping siblings in reverse order. Verify
@@ -386,6 +386,40 @@ public sealed class Rc8SettingsTests
                     bitmap.Save(Path.Combine(output, $"{label}-{scalePercent}.png"), System.Drawing.Imaging.ImageFormat.Png);
                 }
 
+                // Exercise the same controls shown in the setup guide, without
+                // connecting to a peer or reading the user's preferences.
+                if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MWB_SETTINGS_PREVIEWS")))
+                {
+                    var setup = tabs.TabPages[0];
+                    tabs.SelectedTab = setup;
+                    Application.DoEvents();
+                    var key = Descendants(setup).OfType<TextBox>().Single(t => t.Name == "textBoxEnc");
+                    Assert.AreNotEqual('\0', key.PasswordChar);
+                    key.Text = "demo-key-123";
+                    key.Select(0, 0);
+                    var tiles = Descendants(setup).OfType<FrmMatrix.MatrixSurface>().Single();
+                    var remotes = tiles.Order.Where(m => !m.LocalHost).Take(2).ToArray();
+                    foreach (var remote in remotes)
+                    {
+                        remote.EnabledBox.Checked = true;
+                        remote.NameEditor.Text = remote == remotes[0] ? "LAPTOP" : "STUDIO";
+                        remote.SetConnectionStatus(SocketStatus.Connected, SocketStatus.Connected);
+                    }
+                    tabs.Focus();
+                    tiles.Refresh();
+                    Inspect(setup, key, "setup");
+                    if (scalePercent == 100)
+                    {
+                        using var welcome = new FirstLaunchForm(@"C:\Users\Test\Apps\Mouse Without Borders");
+                        var name = welcome.Controls.OfType<Label>().Single(c => c.Text.StartsWith("This computer:", StringComparison.Ordinal));
+                        name.Text = "This computer: LOCAL-PC";
+                        welcome.Show();
+                        Application.DoEvents();
+                        using var capture = new Bitmap(welcome.Width, welcome.Height);
+                        welcome.DrawToBitmap(capture, new Rectangle(Point.Empty, capture.Size));
+                        capture.Save(Path.Combine(Environment.GetEnvironmentVariable("MWB_SETTINGS_PREVIEWS")!, "welcome.png"), System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                }
                 Inspect(other, home, "options");
                 Assert.IsFalse(mini.Visible || help.Visible);
                 Inspect(about, help, "about");
@@ -415,6 +449,27 @@ public sealed class Rc8SettingsTests
                 StringAssert.Contains(report.Text, "(1) " + home.Text);
                 log.Close();
                 Assert.IsTrue(form.Visible);
+                if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MWB_SETTINGS_PREVIEWS")))
+                {
+                    var selector = Descendants(network).OfType<ComboBox>().Single();
+                    selector.Items.Add(new FrmMatrix.PeerChoice((ID)3, "LAPTOP"));
+                    selector.SelectedIndex = selector.Items.Count - 1;
+                    selector.Enabled = true;
+                    var samples = new ProbeHistory(3200);
+                    for (int i = 0; i < 120; i++)
+                    {
+                        double stamp = 500 * i;
+                        samples.Reply(samples.Begin(stamp), stamp + 3 + Math.Sin(i * 0.3) + (i % 23 == 0 ? 9 : 0), out _);
+                    }
+                    var history = samples.Read(60000);
+                    Descendants(network).OfType<FrmMatrix.LatencyPlot>().Single().UpdateHistory(history, "");
+                    Descendants(network).Single(c => c.Name == "latencySummary").Text = FrmMatrix.Summary(history);
+                    Descendants(network).Single(c => c.Name == "connectionStatus").Text = "Good    UDP ready    2.9 ms round trip    1 ms jitter";
+                    Descendants(network).Single(c => c.Name == "udpLoss").Text = "Estimated UDP probe loss 0.5%  (1/200)     UDP moves  3,270 sent, 152 received";
+                    Descendants(network).Single(c => c.Name == "networkDetails").Text = "Queue 2 ms     174 moves combined     Reconnects 1";
+                    network.PerformLayout();
+                    Inspect(network, mini, "connected");
+                }
                 DurableTransfers.ConfigureForTests(Path.Combine(folder, "review.json"));
                 using var session = new FileTransferSession("FromClipboard.txt", 1024, true);
                 using var viewer = TransferCenter.ShowClipboard(new[] { session });
