@@ -31,6 +31,26 @@ public sealed class Rc8SettingsTests
     }
 
     [TestMethod]
+    public void ImportedSettingsLeaveHomeAloneByDefault()
+    {
+        var original = new MouseWithoutBordersSettings();
+        original.Properties.SecurityKey.Value = "existing-key";
+        var doc = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(original, SettingsUtils.SerializerOptions))!.AsObject();
+        var options = doc["properties"]!.AsObject();
+        options.Remove("EmergencyReturnEnabled");
+        options.Remove("LiteUdp");
+        PortableSettingsStore.Write(path, doc.ToJsonString());
+        var migrated = new MouseWithoutBorders.Class.Settings(new SettingsUtils(path), false);
+        Assert.IsTrue(migrated.LiteUdp);
+        Assert.IsFalse(migrated.EmergencyReturnEnabled);
+        migrated.SetEmergencyReturnEnabled(true);
+        var next = new MouseWithoutBorders.Class.Settings(new SettingsUtils(path), false);
+        Assert.IsTrue(next.EmergencyReturnEnabled);
+        next.SetEmergencyReturnEnabled(false);
+        Assert.IsFalse(PortableSettingsStore.Read(path).Properties.EmergencyReturnEnabled);
+    }
+
+    [TestMethod]
     public void AutomaticUdpCanBeDisabledAndSurvivesSettingsRecovery()
     {
         var source = Settings();
@@ -207,6 +227,13 @@ public sealed class Rc8SettingsTests
                 Assert.IsFalse(Setting.Values.LiteUdp);
                 automatic.Checked = true;
                 Assert.IsTrue(Setting.Values.LiteUdp);
+                var escape = Descendants(network).OfType<CheckBox>().Single(c => c.Name == "emergencyReturn");
+                Assert.IsFalse(escape.Checked);
+                escape.Checked = true;
+                Assert.IsTrue(PortableSettingsStore.Read(path).Properties.EmergencyReturnEnabled);
+                escape.Checked = false;
+                Assert.IsFalse(Setting.Values.EmergencyReturnEnabled);
+                Assert.IsFalse(PortableSettingsStore.Read(path).Properties.EmergencyReturnEnabled);
                 var chart = Descendants(network).OfType<FrmMatrix.LatencyPlot>().Single();
                 var probes = new ProbeHistory(3200);
                 for (int i = 0; i < 120; i++)

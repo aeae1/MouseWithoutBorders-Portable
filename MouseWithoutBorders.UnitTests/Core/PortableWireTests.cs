@@ -15,6 +15,119 @@ namespace MouseWithoutBorders.UnitTests.Core;
 [TestClass, DoNotParallelize]
 public sealed class PortableWireTests
 {
+    // Exercise the actual sender, control frames, key derivation and both
+    // transports on loopback without installing global hooks or injecting input.
+    [TestMethod]
+    public void NegotiatedMotionKeepsTcpOrderingDuringLossAndEmergencyReturn()
+    {
+        var settings = Setting.Values;
+        string? oldKey = Encryption.MyKey;
+        uint magic = Encryption.MagicNumber;
+        int oldId = Package.PackageID;
+        string folder = Directory.CreateTempSubdirectory("portable-motion-").FullName;
+        try
+        {
+            var prefs = Path.Combine(folder, "prefs.json");
+            PortableApplication.SaveInitialSettings(prefs, PortableApplication.AppModePortable);
+            Setting.Values = new MouseWithoutBorders.Class.Settings(
+                new Microsoft.PowerToys.Settings.UI.Library.SettingsUtils(prefs), false);
+            Setting.Values.PauseInstantSaving = true;
+            Setting.Values.MachineId = 42;
+            Encryption.InitEncryption();
+            Encryption.MyKey = Encryption.CreateRandomKey();
+            Encryption.MagicNumber = Encryption.Get24BitHash(Encryption.MyKey);
+            using var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            using var client = new TcpClient();
+            client.Connect((IPEndPoint)listener.LocalEndpoint);
+            using var server = listener.AcceptSocket();
+            client.NoDelay = server.NoDelay = true;
+            client.ReceiveTimeout = server.ReceiveTimeout = 5000;
+            client.SendTimeout = server.SendTimeout = 5000;
+            var source = new TcpSk(true, client.Client, SocketStatus.Connected, "DEST") { MachineId = 43 };
+            var dest = new TcpSk(false, server, SocketStatus.Connected, "SOURCE") { MachineId = 42 };
+            var owner = (SocketStuff)RuntimeHelpers.GetUninitializedObject(typeof(SocketStuff));
+            typeof(SocketStuff).GetField("Hub", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(owner, new LiteHub());
+            owner.TcpSend(source, new DATA { Type = PackageType.Hello, Src = (ID)42, Des = (ID)43 });
+            owner.TcpSend(dest, new DATA { Type = PackageType.Hello, Src = (ID)43, Des = (ID)42 });
+            Assert.AreEqual(PackageType.Hello, SocketStuff.TcpReceiveData(source, out _).Type);
+            Assert.AreEqual(PackageType.Hello, SocketStuff.TcpReceiveData(dest, out _).Type);
+            var link = new LiteLink(owner, source, new PacketWindow(), 0);
+            using var position = new ManualResetEventSlim(false);
+            using var remote = new LiteMotion(server, dest.OutboundSeed, dest.InboundSeed,
+                (_, m) => { if (m.X == 721) position.Set(); });
+            void Respond(int command, int token, int port)
+            {
+                owner.TcpSend(dest, new DATA { Type = PackageType.Hi, Src = (ID)43, Des = (ID)42,
+                    Md = new MOUSEDATA { dwFlags = command, X = token, Y = port } });
+                link.Control(SocketStuff.TcpReceiveData(source, out _));
+            }
+            DATA Read()
+            {
+                for (int i = 0; i < 12; ++i)
+                {
+                    var frame = SocketStuff.TcpReceiveData(dest, out _);
+                    if (frame.Type != PackageType.Hi) return frame;
+                    if (frame.Md.dwFlags == LiteLink.Ping) Respond(LiteLink.Pong, frame.Md.X, 0);
+                }
+                throw new IOException("No input received");
+            }
+            void PostMouse(int x, int flags) => Assert.IsTrue(link.Post(new DATA { Des = (ID)43,
+                Type = PackageType.Mouse, Md = new MOUSEDATA { dwFlags = flags, X = x, Y = 431 } }));
+            try
+            {
+                link.Start();
+                var ping = SocketStuff.TcpReceiveData(dest, out _);
+                Assert.AreEqual(LiteLink.Ping, ping.Md.dwFlags);
+                Assert.AreEqual(0, ping.Md.Y);
+                Respond(LiteLink.Pong, ping.Md.X, 0);
+                Respond(LiteLink.Ping, 92, remote.Port);
+                for (int i = 0; i < 6 && remote.RemotePort == 0; i++)
+                {
+                    var pulse = SocketStuff.TcpReceiveData(dest, out _);
+                    if (pulse.Md.dwFlags != LiteLink.Ping) continue;
+                    Respond(LiteLink.Pong, pulse.Md.X, 0);
+                    if (pulse.Md.Y > 0) remote.Configure(pulse.Md.Y);
+                }
+                for (int i = 0; i < 90 && !(link.UdpReady && remote.Ready); i++)
+                {
+                    remote.Tick();
+                    System.Threading.Thread.Sleep(30);
+                }
+                Assert.IsTrue(link.UdpReady && remote.Ready);
+                PostMouse(721, WM.WM_MOUSEMOVE);
+                Assert.IsTrue(position.Wait(1500), "No negotiated UDP movement");
+                PostMouse(721, WM.WM_LBUTTONDOWN);
+                Assert.AreEqual(721, Read().Md.X);
+                Assert.AreEqual(WM.WM_LBUTTONDOWN, Read().Md.dwFlags);
+                PostMouse(792, WM.WM_MOUSEMOVE);
+                Assert.AreEqual(792, Read().Md.X);
+                Assert.AreEqual(1L, link.UdpSent, "A drag must stay on TCP");
+                Assert.IsTrue(link.Post(new DATA { Type = PackageType.Keyboard, Des = (ID)43, Kd = new KEYBDDATA { wVk = 65 } }));
+                Assert.AreEqual(PackageType.Keyboard, Read().Type);
+                link.CancelInput(null);
+                Assert.AreEqual(WM.WM_LBUTTONUP, Read().Md.dwFlags);
+                Assert.AreEqual((int)WM.LLKHF.UP, Read().Kd.dwFlags & (int)WM.LLKHF.UP);
+                Assert.AreEqual(PackageType.HideMouse, Read().Type);
+                remote.Dispose();
+                System.Threading.Thread.Sleep(1150);
+                Assert.IsFalse(link.UdpReady);
+                PostMouse(949, WM.WM_MOUSEMOVE);
+                Assert.AreEqual(949, Read().Md.X);
+                Assert.AreEqual(1L, link.UdpSent);
+            }
+            finally { link.Stop(); }
+        }
+        finally
+        {
+            Encryption.MyKey = oldKey;
+            Encryption.MagicNumber = magic;
+            Package.PackageID = oldId;
+            Setting.Values = settings;
+            Directory.Delete(folder, true);
+        }
+    }
+
     // The Windows workflow compiles the untouched release in its own folder.
     // Load it separately so both ends use their real packet/stream implementations.
     [TestMethod]

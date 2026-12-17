@@ -1,0 +1,17 @@
+<Project>
+  <!-- Pick the package's own platform-neutral binary. The Windows-specific
+       build would add Dispatcher and the WPF framework to this Forms app. -->
+  <PropertyGroup>
+    <PortableThreadingAssembly>$(PkgMicrosoft_VisualStudio_Threading_Only)\lib\net8.0\Microsoft.VisualStudio.Threading.dll</PortableThreadingAssembly>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Microsoft.VisualStudio.Threading" HintPath="$(PortableThreadingAssembly)" Private="true" />
+  </ItemGroup>
+  <Target Name="UsePortableThreading" AfterTargets="ResolvePackageAssets" BeforeTargets="AddTransitiveFrameworkReferences">
+    <Error Condition="!Exists('$(PortableThreadingAssembly)')" Text="The portable Microsoft.VisualStudio.Threading assembly is missing. Check the selected package version." />
+    <Message Importance="high" Text="Desktop dependencies before selecting the Forms profile: @(TransitiveFrameworkReference)" />
+    <ItemGroup>
+      <TransitiveFrameworkReference Remove="Microsoft.WindowsDesktop.App.WPF" />
+    </ItemGroup>
+  </Target>
+</Project>

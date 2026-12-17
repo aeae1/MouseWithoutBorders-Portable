@@ -41,8 +41,18 @@ internal partial class FrmMatrix
         var option = new CheckBox { Name = "automaticUdp", Text = "Automatically use UDP for absolute pointer movement", Checked = Setting.Values.LiteUdp };
         AddOption(content, option, "On", "Both PCs must support it. Turn off to force TCP.");
         content.Add(Explanation("Clicks, dragging, typing, scrolling and relative motion use TCP. If UDP stops responding, the pointer also switches to TCP."));
-        var escape = new Label { AutoSize = true, Text = "Ctrl+Alt+Home returns control to this PC, even with shortcuts off.", ForeColor = SystemColors.HotTrack };
-        content.Add(escape);
+        var escape = new CheckBox
+        {
+            Name = "emergencyReturn", Text = "Emergency return to this PC  (Ctrl+Alt+Home)",
+            Checked = Setting.Values.EmergencyReturnEnabled,
+        };
+        AddOption(content, escape, "Off", "When enabled on the controlling PC, this works during remote control even if other keyboard shortcuts are disabled.");
+        escape.CheckedChanged += (_, _) =>
+        {
+            if (escape.Checked == Setting.Values.EmergencyReturnEnabled) return;
+            try { Setting.Values.SetEmergencyReturnEnabled(escape.Checked); }
+            catch (Exception error) { escape.Checked = Setting.Values.EmergencyReturnEnabled; SettingsError(error); }
+        };
 
         bool updating = false;
         void DisplayPeer()

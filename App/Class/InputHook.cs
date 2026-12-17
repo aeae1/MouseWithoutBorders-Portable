@@ -350,7 +350,8 @@ namespace MouseWithoutBorders.Class
             if (keyboardHookStruct.VkCode == (int)VK.HOME &&
                 (keyboardHookStruct.Flags & (int)WM.LLKHF.INJECTED) == 0 &&
                 returnShortcut.Consume((keyboardHookStruct.Flags & (int)WM.LLKHF.UP) != 0,
-                    CtrlDown && altDown && !shiftDown && !winDown, EmergencyReturn.Remote, EmergencyReturn.Now))
+                    CtrlDown && altDown && !shiftDown && !winDown, Setting.Values.EmergencyReturnEnabled,
+                    EmergencyReturn.Remote, EmergencyReturn.Now))
             {
                 ResetLastSwitchKeys();
                 return 1;

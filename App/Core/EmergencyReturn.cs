@@ -7,14 +7,14 @@ namespace MouseWithoutBorders.Core;
 internal sealed class ReturnShortcut
 {
     private bool swallowed;
-    internal bool Consume(bool up, bool ctrlAlt, bool remote, Action returnLocal)
+    internal bool Consume(bool up, bool ctrlAlt, bool enabled, bool remote, Action returnLocal)
     {
         if (swallowed)
         {
             if (up) swallowed = false;
             return true;
         }
-        if (up || !ctrlAlt || !remote) return false;
+        if (up || !enabled || !ctrlAlt || !remote) return false;
         swallowed = true;
         returnLocal();
         return true;

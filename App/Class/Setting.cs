@@ -968,6 +968,22 @@ namespace MouseWithoutBorders.Class
             }
         }
 
+        internal bool EmergencyReturnEnabled
+        {
+            get { lock (_loadingSettingsLock) return _properties.EmergencyReturnEnabled; }
+        }
+
+        internal void SetEmergencyReturnEnabled(bool enabled)
+        {
+            lock (_loadingSettingsLock)
+            {
+                bool previous = _properties.EmergencyReturnEnabled;
+                _properties.EmergencyReturnEnabled = enabled;
+                try { SaveSettingsSynchronously(); }
+                catch { _properties.EmergencyReturnEnabled = previous; throw; }
+            }
+        }
+
         internal bool LiteUdp
         {
             get { lock (_loadingSettingsLock) return _properties.LiteUdp; }

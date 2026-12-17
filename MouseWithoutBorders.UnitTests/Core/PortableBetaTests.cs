@@ -7,18 +7,51 @@ namespace MouseWithoutBorders.UnitTests.Core;
 [TestClass]
 public sealed class PortableBetaTests
 {
+    public sealed class ClipboardTarget
+    {
+        internal readonly TaskCompletionSource<string> Received = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public void PublishCopy(ByteArrayOrString data, uint sequence) => Received.TrySetResult(sequence + "/" + data.GetString());
+    }
+
+    [TestMethod]
+    public async Task PortableClipboardProxyCanCommunicateWithoutWpf()
+    {
+        var threading = System.Reflection.Assembly.Load("Microsoft.VisualStudio.Threading");
+        Assert.IsFalse(threading.GetReferencedAssemblies().Any(a => a.Name == "WindowsBase" || a.Name == "PresentationFramework"));
+        string name = "PortableBeta-" + Guid.NewGuid().ToString("N");
+        using var receiver = IpcChannel<object>.CreateServer(name);
+        using var sender = new System.IO.Pipes.NamedPipeClientStream(".", name, System.IO.Pipes.PipeDirection.InOut, System.IO.Pipes.PipeOptions.Asynchronous);
+        var accept = receiver.WaitForConnectionAsync();
+        await sender.ConnectAsync(3000);
+        await accept.WaitAsync(TimeSpan.FromSeconds(5));
+        IpcChannel<object>.VerifyServerOwner(sender);
+        LocalSelection.VerifyServer(sender);
+        LocalSelection.VerifyClient(receiver, true);
+        var target = new ClipboardTarget();
+        using var service = StreamJsonRpc.JsonRpc.Attach(receiver, target);
+        var proxy = StreamJsonRpc.JsonRpc.Attach<IClipboardHelper>(sender);
+        try
+        {
+            proxy.PublishCopy("Äλ — sample", 73);
+            Assert.AreEqual("73/Äλ — sample", await target.Received.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        }
+        finally { (proxy as IDisposable)?.Dispose(); }
+    }
+
     [TestMethod]
     public void ReturnShortcutStaysLocalAndSwallowsRepeatAndUp()
     {
         var chord = new ReturnShortcut();
         int fired = 0;
         void Return() => fired++;
-        Assert.IsFalse(chord.Consume(false, true, false, Return));
-        Assert.IsFalse(chord.Consume(false, false, true, Return));
-        Assert.IsTrue(chord.Consume(false, true, true, Return));
-        Assert.IsTrue(chord.Consume(false, true, false, Return));
-        Assert.IsTrue(chord.Consume(true, false, false, Return));
-        Assert.IsFalse(chord.Consume(true, false, false, Return));
+        Assert.IsFalse(chord.Consume(false, true, false, true, Return), "Disabled chord must pass through remotely");
+        Assert.IsFalse(chord.Consume(true, false, false, true, Return));
+        Assert.IsFalse(chord.Consume(false, true, true, false, Return));
+        Assert.IsFalse(chord.Consume(false, false, true, true, Return));
+        Assert.IsTrue(chord.Consume(false, true, true, true, Return));
+        Assert.IsTrue(chord.Consume(false, true, true, false, Return));
+        Assert.IsTrue(chord.Consume(true, false, false, false, Return));
+        Assert.IsFalse(chord.Consume(true, false, true, false, Return));
         Assert.AreEqual(1, fired);
         Assert.IsFalse(EmergencyReturn.IsRemote((ID)1, ID.NONE, (ID)1));
         Assert.IsTrue(EmergencyReturn.IsRemote(ID.ALL, (ID)1, (ID)1));

@@ -38,5 +38,11 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);$(MSBuildProjectDirectory)\obj\**</DefaultItemExcludes>
   </PropertyGroup>
 
+  <!-- StreamJsonRpc uses the portable threading APIs. NuGet would otherwise
+       select a WPF-specific build for our Windows Forms target. -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.VisualStudio.Threading.Only" GeneratePathProperty="true" ExcludeAssets="all" />
+  </ItemGroup>
+
   <Target Name="Test" Condition="'$(MSBuildProjectName)' != 'MouseWithoutBorders.UnitTests'" />
 </Project>
