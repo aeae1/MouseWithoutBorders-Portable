@@ -949,34 +949,7 @@ internal static class Common
         }
     }
 
-    internal static bool AtLeastOneSocketEstablished()
-    {
-        SocketStuff sk = Common.Sk;
-
-        if (sk != null)
-        {
-            lock (sk.TcpSocketsLock)
-            {
-                if (sk.TcpSockets != null)
-                {
-                    foreach (TcpSk t in sk.TcpSockets)
-                    {
-                        if (t.BackingSocket != null && t.BackingSocket.Connected)
-                        {
-                            if (TestSend(t))
-                            {
-                                Logger.LogDebug($"{nameof(AtLeastOneSocketEstablished)} returning true: {t.MachineName}");
-                                return true;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        Logger.LogDebug($"{nameof(AtLeastOneSocketEstablished)} returning false.");
-        return false;
-    }
+    internal static bool AtLeastOneSocketEstablished() => Sk?.Hub.Active.Any(link => link.Alive) == true;
 
     internal static bool IsConnectedByAClientSocketTo(string machineName)
     {

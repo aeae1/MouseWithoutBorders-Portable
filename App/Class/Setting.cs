@@ -499,7 +499,7 @@ namespace MouseWithoutBorders.Class
                 {
                     if (_properties.SecurityKey.Value.Length != 0)
                     {
-                        Logger.LogDebug("GETSECKEY: Key was already loaded/set: " + _properties.SecurityKey.Value);
+                        Logger.LogDebug("Security key loaded.");
                         return _properties.SecurityKey.Value;
                     }
                     else

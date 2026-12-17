@@ -26,9 +26,9 @@ internal static class PortableApplication
     internal const string AppModeInstalled = "Installed";
     internal const string AppModePortable = "Portable";
     private const string StartupRegistryPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    private const string StartupValueName = "MouseWithoutBorders";
-    private const string StartMenuShortcutName = "Mouse Without Borders.lnk";
-    private const string DesktopShortcutName = "Mouse Without Borders.lnk";
+    private const string StartupValueName = "MouseWithoutBordersLite";
+    private const string StartMenuShortcutName = "Mouse Without Borders Lite.lnk";
+    private const string DesktopShortcutName = "Mouse Without Borders Lite.lnk";
 
     internal static bool IsInstalledCopy { get; private set; }
 
@@ -39,7 +39,7 @@ internal static class PortableApplication
     internal static string DefaultInstallDirectory => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "Programs",
-        "Mouse Without Borders");
+        "Mouse Without Borders Lite");
 
     internal static bool IsClipboardHelperInvocation(string[] args)
     {
@@ -333,6 +333,8 @@ internal static class PortableApplication
 
     internal static void SaveInitialSettings(string settingsPath, string appMode)
     {
+        if (!File.Exists(settingsPath) && File.Exists(settingsPath + ".bak"))
+            PortableSettingsStore.RestoreBackup(settingsPath);
         var isNewSettingsFile = !File.Exists(settingsPath);
         var settings = isNewSettingsFile
             ? new MouseWithoutBordersSettings()

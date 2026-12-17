@@ -60,6 +60,7 @@ namespace MouseWithoutBorders
             toolTipManual.ToolTipTitle = Application.ProductName;
             labelExitMM.Text = "Exit the application, Ctrl+Alt+Shift+:";
             textBoxMachineName2IP.Text = Setting.Values.Name2IP;
+            FormClosing += (_, args) => { if (formShown && !SaveIpMappings()) args.Cancel = true; };
         }
 
         private void ButtonCancel_Click(object sender, EventArgs e)
@@ -73,29 +74,10 @@ namespace MouseWithoutBorders
         {
             buttonOK.Enabled = false;
 
-            var configuredNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (Machine machine in machines)
+            if (!ValidateMachineNames() || !SaveIpMappings())
             {
-                if (!machine.MachineEnabled)
-                {
-                    continue;
-                }
-
-                string machineName = machine.MachineName.Trim();
-                if (string.IsNullOrEmpty(machineName))
-                {
-                    ShowMachineNameError(machine, "Enter a computer name or clear its checkbox before applying the layout.");
-                    return;
-                }
-
-                if (!configuredNames.Add(machineName))
-                {
-                    string message = machineName.Equals(Common.MachineName, StringComparison.OrdinalIgnoreCase)
-                        ? "This computer can appear only once in the layout."
-                        : $"The computer name '{machineName}' appears more than once.";
-                    ShowMachineNameError(machine, message);
-                    return;
-                }
+                buttonOK.Enabled = true;
+                return;
             }
 
             if (!UpdateKey(Regex.Replace(textBoxEnc.Text, @"\s+", string.Empty)))
@@ -147,6 +129,54 @@ namespace MouseWithoutBorders
             }
 
             buttonOK.Enabled = true;
+        }
+
+        private bool ValidateMachineNames()
+        {
+            var configuredNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (Machine machine in machines)
+            {
+                if (!machine.MachineEnabled)
+                {
+                    continue;
+                }
+
+                string machineName = machine.MachineName.Trim();
+                if (string.IsNullOrEmpty(machineName))
+                {
+                    ShowMachineNameError(machine, "Enter a computer name or clear its checkbox before applying the layout.");
+                    return false;
+                }
+
+                if (!configuredNames.Add(machineName))
+                {
+                    string message = machineName.Equals(Common.MachineName, StringComparison.OrdinalIgnoreCase)
+                        ? "This computer can appear only once in the layout."
+                        : $"The computer name '{machineName}' appears more than once.";
+                    ShowMachineNameError(machine, message);
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private bool SaveIpMappings()
+        {
+            if (!textBoxMachineName2IP.Enabled || Setting.Values.Name2IP == textBoxMachineName2IP.Text) return true;
+            var old = Setting.Values.Name2IP;
+            try
+            {
+                Setting.Values.Name2IP = textBoxMachineName2IP.Text;
+                Setting.Values.SaveSettingsSynchronously();
+                return true;
+            }
+            catch (Exception error)
+            {
+                Setting.Values.Name2IP = old;
+                SettingsError(error);
+                return false;
+            }
         }
 
         private void ShowMachineNameError(Machine machine, string message)
@@ -439,11 +469,6 @@ namespace MouseWithoutBorders
                 comboBoxEasyMouseOption.Text = ((EasyMouseOption)Setting.Values.EasyMouse).ToString();
 #endif
 
-                if (!textBoxMachineName2IP.Text.Equals(Setting.Values.Name2IP, StringComparison.OrdinalIgnoreCase))
-                {
-                    Setting.Values.Name2IP = textBoxMachineName2IP.Text;
-                }
-
                 // 2 times
                 if (helperTimerCounter < 15)
                 {
@@ -589,7 +614,6 @@ namespace MouseWithoutBorders
             {
                 Machine m = new();
                 m.MouseDown += Machine_MouseDown;
-                m.EnabledChanged += new EventHandler(M_EnabledChanged);
                 m.Parent = groupBoxMachineMatrix;
                 m.MachineEnabled = false;
                 machines[i] = m;
@@ -610,30 +634,6 @@ namespace MouseWithoutBorders
                 machines[i].Left = matrixOneRow ? 22 + (i * dx) : 22 + dx + ((i % 2) * dx);
                 machines[i].Top = matrixOneRow ? yOffset : (yOffset / 2) + (i / 2 * (machines[i].Width + 2));
                 machines[i].Visible = true;
-            }
-        }
-
-        private void M_EnabledChanged(object sender, EventArgs e)
-        {
-            Machine m = sender as Machine;
-
-            SocketStuff sk = Common.Sk;
-
-            if (!m.MachineEnabled && sk != null)
-            {
-                lock (sk.TcpSocketsLock)
-                {
-                    if (sk.TcpSockets != null)
-                    {
-                        foreach (TcpSk t in sk.TcpSockets)
-                        {
-                            if (t.MachineName != null && t.MachineName.Equals(m.MachineName.Trim(), StringComparison.OrdinalIgnoreCase))
-                            {
-                                t.Status = SocketStatus.NA;
-                            }
-                        }
-                    }
-                }
             }
         }
 
@@ -1184,6 +1184,7 @@ namespace MouseWithoutBorders
 
         private void ButtonNewKey_Click(object sender, EventArgs e)
         {
+            if (!ValidateMachineNames() || !SaveIpMappings()) return;
             string message = "Do you really want to generate a new key?\r\n" +
                 "(You would need to enter this key in all other machines to re-establish the connections)";
 

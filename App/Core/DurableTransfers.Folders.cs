@@ -215,7 +215,13 @@ internal static partial class DurableTransfers
                 if (items.All(j => j.Terminal && !j.Running && !j.CleanupPending)
                     && (group.CleanupPending || (!group.CleanupDone && items.Any(j => j.State is "Cancelled" or "Skipped"))))
                 {
-                    try { TransferFolders.CleanupEmptyDirectories(group); group.CleanupPending = false; group.CleanupDone = true; group.CleanupError = ""; changed = true; }
+                    try
+                    {
+                        var completed = items.Where(j => j.IsDirectory && j.State == "Completed")
+                            .Select(j => j.RelativePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                        TransferFolders.CleanupEmptyDirectories(group, completed);
+                        group.CleanupPending = false; group.CleanupDone = true; group.CleanupError = ""; changed = true;
+                    }
                     catch (Exception error)
                     {
                         group.CleanupPending = true;
