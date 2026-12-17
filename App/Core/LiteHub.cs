@@ -109,8 +109,11 @@ internal sealed class HeldInput
         _ => 0,
     };
     internal static bool Down(int flag) => flag is WM.WM_LBUTTONDOWN or WM.WM_RBUTTONDOWN or WM.WM_MBUTTONDOWN or WM.WM_XBUTTONDOWN;
-    internal void Track(DATA p)
+    private object source;
+    internal bool OwnedBy(object stream) => source != null && ReferenceEquals(source, stream);
+    internal void Track(DATA p, object stream = null)
     {
+        source = stream;
         if (p.Type == PackageType.Keyboard)
         {
             if ((p.Kd.dwFlags & (int)WM.LLKHF.UP) != 0) keys.Remove(p.Kd.wVk);
@@ -127,19 +130,21 @@ internal sealed class HeldInput
 
     internal void Release(Action<KEYBDDATA> keyUp, Action<MOUSEDATA> buttonUp)
     {
+        source = null;
         foreach (var button in buttons.Values)
         {
             var up = button;
             up.dwFlags++; // Each WM_*BUTTONUP follows the corresponding DOWN.
-            buttonUp(up);
+            try { buttonUp(up); }
+            catch (Exception error) { Logger.Log(error); }
         }
         foreach (var key in keys.Values)
         {
             var up = key;
             up.dwFlags |= (int)WM.LLKHF.UP;
-            keyUp(up);
+            try { keyUp(up); }
+            catch (Exception error) { Logger.Log(error); }
         }
-        keys.Clear();
         buttons.Clear();
     }
 }

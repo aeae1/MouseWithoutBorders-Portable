@@ -278,8 +278,8 @@ namespace MouseWithoutBorders
                     }
                     else if (ClipboardMMHelper.ContainsImage())
                     {
-                        MemoryStream ms = new();
-                        Image im = ClipboardMMHelper.GetImage();
+                        using MemoryStream ms = new();
+                        using Image im = ClipboardMMHelper.GetImage();
 
                         if (im != null)
                         {
@@ -307,7 +307,6 @@ namespace MouseWithoutBorders
                             SendLog("ClipboardMMHelper image (GetImage) is null.");
                         }
 
-                        ms.Dispose();
                     }
                     else if (ClipboardMMHelper.ContainsFileDropList())
                     {

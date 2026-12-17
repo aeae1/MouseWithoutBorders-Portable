@@ -81,6 +81,22 @@ public sealed class LiteNetworkTests
     }
 
     [TestMethod]
+    public void SharedPeerStateHandlesAKeyAndButtonSplitAcrossConnections()
+    {
+        var state = new PacketWindow();
+        object inbound = new(), outbound = new();
+        state.Held.Track(Move(1, flags: WM.WM_LBUTTONDOWN), outbound);
+        state.Held.Track(new DATA { Type = PackageType.Keyboard, Kd = new KEYBDDATA { wVk = 65 } }, inbound);
+        state.Held.Track(Move(2, flags: WM.WM_LBUTTONUP), outbound);
+        Assert.IsFalse(state.Held.OwnedBy(inbound));
+        Assert.IsTrue(state.Held.OwnedBy(outbound));
+        int ups = 0;
+        state.Held.Release(key => { Assert.AreEqual(65, key.wVk); ups++; }, _ => Assert.Fail("Duplicate button up"));
+        Assert.AreEqual(1, ups);
+        Assert.IsFalse(state.Held.OwnedBy(outbound));
+    }
+
+    [TestMethod]
     public void TransferPacingBacksOffAndRecoversWithoutChangingPayload()
     {
         Assert.AreEqual(0, TransferPacing.Gap(false, 500, 80, 41));
@@ -91,6 +107,28 @@ public sealed class LiteNetworkTests
         TransferPacing.Write(target, payload, CancellationToken.None);
         CollectionAssert.AreEqual(payload, target.ToArray());
         Assert.ThrowsException<OperationCanceledException>(() => TransferPacing.Write(target, payload, new CancellationToken(true)));
+    }
+
+    [TestMethod]
+    public void RapidCopiesUseOneSlotAndLeaveRoomForButtonUp()
+    {
+        var q = new InputQueue(2);
+        var copy = new DATA { Type = PackageType.ClipboardText };
+        for (int i = 0; i < 2000; ++i) Assert.IsTrue(q.Push(copy, BitConverter.GetBytes(i)));
+        Assert.IsTrue(q.Push(Move(9, flags: WM.WM_LBUTTONUP)));
+        Assert.IsTrue(q.Take(0, out var item));
+        Assert.AreEqual(1999, BitConverter.ToInt32(item.Inline));
+        Assert.IsTrue(q.Take(0, out var up));
+        Assert.AreEqual(WM.WM_LBUTTONUP, up.Packet.Md.dwFlags);
+    }
+
+    [TestMethod]
+    public void ClipboardFingerprintDistinguishesCaseAndEmbeddedNulls()
+    {
+        string body = new string('x', 200000);
+        Assert.AreEqual(64, Clipboard.TextKey(body).Length);
+        Assert.AreNotEqual(Clipboard.TextKey(body + "\0a"), Clipboard.TextKey(body + "\0A"));
+        Assert.AreNotEqual(Clipboard.TextKey(body), Clipboard.TextKey(body + "\0"));
     }
 
     [TestMethod]

@@ -73,11 +73,13 @@ internal static partial class Clipboard
 
     private static IntPtr NextClipboardViewer { get; set; }
 
-    internal static bool IsClipboardDataImage { get; private set; }
+    // Atomically publish the format with the bytes. Retain only a short
+    // fingerprint of the uncompressed UTF-16 string for duplicate detection.
+    internal sealed record CopyData(byte[] Bytes, bool Image, string TextKey = null);
+    internal static volatile CopyData Published;
 
-    internal static byte[] LastClipboardData { get; private set; }
-
-    private static object lastClipboardObject = string.Empty;
+    internal static string TextKey(string text) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(MemoryMarshal.AsBytes(text.AsSpan())));
 
     internal static bool HasSwitchedMachineSinceLastCopy { get; set; }
 
@@ -113,11 +115,14 @@ internal static partial class Clipboard
                 stringData = data.GetString();
             }
 
+            CopyData fresh = null;
+            var key = !isFilePath && stringData != null ? TextKey(stringData) : null;
+            var previous = Published;
             if (stringData != null)
             {
                 if (!HasSwitchedMachineSinceLastCopy)
                 {
-                    if (!isFilePath && lastClipboardObject is string lastStringData && IsSameClipboardText(lastStringData, stringData))
+                    if (key != null && IsSameClipboardText(previous?.TextKey, key))
                     {
                         Logger.LogDebug("CheckClipboardEx: Same string data.");
                         return false;
@@ -125,8 +130,6 @@ internal static partial class Clipboard
                 }
 
                 ClearOldOffer();
-                IsClipboardDataImage = false;
-                LastClipboardData = null;
                 LastDragDropFile = null;
                 HasSwitchedMachineSinceLastCopy = false;
 
@@ -190,14 +193,14 @@ internal static partial class Clipboard
                     Logger.LogDebug("Plain/Zip = " + texts.Length.ToString(CultureInfo.CurrentCulture) + "/" +
                         ms.Length.ToString(CultureInfo.CurrentCulture));
 
-                    LastClipboardData = ms.ToArray();
+                    fresh = new CopyData(ms.ToArray(), false, key);
                 }
             }
             else if (byteData != null)
             {
                 if (!HasSwitchedMachineSinceLastCopy)
                 {
-                    if (lastClipboardObject is byte[] lastByteData && Enumerable.SequenceEqual(lastByteData, byteData))
+                    if (previous?.Image == true && previous.Bytes.AsSpan().SequenceEqual(byteData))
                     {
                         Logger.LogDebug("CheckClipboardEx: Same byte[] data.");
                         return false;
@@ -205,14 +208,11 @@ internal static partial class Clipboard
                 }
 
                 ClearOldOffer();
-                IsClipboardDataImage = false;
-                LastClipboardData = null;
                 LastDragDropFile = null;
                 HasSwitchedMachineSinceLastCopy = false;
 
                 Logger.LogDebug("Clipboard contains image");
-                IsClipboardDataImage = true;
-                LastClipboardData = byteData;
+                fresh = new CopyData(byteData, true);
             }
             else
             {
@@ -220,11 +220,10 @@ internal static partial class Clipboard
                 return false;
             }
 
-            lastClipboardObject = isFilePath ? null : (object)stringData ?? byteData;
-
-            if (LastClipboardData != null && LastClipboardData.Length > 0)
+            if (fresh != null && fresh.Bytes.Length > 0)
             {
-                if (LastClipboardData.Length > MAX_CLIPBOARD_DATA_SIZE_CAN_BE_SENT_INSTANTLY_TCP)
+                Published = fresh;
+                if (fresh.Bytes.Length > MAX_CLIPBOARD_DATA_SIZE_CAN_BE_SENT_INSTANTLY_TCP)
                 {
                     Common.SendClipboardBeat();
                     Common.SetToggleIcon(new int[Common.TOGGLE_ICONS_SIZE] { Common.ICON_BIG_CLIPBOARD, -1, Common.ICON_BIG_CLIPBOARD, -1 });
@@ -232,7 +231,7 @@ internal static partial class Clipboard
                 else
                 {
                     Common.SetToggleIcon(new int[Common.TOGGLE_ICONS_SIZE] { Common.ICON_SMALL_CLIPBOARD, -1, -1, -1 });
-                    SendClipboardDataUsingTCP(LastClipboardData, IsClipboardDataImage);
+                    SendClipboardDataUsingTCP(fresh.Bytes, fresh.Image);
                 }
 
                 return true;
@@ -274,6 +273,7 @@ internal static partial class Clipboard
             do
             {
                 data = SocketStuff.TcpReceiveData(tcp, out int err);
+                if (Environment.TickCount64 >= deadline) throw new IOException("Clipboard timed out.");
 
                 switch (data.Type)
                 {
@@ -293,7 +293,6 @@ internal static partial class Clipboard
                         throw new IOException("Clipboard connection interrupted.");
                     default:
                         Receiver.ProcessPackage(data, tcp);
-                        if (Environment.TickCount64 >= deadline) throw new IOException("Clipboard timed out.");
                         break;
                 }
             }
@@ -301,7 +300,6 @@ internal static partial class Clipboard
 
             if (!complete || !accept || !Setting.Values.ShareClipboard) return;
             ClearOldOffer();
-            lastClipboardObject = null;
             LastClipboardEventTime = Common.GetTick();
 
             if (image)
@@ -767,6 +765,11 @@ internal static partial class Clipboard
                     m.Flush();
                 }
 
+                if (destinationFile == null)
+                {
+                    if (!Setting.Values.ShareClipboard) return;
+                    ClearOldOffer();
+                }
                 Logger.LogDebug(receivedLength.ToString(CultureInfo.CurrentCulture) + " bytes received.");
                 Clipboard.LastClipboardEventTime = Common.GetTick();
                 string toolTipText = null;

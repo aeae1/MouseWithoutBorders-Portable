@@ -832,7 +832,6 @@ internal static class Common
             if (data.Type is PackageType.Mouse or PackageType.Keyboard) LiteHub.ReturnLocal(data.Des);
             return;
         }
-        data.Id = Interlocked.Increment(ref Package.PackageID);
         hub.Send(data, exceptDes);
     }
 

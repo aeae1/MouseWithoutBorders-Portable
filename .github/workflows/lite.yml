@@ -47,6 +47,7 @@ jobs:
           .\publish-portable.ps1 -Platform x64 -Destination $out
           $exe = Get-Item "$out\MouseWithoutBorders.exe"
           if ($exe.VersionInfo.ProductVersion -ne ([xml](Get-Content Directory.Build.props -Raw)).Project.PropertyGroup[0].Version) { throw 'Unexpected EXE version' }
+          if ($exe.VersionInfo.ProductName -ne 'Mouse Without Borders Lite') { throw 'Unexpected product name for the installer guard' }
           $app = Start-Process -FilePath $exe.FullName -WorkingDirectory $out -PassThru
           try {
             $limit = [datetime]::UtcNow.AddSeconds(20)

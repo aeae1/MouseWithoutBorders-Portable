@@ -1686,8 +1686,6 @@ namespace MouseWithoutBorders.Class
             }
 
             const int CLOSE_TIMEOUT = 10;
-            byte[] header = new byte[1024];
-            string headerString = string.Empty;
             string fileName = Clipboard.LastDragDropFile;
             if (fileName != null)
             {
@@ -1695,68 +1693,18 @@ namespace MouseWithoutBorders.Class
                 try { _ = SendFile(s, ecStream, fileName); }
                 finally { s.Close(); }
             }
-            else if (!Clipboard.IsClipboardDataImage && Clipboard.LastClipboardData != null)
+            else if (Clipboard.Published is { } copy)
             {
                 try
                 {
-                    byte[] data = Clipboard.LastClipboardData;
-
-                    headerString = $"{data.Length}*{"text"}";
-                    Common.GetBytesU(headerString).CopyTo(header, 0);
-
-                    if (data != null)
-                    {
-                        ecStream.Write(header, 0, header.Length);
-                        _ = SendData(s, ecStream, data);
-                        Logger.LogDebug("Text sent: " + data.Length.ToString(CultureInfo.CurrentCulture));
-                    }
-
-                    s.Close(CLOSE_TIMEOUT);
+                    ecStream.Write(new TransferHeader(copy.Bytes.Length, copy.Image ? "image" : "text").Encode());
+                    _ = SendData(s, ecStream, copy.Bytes);
                 }
-                catch (IOException e)
+                catch (Exception error) when (error is IOException or SocketException or ObjectDisposedException)
                 {
-                    string log = $"{nameof(SendClipboardData)}: Exception accessing the socket: {e.InnerException?.GetType()}/{e.Message}. (This is expected when the remote machine closes the connection during desktop switch or reconnection.)";
-                    Logger.Log(log);
+                    Logger.Log("Clipboard connection closed: " + error.Message);
                 }
-                catch (SocketException e)
-                {
-                    string log = $"{nameof(SendClipboardData)}: {e.GetType()}/{e.Message}. This is expected when the connection is closed by the remote host.";
-                    Logger.Log(log);
-                }
-                catch (ObjectDisposedException e)
-                {
-                    string log = $"{nameof(SendClipboardData)}: {e.GetType()}/{e.Message}. This is expected when the socket is disposed by a machine switch for ex..";
-                    Logger.Log(log);
-                }
-            }
-            else if (Clipboard.LastClipboardData != null && Clipboard.LastClipboardData.Length > 0)
-            {
-                byte[] data = Clipboard.LastClipboardData;
-
-                headerString = $"{data.Length}*{"image"}";
-                Common.GetBytesU(headerString).CopyTo(header, 0);
-                try
-                {
-                    ecStream.Write(header, 0, header.Length);
-                    _ = SendData(s, ecStream, data);
-                    Logger.LogDebug("Image sent: " + data.Length.ToString(CultureInfo.CurrentCulture));
-                    s.Close(CLOSE_TIMEOUT);
-                }
-                catch (IOException e)
-                {
-                    string log = $"{nameof(SendClipboardData)}: Exception accessing the socket: {e.InnerException?.GetType()}/{e.Message}. (This is expected when the remote machine closes the connection during desktop switch or reconnection.)";
-                    Logger.Log(log);
-                }
-                catch (SocketException e)
-                {
-                    string log = $"{nameof(SendClipboardData)}: {e.GetType()}/{e.Message}. This is expected when the connection is closed by the remote host.";
-                    Logger.Log(log);
-                }
-                catch (ObjectDisposedException e)
-                {
-                    string log = $"{nameof(SendClipboardData)}: {e.GetType()}/{e.Message}. This is expected when the socket is disposed by a machine switch for ex..";
-                    Logger.Log(log);
-                }
+                finally { s.Close(CLOSE_TIMEOUT); }
             }
             else
             {

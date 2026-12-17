@@ -139,7 +139,7 @@ internal static class Receiver
 
                     if (DragDrop.HandleCancelMouse(package.Md.dwFlags)) return;
 
-                    if (Math.Abs(package.Md.X) >= Event.MOVE_MOUSE_RELATIVE && Math.Abs(package.Md.Y) >= Event.MOVE_MOUSE_RELATIVE)
+                    if (Math.Abs((long)package.Md.X) >= Event.MOVE_MOUSE_RELATIVE && Math.Abs((long)package.Md.Y) >= Event.MOVE_MOUSE_RELATIVE)
                     {
                         if (package.Md.dwFlags == WM.WM_MOUSEMOVE)
                         {
@@ -392,7 +392,6 @@ internal static class Receiver
                 Clipboard.HasSwitchedMachineSinceLastCopy = true;
                 Common.HideMouseCursor(true);
                 Helper.MainFormDotEx(false);
-                InitAndCleanup.ReleaseAllKeys();
                 break;
 
             default:

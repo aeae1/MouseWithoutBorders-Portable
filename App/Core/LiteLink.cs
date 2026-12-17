@@ -15,8 +15,6 @@ internal sealed class LiteLink
     private readonly SocketStuff owner;
     private readonly TcpSk tcp;
     private readonly InputQueue queue = new();
-    private readonly HeldInput held = new();
-    private readonly object receiveGate = new();
     private int stopped;
     private long lastReply, lastPing = -10000, maxDelay;
     private readonly long[] outstanding = new long[12];
@@ -70,7 +68,10 @@ internal sealed class LiteLink
         if (Interlocked.Exchange(ref stopped, 1) != 0) return;
         queue.Stop();
         owner.Hub.Detach(this);
-        lock (receiveGate) Release();
+        lock (Received.Gate)
+        {
+            if (Received.Held.OwnedBy(tcp)) Release();
+        }
     }
 
     private void Fail()
@@ -87,7 +88,11 @@ internal sealed class LiteLink
 
     private void Release()
     {
-        held.Release(InputSimulation.SendKey, m => { _ = InputSimulation.SendMouse(m); DragDrop.DragDropStep01(m.dwFlags); });
+        try
+        {
+            Received.Held.Release(InputSimulation.SendKey, m => { _ = InputSimulation.SendMouse(m); DragDrop.DragDropStep01(m.dwFlags); });
+        }
+        catch (Exception error) { Logger.Log(error); }
     }
 
     // Only authenticated control frames on this exact stream affect its health.
@@ -127,7 +132,7 @@ internal sealed class LiteLink
 
     internal void Receive(DATA packet)
     {
-        lock (receiveGate)
+        lock (Received.Gate)
         {
             if (!Alive || !Received.Accept(packet.Id, true)) return;
             rxEpoch = packet.Id;
@@ -135,7 +140,7 @@ internal sealed class LiteLink
             {
                 if (packet.Des != Common.MachineID && packet.Des != ID.ALL) return;
                 LinkMetrics.Input(packet.Type);
-                held.Track(packet);
+                Received.Held.Track(packet, tcp);
             }
             if (packet.Type is PackageType.HideMouse or PackageType.ByeBye) Release();
             Receiver.Deliver(packet, tcp);
@@ -144,7 +149,7 @@ internal sealed class LiteLink
 
     private void ReceiveMotion(int epoch, MOUSEDATA point)
     {
-        lock (receiveGate)
+        lock (Received.Gate)
         {
             if (!Alive || epoch != rxEpoch || !UdpReady || !InputQueue.Absolute(point)) return;
             Interlocked.Increment(ref received);
@@ -174,7 +179,17 @@ internal sealed class LiteLink
                 long age = now - item.Queued;
                 Interlocked.Exchange(ref maxDelay, age);
                 if (age >= 1500 && item.Packet.Type is PackageType.Mouse or PackageType.Keyboard) { Fail(); break; }
-                Send(item.Packet, now);
+                if (item.Inline != null)
+                {
+                    if (!ReferenceEquals(item.Inline, Clipboard.Published?.Bytes) || !Setting.Values.ShareClipboard ||
+                        (Common.RunWithNoAdminRight && Setting.Values.OneWayClipboardMode)) continue;
+                    foreach (var frame in Clipboard.InlineFrames(item.Inline, item.Packet.Type == PackageType.ClipboardImage, Peer))
+                    {
+                        if (!Alive) return;
+                        Send(frame, now);
+                    }
+                }
+                else Send(item.Packet, now);
             }
         }
         catch (Exception e) { if (Alive) { Logger.Log("Input connection closed: " + e.Message); Fail(); } }
@@ -211,6 +226,15 @@ internal sealed class LiteLink
         probeIndex = (probeIndex + 1) % outstanding.Length;
         owner.TcpSend(tcp, new DATA { Type = PackageType.Hi, Des = Peer,
             Md = new MOUSEDATA { dwFlags = Ping, X = unchecked((int)now), Y = udpEnabled ? motion?.Port ?? 0 : 0 } });
+    }
+
+    // A whole inline message occupies just one slot, even for the maximum
+    // 65 wire frames. A clipboard burst cannot crowd key releases out.
+    internal void PostCopy(byte[] bytes, bool image)
+    {
+        if (!Alive) return;
+        var packet = new DATA { Type = image ? PackageType.ClipboardImage : PackageType.ClipboardText, Des = Peer };
+        if (!queue.Push(packet, bytes) && Alive) Logger.Log("Skipped clipboard update while input queue was full.");
     }
 
     private readonly object clipboardGate = new();
@@ -254,6 +278,9 @@ internal sealed class LiteLink
 
     private void Send(DATA packet, long now)
     {
+        // Assign in dequeue order. Two simultaneous producers can enter the
+        // queue in the reverse of the order in which they created their events.
+        packet.Id = Interlocked.Increment(ref Package.PackageID);
         if (InputQueue.Move(packet) && packet.Des == Peer && buttons == 0 && InputQueue.Absolute(packet.Md)
             && motion?.Move(txEpoch, packet.Md) == true)
         {

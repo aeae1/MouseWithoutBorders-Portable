@@ -119,6 +119,22 @@ public sealed class PortableApplicationTests
         }
     }
 
+    [TestMethod]
+    public void LiteInstallerShouldRefuseAnyOtherProductBeforeReplacingItsFiles()
+    {
+        WithTemporarySettingsPath(path =>
+        {
+            string destination = Path.Combine(Path.GetDirectoryName(path)!, "MouseWithoutBorders.exe");
+            PortableApplication.CheckInstallTarget(destination);
+            File.Copy(typeof(PortableApplication).Assembly.Location, destination);
+            PortableApplication.CheckInstallTarget(destination);
+            File.Copy(typeof(object).Assembly.Location, destination, overwrite: true);
+            long length = new FileInfo(destination).Length;
+            Assert.ThrowsException<InvalidOperationException>(() => PortableApplication.CheckInstallTarget(destination));
+            Assert.AreEqual(length, new FileInfo(destination).Length);
+        });
+    }
+
     private static MouseWithoutBordersSettings ReadSettings(string settingsPath)
     {
         return JsonSerializer.Deserialize<MouseWithoutBordersSettings>(

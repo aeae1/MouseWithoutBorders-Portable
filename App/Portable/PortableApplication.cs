@@ -230,6 +230,14 @@ internal static class PortableApplication
         }
     }
 
+    internal static void CheckInstallTarget(string path)
+    {
+        if (!File.Exists(path)) return;
+        var product = FileVersionInfo.GetVersionInfo(path).ProductName;
+        if (!string.Equals(product, "Mouse Without Borders Lite", StringComparison.Ordinal))
+            throw new InvalidOperationException("The selected folder already contains another version of Mouse Without Borders. Choose a separate folder for Lite.");
+    }
+
     private static bool InstallForCurrentUser(
         string requestedDirectory,
         bool startWithWindows,
@@ -244,6 +252,8 @@ internal static class PortableApplication
         var installedExecutablePath = Path.Combine(installDirectory, "MouseWithoutBorders.exe");
         var installedSettingsPath = Path.Combine(installDirectory, SettingsFileName);
         var isCurrentLocation = installedExecutablePath.Equals(CurrentExecutablePath, StringComparison.OrdinalIgnoreCase);
+
+        if (!isCurrentLocation) CheckInstallTarget(installedExecutablePath);
 
         // Validate both documents before touching the destination executable.
         if (preserveCurrentPreferences) _ = PortableSettingsStore.Read(CurrentSettingsPath);

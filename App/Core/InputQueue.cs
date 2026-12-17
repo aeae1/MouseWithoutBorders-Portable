@@ -9,7 +9,7 @@ namespace MouseWithoutBorders.Core;
 // in an input callback. A full reliable queue fails the session closed.
 internal sealed class InputQueue
 {
-    internal readonly record struct Entry(DATA Packet, long Queued);
+    internal readonly record struct Entry(DATA Packet, long Queued, byte[] Inline = null);
     private readonly Entry[] entries;
     private int first, count;
     private bool stopped;
@@ -43,13 +43,22 @@ internal sealed class InputQueue
         return true;
     }
 
-    internal bool Push(DATA snapshot)
+    internal bool Push(DATA snapshot, byte[] inline = null)
     {
         lock (entries)
         {
             if (stopped) return false;
             int index = (first + count) % entries.Length;
             long now = Environment.TickCount64;
+            if (count > 0 && inline != null)
+            {
+                int tail = (index + entries.Length - 1) % entries.Length;
+                if (entries[tail].Inline != null)
+                {
+                    entries[tail] = new(snapshot, now, inline);
+                    return true;
+                }
+            }
             if (count > 0 && Move(snapshot))
             {
                 int tail = (index + entries.Length - 1) % entries.Length;
@@ -61,7 +70,7 @@ internal sealed class InputQueue
                 }
             }
             if (count == entries.Length) return false;
-            entries[index] = new(snapshot, now);
+            entries[index] = new(snapshot, now, inline);
             count++;
             if (count == 1) Monitor.Pulse(entries);
             return true;
@@ -99,6 +108,10 @@ internal sealed class InputQueue
 // Keep older control packets within the window, but never rewind input.
 internal sealed class PacketWindow
 {
+    // 1.1.1 can deliver a down event first on one connection and its up
+    // first on the other. Deduplication and held state must have the same scope.
+    internal readonly HeldInput Held = new();
+    internal readonly object Gate = new();
     private readonly HashSet<int> seen = new();
     private int newest;
     private int? lastInput;
