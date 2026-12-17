@@ -62,6 +62,7 @@ internal static partial class DragDrop
 
     internal static void DragDropStep01(int wParam)
     {
+        if (wParam is not WM.WM_LBUTTONDOWN and not WM.WM_LBUTTONUP) return;
         if (!Setting.Values.TransferFile)
         {
             return;

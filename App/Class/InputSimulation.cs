@@ -34,6 +34,8 @@ namespace MouseWithoutBorders.Class
         private static uint SendInputEx(NativeMethods.INPUT input)
         {
             Common.PaintCount = 0;
+            if (input.type == 1) input.ki.dwExtraInfo = InputHook.InjectionTag;
+            else input.mi.dwExtraInfo = InputHook.InjectionTag;
 
             uint rv = 0;
             if (Common.Is64bitOS)
@@ -96,7 +98,6 @@ namespace MouseWithoutBorders.Class
 
             if (!eatKey)
             {
-                InputHook.RealData = false;
 #if !USING_keybd_event
                 // #if USING_SendInput
                 NativeMethods.INPUT structInput;
@@ -117,7 +118,6 @@ namespace MouseWithoutBorders.Class
 #else
                 keybd_event((byte)kd.wVk, (byte)scanCode, (UInt32)dwFlags, 0);
 #endif
-                InputHook.RealData = true;
             }
 
             log += "*"; // ((Keys)kd.wVk).ToString(CultureInfo.InvariantCulture);
@@ -188,7 +188,6 @@ namespace MouseWithoutBorders.Class
 
             Common.DoSomethingInTheInputSimulationThread(() =>
             {
-                InputHook.RealData = false;
                 rv = SendInputEx(mouse_input);
             });
 
@@ -220,7 +219,6 @@ namespace MouseWithoutBorders.Class
 
             Common.DoSomethingInTheInputSimulationThread(() =>
             {
-                InputHook.RealData = false;
                 SendInputEx(mouse_input);
             });
         }
@@ -240,7 +238,6 @@ namespace MouseWithoutBorders.Class
 
             Common.DoSomethingInTheInputSimulationThread(() =>
             {
-                InputHook.RealData = false;
                 SendInputEx(mouse_input);
 
                 // NativeMethods.SetCursorPos(x, y);
@@ -261,7 +258,6 @@ namespace MouseWithoutBorders.Class
 
             Common.DoSomethingInTheInputSimulationThread(() =>
             {
-                InputHook.RealData = false;
                 SendInputEx(mouse_input);
 
                 // NativeMethods.SetCursorPos(x, y);
@@ -279,7 +275,6 @@ namespace MouseWithoutBorders.Class
                 input.mi.mouseData = 0;
                 input.mi.dwFlags = (int)NativeMethods.MOUSEEVENTF.LEFTUP;
 
-                InputHook.SkipMouseUpCount++;
                 _ = SendInputEx(input);
                 Logger.LogDebug("MouseUp() called");
             });
@@ -302,11 +297,9 @@ namespace MouseWithoutBorders.Class
                 {
                     MoveMouse(x, y);
 
-                    InputHook.RealData = false;
                     input.mi.dwFlags = (int)NativeMethods.MOUSEEVENTF.LEFTDOWN;
                     _ = SendInputEx(input);
 
-                    InputHook.RealData = false;
                     input.mi.dwFlags = (int)NativeMethods.MOUSEEVENTF.LEFTUP;
                     _ = SendInputEx(input);
 

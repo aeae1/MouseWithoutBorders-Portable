@@ -1,0 +1,119 @@
+// Licensed under the MIT license.
+using System;
+using System.Collections.Generic;
+using System.Threading;
+
+namespace MouseWithoutBorders.Core;
+
+// One consumer per authenticated connection. Never wait for a slow writer
+// in an input callback. A full reliable queue fails the session closed.
+internal sealed class InputQueue
+{
+    internal readonly record struct Entry(DATA Packet, long Queued);
+    private readonly Entry[] entries;
+    private int first, count;
+    private bool stopped;
+    private long combined;
+
+    internal InputQueue(int capacity = 512) => entries = new Entry[capacity];
+    internal long Combined => Interlocked.Read(ref combined);
+    internal long Age { get { lock (entries) return count == 0 ? 0 : Environment.TickCount64 - entries[first].Queued; } }
+    internal static bool Move(DATA p) => p.Type == PackageType.Mouse && p.Md.dwFlags == WM.WM_MOUSEMOVE;
+    internal static bool Absolute(MOUSEDATA m) => m.X is >= 0 and <= 65535 && m.Y is >= 0 and <= 65535;
+
+    internal static bool Merge(DATA previous, DATA next)
+    {
+        if (!Move(previous) || !Move(next) || previous.Des != next.Des || previous.Src != next.Src) return false;
+        if (Absolute(previous.Md) && Absolute(next.Md)) return true;
+        // The sign is outside the offset in MWB's relative coordinate encoding.
+        int bias = Event.MOVE_MOUSE_RELATIVE;
+        static bool Sum(int a, int b, int bias, out int result)
+        {
+            result = 0;
+            if (Math.Abs((long)a) < bias || Math.Abs((long)b) < bias) return false;
+            long delta = ((long)a - Math.Sign(a) * bias) + ((long)b - Math.Sign(b) * bias);
+            if (Math.Abs(delta) > 4096) return false;
+            result = (int)delta + (delta < 0 ? -bias : bias);
+            return true;
+        }
+
+        if (!Sum(previous.Md.X, next.Md.X, bias, out var x) || !Sum(previous.Md.Y, next.Md.Y, bias, out var y)) return false;
+        next.Md.X = x;
+        next.Md.Y = y;
+        return true;
+    }
+
+    internal bool Push(DATA snapshot)
+    {
+        lock (entries)
+        {
+            if (stopped) return false;
+            int index = (first + count) % entries.Length;
+            long now = Environment.TickCount64;
+            if (count > 0 && Move(snapshot))
+            {
+                int tail = (index + entries.Length - 1) % entries.Length;
+                if (Merge(entries[tail].Packet, snapshot))
+                {
+                    entries[tail] = new(snapshot, entries[tail].Queued);
+                    Interlocked.Increment(ref combined);
+                    return true;
+                }
+            }
+            if (count == entries.Length) return false;
+            entries[index] = new(snapshot, now);
+            count++;
+            if (count == 1) Monitor.Pulse(entries);
+            return true;
+        }
+    }
+
+    internal bool Take(int wait, out Entry entry)
+    {
+        lock (entries)
+        {
+            if (!stopped && count == 0 && wait > 0) Monitor.Wait(entries, wait);
+            entry = default;
+            if (stopped || count == 0) return false;
+            entry = entries[first];
+            entries[first] = default;
+            first = (first + 1) % entries.Length;
+            count--;
+            return true;
+        }
+    }
+
+    internal void Stop()
+    {
+        lock (entries)
+        {
+            stopped = true;
+            Array.Clear(entries);
+            count = 0;
+            Monitor.PulseAll(entries);
+        }
+    }
+}
+
+// A peer's duplicate window spans both directions of its TCP connection.
+// Keep older control packets within the window, but never rewind input.
+internal sealed class PacketWindow
+{
+    private readonly HashSet<int> seen = new();
+    private int newest;
+    private int? lastInput;
+    internal bool Accept(int id, bool ordered)
+    {
+        lock (seen)
+        {
+            int distance = unchecked(id - newest);
+            if (seen.Count > 0 && distance <= -4096) return false;
+            if (ordered && lastInput.HasValue && unchecked(id - lastInput.Value) <= 0) return false;
+            if (!seen.Add(id)) return false;
+            if (seen.Count == 1 || distance > 0) newest = id;
+            if (ordered) lastInput = id;
+            if (seen.Count >= 4608) seen.RemoveWhere(n => unchecked(n - newest) <= -4096);
+            return true;
+        }
+    }
+}

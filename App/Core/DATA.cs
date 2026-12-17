@@ -93,6 +93,9 @@ internal sealed class DATA
         }
     }
 
+    // No references in the wire layout. Hooks reuse their mutable packet.
+    internal DATA Snapshot() => (DATA)MemberwiseClone();
+
     public DATA()
     {
     }

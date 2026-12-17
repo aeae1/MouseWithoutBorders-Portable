@@ -27,9 +27,6 @@ namespace MouseWithoutBorders.Core;
 
 internal static class Receiver
 {
-    private static readonly uint QUEUE_SIZE = 50;
-    private static readonly int[] RecentProcessedPackageIDs = new int[QUEUE_SIZE];
-    private static int recentProcessedPackageIndex;
 #pragma warning disable SA1307 // Accessible fields should begin with upper-case letter
     internal static long processedPackageCount;
     internal static long skippedPackageCount;
@@ -55,29 +52,6 @@ internal static class Receiver
             Logger.Log("Got an unknown package!");
             return false;
         }
-        else if (package.Type is not PackageType.ClipboardText and not PackageType.ClipboardImage
-
-            // BEGIN: These package types are sent by TcpSend which is single direction.
-            and not PackageType.Handshake and not PackageType.HandshakeAck)
-        {
-            // END
-            lock (RecentProcessedPackageIDs)
-            {
-                for (int i = 0; i < QUEUE_SIZE; i++)
-                {
-                    if (RecentProcessedPackageIDs[i] == package.Id)
-                    {
-                        skippedPackageCount++;
-                        return false;
-                    }
-                }
-
-                processedPackageCount++;
-                recentProcessedPackageIndex = (int)((recentProcessedPackageIndex + 1) % QUEUE_SIZE);
-                RecentProcessedPackageIDs[recentProcessedPackageIndex] = package.Id;
-            }
-        }
-
         return true;
     }
 
@@ -90,6 +64,25 @@ internal static class Receiver
             return;
         }
 
+        if (tcp?.Link is not { Alive: true } link) return;
+        if (package.Type == PackageType.Hi) { link.Control(package); return; }
+        if (LiteLink.Barrier(package.Type))
+        {
+            link.Receive(package);
+            return;
+        }
+        if (package.Type is not PackageType.ClipboardText and not PackageType.ClipboardImage and not PackageType.ClipboardDataEnd
+            && !link.Received.Accept(package.Id, false))
+        {
+            System.Threading.Interlocked.Increment(ref skippedPackageCount);
+            return;
+        }
+        Deliver(package, tcp);
+    }
+
+    internal static void Deliver(DATA package, TcpSk tcp)
+    {
+        System.Threading.Interlocked.Increment(ref processedPackageCount);
         switch (package.Type)
         {
             case PackageType.Keyboard:

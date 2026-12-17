@@ -966,6 +966,22 @@ namespace MouseWithoutBorders.Class
             }
         }
 
+        internal bool LiteUdp
+        {
+            get { lock (_loadingSettingsLock) return _properties.LiteUdp; }
+        }
+
+        internal void SetLiteUdp(bool enabled)
+        {
+            lock (_loadingSettingsLock)
+            {
+                bool previous = _properties.LiteUdp;
+                _properties.LiteUdp = enabled;
+                try { SaveSettingsSynchronously(); }
+                catch { _properties.LiteUdp = previous; throw; }
+            }
+        }
+
         internal void SetAutoCloseTransferWindow(bool enabled)
         {
             lock (_loadingSettingsLock)

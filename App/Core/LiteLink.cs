@@ -1,0 +1,239 @@
+// Licensed under the MIT license.
+using System;
+using System.Net.Sockets;
+using System.Threading;
+using System.Threading.Tasks;
+using MouseWithoutBorders.Class;
+
+namespace MouseWithoutBorders.Core;
+
+internal sealed class LiteLink
+{
+    // The legacy receiver consumes Hi without changing state. The three
+    // integers in its spare payload are a versioned probe, echo and UDP port.
+    internal const int Ping = 0x4C495431, Pong = 0x4C495432;
+    private readonly SocketStuff owner;
+    private readonly TcpSk tcp;
+    private readonly InputQueue queue = new();
+    private readonly HeldInput held = new();
+    private readonly object receiveGate = new();
+    private int stopped;
+    private long lastReply, lastPing = -10000, maxDelay;
+    private int remotePort, txEpoch, rxEpoch, buttons;
+    private volatile bool capable;
+    private volatile int rtt = -1, jitter;
+    private volatile LiteMotion motion;
+    private long lastCheckpoint, latestAt;
+    private DATA latest;
+    private long sent, received;
+    internal bool Alive => Volatile.Read(ref stopped) == 0 && tcp.Status == SocketStatus.Connected;
+    internal string Name => tcp.MachineName;
+    internal ID Peer { get; }
+    internal PacketWindow Received { get; }
+    internal int Reconnects { get; }
+    internal int Rtt => rtt;
+    internal int Jitter => jitter;
+    internal int Delay => (int)Math.Max(queue.Age, Interlocked.Read(ref maxDelay));
+    internal long Combined => queue.Combined;
+    internal long UdpSent => Interlocked.Read(ref sent);
+    internal long UdpReceived => Interlocked.Read(ref received);
+    internal bool UdpReady => motion?.Ready == true;
+    internal bool Lite => capable;
+    internal volatile bool SentInput;
+    private bool udpFailed;
+
+    internal LiteLink(SocketStuff owner, TcpSk tcp, PacketWindow receivedWindow, int reconnects)
+    {
+        this.owner = owner;
+        this.tcp = tcp;
+        Peer = (ID)tcp.MachineId;
+        Received = receivedWindow;
+        Reconnects = reconnects;
+    }
+
+    internal void Start() => new System.Threading.Thread(Run) { IsBackground = true, Name = "MWB sender " + Peer }.Start();
+
+    internal bool Post(DATA data)
+    {
+        if (!Alive) return false;
+        if (data.Type is PackageType.Mouse or PackageType.Keyboard) SentInput = true;
+        if (queue.Push(data.Snapshot())) return true;
+        // Never quietly lose an up event or grow an unlimited backlog.
+        Fail();
+        return false;
+    }
+
+    internal void Stop()
+    {
+        if (Interlocked.Exchange(ref stopped, 1) != 0) return;
+        queue.Stop();
+        owner.Hub.Detach(this);
+        lock (receiveGate) Release();
+    }
+
+    private void Fail()
+    {
+        if (Interlocked.Exchange(ref failing, 1) == 0)
+            _ = Task.Run(() =>
+            {
+                Stop();
+                try { tcp.BackingSocket?.Dispose(); }
+                catch (Exception e) { Logger.Log(e); }
+            });
+    }
+    private int failing;
+
+    private void Release()
+    {
+        held.Release(InputSimulation.SendKey, m => { _ = InputSimulation.SendMouse(m); DragDrop.DragDropStep01(m.dwFlags); });
+    }
+
+    // Only authenticated control frames on this exact stream affect its health.
+    internal void Control(DATA packet)
+    {
+        if (packet.Src != Peer || packet.Des != Common.MachineID) return;
+        var data = packet.Md;
+        if (data.dwFlags == Ping)
+        {
+            Volatile.Write(ref remotePort, data.Y);
+            Post(new DATA { Des = Peer, Type = PackageType.Hi, Md = new MOUSEDATA { dwFlags = Pong, X = data.X } });
+        }
+        else if (data.dwFlags == Pong)
+        {
+            long now = Environment.TickCount64;
+            int sample = unchecked((int)now - data.X);
+            if (sample < 0 || sample > 10000 || data.X != unchecked((int)Interlocked.Read(ref lastPing))) return;
+            if (rtt >= 0) jitter = (jitter * 3 + Math.Abs(sample - rtt) + 2) / 4;
+            rtt = sample;
+            Interlocked.Exchange(ref lastReply, now);
+            capable = true;
+        }
+    }
+
+    internal static bool Barrier(PackageType type) => type is PackageType.Mouse or PackageType.Keyboard or PackageType.HideMouse
+        or PackageType.MachineSwitched or PackageType.NextMachine or PackageType.ByeBye;
+
+    internal void Receive(DATA packet)
+    {
+        lock (receiveGate)
+        {
+            if (!Alive || !Received.Accept(packet.Id, true)) return;
+            rxEpoch = packet.Id;
+            if (packet.Type is PackageType.Mouse or PackageType.Keyboard)
+            {
+                if (packet.Des != Common.MachineID && packet.Des != ID.ALL) return;
+                LinkMetrics.Input(packet.Type);
+                held.Track(packet);
+            }
+            if (packet.Type is PackageType.HideMouse or PackageType.ByeBye) Release();
+            Receiver.Deliver(packet, tcp);
+        }
+    }
+
+    private void ReceiveMotion(int epoch, MOUSEDATA point)
+    {
+        lock (receiveGate)
+        {
+            if (!Alive || epoch != rxEpoch || !UdpReady || !InputQueue.Absolute(point)) return;
+            Interlocked.Increment(ref received);
+            LinkMetrics.Input(PackageType.Mouse);
+            Receiver.Deliver(new DATA { Type = PackageType.Mouse, Des = Common.MachineID, Src = Peer, Md = point }, tcp);
+        }
+    }
+
+    private void Run()
+    {
+        try
+        {
+            while (Alive)
+            {
+                long now = Environment.TickCount64;
+                if (capable && now - Interlocked.Read(ref lastReply) > 3200) { Fail(); break; }
+                if (now - Interlocked.Read(ref lastPing) >= (capable ? 450 : 2000) || (motion != null && !Setting.Values.LiteUdp))
+                    Pulse(now);
+                motion?.Tick();
+                if (latest != null && (now - latestAt >= 32 || now - lastCheckpoint >= 120 || !UdpReady)) Checkpoint();
+                if (!queue.Take(latest == null ? 100 : 25, out var item))
+                {
+                    Interlocked.Exchange(ref maxDelay, 0);
+                    continue;
+                }
+                now = Environment.TickCount64;
+                long age = now - item.Queued;
+                Interlocked.Exchange(ref maxDelay, age);
+                if (age >= 1500 && item.Packet.Type is PackageType.Mouse or PackageType.Keyboard) { Fail(); break; }
+                Send(item.Packet, now);
+            }
+        }
+        catch (Exception e) { if (Alive) { Logger.Log("Input connection closed: " + e.Message); Fail(); } }
+        finally { motion?.Dispose(); Stop(); }
+    }
+
+    private void Pulse(long now)
+    {
+        if (!Setting.Values.LiteUdp || !capable)
+        {
+            motion?.Dispose();
+            motion = null;
+        }
+        else if (!udpFailed)
+        {
+            try
+            {
+                int port = Volatile.Read(ref remotePort);
+                if (motion?.RemotePort > 0 && port > 0 && motion.RemotePort != port) { motion.Dispose(); motion = null; }
+                motion ??= new(tcp.BackingSocket, tcp.OutboundSeed, tcp.InboundSeed, ReceiveMotion);
+                motion.Configure(port);
+            }
+            catch (Exception e)
+            {
+                motion?.Dispose();
+                motion = null;
+                udpFailed = true;
+                Logger.Log("Using TCP for motion: " + e.Message);
+            }
+        }
+        Interlocked.Exchange(ref lastPing, now);
+        owner.TcpSend(tcp, new DATA { Type = PackageType.Hi, Des = Peer,
+            Md = new MOUSEDATA { dwFlags = Ping, X = unchecked((int)now), Y = motion?.Port ?? 0 } });
+    }
+
+    private void Checkpoint()
+    {
+        if (latest == null) return;
+        owner.TcpSend(tcp, latest);
+        txEpoch = latest.Id;
+        latest = null;
+        lastCheckpoint = Environment.TickCount64;
+    }
+
+    private void Send(DATA packet, long now)
+    {
+        if (InputQueue.Move(packet) && packet.Des == Peer && buttons == 0 && InputQueue.Absolute(packet.Md)
+            && motion?.Move(txEpoch, packet.Md) == true)
+        {
+            latest = packet;
+            latestAt = now;
+            Interlocked.Increment(ref sent);
+            return;
+        }
+        // The last position precedes every click/key, even on total UDP loss.
+        // A late datagram from the previous TCP epoch cannot move the cursor.
+        if (Barrier(packet.Type))
+        {
+            Checkpoint();
+            txEpoch = packet.Id;
+            if (packet.Type == PackageType.Mouse)
+            {
+                int b = HeldInput.Button(packet.Md);
+                if (b != 0)
+                {
+                    if (HeldInput.Down(packet.Md.dwFlags)) buttons |= 1 << b;
+                    else buttons &= ~(1 << b);
+                }
+            }
+            if (packet.Type == PackageType.HideMouse) buttons = 0;
+        }
+        owner.TcpSend(tcp, packet);
+    }
+}

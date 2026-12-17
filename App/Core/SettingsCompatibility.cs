@@ -353,6 +353,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
 
         // Portable transfer preferences. Missing fields in older documents retain these defaults.
         public string DefaultReceivingFolder { get; set; } = string.Empty;
+        public bool LiteUdp { get; set; }
         public bool AutoCloseTransferWindow { get; set; } = true;
 
         public object Clone() => JsonSerializer.Deserialize<MouseWithoutBordersProperties>(
