@@ -849,13 +849,19 @@ public sealed class Rc8SettingsTests
                 var action = Descendants(viewer).OfType<Button>().Single(b => b.Text == (cancelAll ? "Cancel all" : "Clear finished"));
                 Assert.IsTrue(action.Visible && action.Enabled);
                 var clock = Stopwatch.StartNew();
+                IntPtr nativeDialog = IntPtr.Zero;
                 bool early = false, late = false, final = false;
                 using var timer = new System.Windows.Forms.Timer { Interval = 50 };
                 timer.Tick += (_, _) =>
                 {
                     long ms = clock.ElapsedMilliseconds;
                     var dialog = Application.OpenForms.OfType<ClearTransfersDialog>().FirstOrDefault();
-                    IntPtr popup = cancelAll ? StackNative.GetLastActivePopup(viewer.Handle) : dialog?.Handle ?? IntPtr.Zero;
+                    if (cancelAll && nativeDialog == IntPtr.Zero)
+                    {
+                        var found = StackNative.GetLastActivePopup(viewer.Handle);
+                        if (found != viewer.Handle && StackNative.GetWindow(found, 4) == viewer.Handle) nativeDialog = found;
+                    }
+                    IntPtr popup = cancelAll ? nativeDialog : dialog?.Handle ?? IntPtr.Zero;
                     if (popup == IntPtr.Zero || popup == viewer.Handle || StackNative.GetWindow(popup, 4) != viewer.Handle)
                     {
                         if (ms > 6000) throw new InvalidOperationException("No owned dialog");
