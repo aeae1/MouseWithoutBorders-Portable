@@ -173,6 +173,19 @@ internal sealed class TransferMeter : ProgressBar
         Maximum = 1000;
         SetStyle(ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
     }
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var style = base.CreateParams;
+            // The native progress control reserves a sunken border. Keep
+            // all rows of pixels available for the flat progress rail.
+            style.Style &= ~0x00800000; // WS_BORDER
+            style.ExStyle &= ~(0x200 | 0x20000); // WS_EX_CLIENTEDGE | WS_EX_STATICEDGE
+            return style;
+        }
+    }
+
     internal void PaintValue(int value, Color color, TransferTheme palette)
     {
         if (fill == color && track == palette.Border && Value == value) return;

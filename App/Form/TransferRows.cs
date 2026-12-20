@@ -242,8 +242,8 @@ internal sealed partial class TransferCenter
             title.SetBounds(IconBox.Right + gap, top, Math.Max(20, right - IconBox.Right - 2 * gap), h);
             totals.SetBounds(title.Left + gap, title.Bottom, Math.Max(20, Width - title.Left - gap), Font.Height + U(4));
             y = totals.Bottom + gap;
-            Progress.SetBounds(0, y, Width, U(4));
-            if (!finished) y += U(8);
+            Progress.SetBounds(0, y, Width, U(6));
+            if (!finished) y += U(11);
             if (paging)
             {
                 previous.SetBounds(gap, y, ButtonWidth(previous, previous.Text), h);
@@ -322,7 +322,11 @@ internal sealed partial class TransferCenter
             Controls.AddRange(new Control[] { title, status, detail });
             Pause.Click += (_, _) => TransferAction(() =>
             {
-                if (clip != null) clip.CopyAgain();
+                if (clip != null)
+                {
+                    clip.CopyAgain();
+                    if (FindForm() is TransferCenter center) center.RefreshRows(true);
+                }
                 else DurableTransfers.Change(Item, Item.State is "Paused" or "Error" ? "resume" : "pause");
             });
             Cancel.Click += (_, _) => TransferAction(() =>
@@ -340,7 +344,10 @@ internal sealed partial class TransferCenter
             int right = LayoutCommands(mid - h / 2, h);
             IconBox.SetBounds(0, mid - icon / 2, icon, icon);
             int left = IconBox.Right + gap, width = Math.Max(20, right - left - gap);
-            int statusWidth = compact ? Math.Min(width * 3 / 5, TextRenderer.MeasureText(status.Text, Font).Width + gap) : width;
+            // The check mark may come from a wider Windows fallback font.
+            // Allow room for it and the full localized size and status.
+            int statusWidth = compact ? Math.Min(width * 2 / 3, Math.Max(U(210),
+                TextRenderer.MeasureText(status.Text, Font).Width + U(30))) : width;
             title.SetBounds(left, top, compact ? width - statusWidth : width, compact ? textHeight : line);
             status.SetBounds(compact ? right - statusWidth : left, compact ? top : top + line, statusWidth, compact ? textHeight : line);
             y = top + textHeight;
@@ -349,8 +356,8 @@ internal sealed partial class TransferCenter
                 detail.SetBounds(left, y, Math.Max(20, Width - left), line);
                 y += line;
             }
-            Progress.SetBounds(0, y + U(4), Width, U(4));
-            return y + (meter ? U(14) : U(7));
+            Progress.SetBounds(0, y + U(5), Width, U(6));
+            return y + (meter ? U(18) : U(7));
         }
 
         internal void RefreshStatus(TransferJob job, (string Up, string Down) adjacent, ClipboardTransfers.Entry entry = null)

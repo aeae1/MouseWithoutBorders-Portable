@@ -62,9 +62,9 @@ internal static partial class DurableTransfers
         var pendingGroups = journal.Groups.Where(g => g.CleanupPending).Select(g => g.Id).ToHashSet();
         var pending = journal.Jobs.Where(j => !j.Terminal || j.Declaring || j.Running || j.CleanupPending
             || pendingGroups.Contains(j.GroupId) || (j.ReceivedHere && j.Updated >= recently))
-            .Select(j => (j.Sending, Peer: j.Peer.ToUpperInvariant(), j.Offer)).ToHashSet();
+            .Select(j => (j.Sending, Peer: j.Peer?.ToUpperInvariant(), j.Offer)).ToHashSet();
         var finished = journal.Jobs.Where(j => j.Hidden && j.Terminal && !j.CommandRunning && j.PendingAction == null
-            && !pending.Contains((j.Sending, j.Peer.ToUpperInvariant(), j.Offer))).ToArray();
+            && !pending.Contains((j.Sending, j.Peer?.ToUpperInvariant(), j.Offer))).ToArray();
         if (finished.Length > 0)
         {
             var remove = finished.ToHashSet();

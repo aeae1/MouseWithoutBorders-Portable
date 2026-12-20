@@ -132,6 +132,40 @@ public sealed class PortableWireTests
         }
     }
 
+    // Compare identical in-memory prefix reads, excluding startup and disk I/O.
+    // Timing is informational. Only test content and small-file allocation.
+    private static void ComparePrefixReads(Type previousJournal)
+    {
+        var baseline = previousJournal.GetMethod("HashStream", BindingFlags.NonPublic | BindingFlags.Static)!
+            .CreateDelegate<Func<Stream, long, CancellationToken, string>>();
+        var lines = new List<string>();
+        foreach (var (size, copies) in new[] { (1024, 128), (16 * 1024 * 1024, 2) })
+        {
+            using var source = new MemoryStream(new byte[size]);
+            (string Hash, long Bytes, double Milliseconds) Measure(Func<Stream, long, CancellationToken, string> read)
+            {
+                source.Position = 0;
+                string hash = read(source, size, default);
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < copies; ++i)
+                {
+                    source.Position = 0;
+                    hash = read(source, size, default);
+                }
+                return (hash, GC.GetAllocatedBytesForCurrentThread() - before, clock.Elapsed.TotalMilliseconds);
+            }
+            var old = Measure(baseline);
+            var current = Measure(TransferJournal.HashStream);
+            Assert.AreEqual(old.Hash, current.Hash);
+            if (size == 1024) Assert.IsTrue(current.Bytes < old.Bytes / 2);
+            lines.Add($"{copies} x {size} bytes, 1.2.0 allocated {old.Bytes} B in {old.Milliseconds:F2} ms, current allocated {current.Bytes} B in {current.Milliseconds:F2} ms");
+        }
+        var dir = Environment.GetEnvironmentVariable("MWB_SETTINGS_PREVIEWS");
+        if (!string.IsNullOrEmpty(dir))
+            File.WriteAllLines(Path.Combine(dir, "..", "mwb-settings-stage-prefix.txt"), lines);
+    }
+
     // The Windows workflow compiles the untouched release in its own folder.
     // Load it separately so both ends use their real packet/stream implementations.
     [TestMethod]
@@ -158,6 +192,7 @@ public sealed class PortableWireTests
             Assert.AreEqual(version, assembly.GetName().Version);
             const BindingFlags hidden = BindingFlags.NonPublic | BindingFlags.Static;
             Type Old(string name) => assembly.GetType("MouseWithoutBorders." + name, true)!;
+            if (version.Minor == 2) ComparePrefixReads(Old("Core.TransferJournal"));
             var crypto = Old("Core.Encryption");
             Encryption.InitEncryption();
             Encryption.MyKey = Encryption.CreateRandomKey();

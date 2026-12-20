@@ -28,7 +28,7 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
     private Dictionary<string, (string Up, string Down)> rootNeighbors = new(), childNeighbors = new();
     private bool refreshNeeded = true;
     private readonly Dictionary<string, GroupRow> groups = new();
-    private readonly TransferHistory history = new();
+    private TransferHistory history = new();
     private readonly Button cancel = new() { Text = "Cancel all", AutoSize = true };
     private readonly Button pause = new() { Text = "Pause all", AutoSize = true };
     private readonly Button clear = new() { Text = "Clear finished", AutoSize = true };
@@ -48,7 +48,7 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
         Text = "File Transfers — Mouse Without Borders";
         AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(782, 652); MinimumSize = new Size(625, 315); StartPosition = FormStartPosition.CenterScreen;
-        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        StandaloneBranding.Apply(this);
         ApplyTheme();
         HandleCreated += (_, _) => theme.ApplyTitle(this);
         int Fit(int length, int available) => Math.Max(1, Math.Min(length, available));
@@ -161,9 +161,9 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
         clear.Margin = new Padding(3, 3, space, 3);
     }
 
-    private void ApplyTheme()
+    internal void ApplyTheme(TransferTheme? palette = null)
     {
-        theme = TransferTheme.Windows();
+        theme = palette ?? TransferTheme.Windows();
         BackColor = list.BackColor = theme.Canvas;
         ForeColor = theme.Text;
         footer.BackColor = theme.Surface;
@@ -212,8 +212,15 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
 
     private void DismissList()
     {
-        var finished = DurableTransfers.OrderedJobs(DurableTransfers.Jobs.Where(j =>
+        var queue = DurableTransfers.Jobs;
+        if (DurableTransfers.RecoveryError.Length == 0)
+            TransferLocation.NotifyCompleted(queue, target => TransferExplorer.Received(target, this));
+        var finished = DurableTransfers.OrderedJobs(queue.Where(j =>
             !j.Hidden && j.Terminal && !j.Running && !j.CleanupPending));
+        // Capture folder names before dismissal lets maintenance remove the
+        // group. Publish the snapshot only after the journal save succeeds.
+        var snapshot = new TransferHistory();
+        if (finished.Length > 0 || clipboard.HasNew) snapshot.Remember(finished);
         try
         {
             if (HasFinishedEntries()) DurableTransfers.DismissVisible();
@@ -231,7 +238,7 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
         }
         if (finished.Length > 0 || clipboard.HasNew)
         {
-            history.Remember(finished);
+            history = snapshot;
             clipboard.Remember();
         }
         timer.Stop();
@@ -287,7 +294,7 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
         if (Visible && DurableTransfers.RecoveryError.Length == 0)
             TransferLocation.NotifyCompleted(queue, target => TransferExplorer.Received(target, this));
         var currentJobs = queue.Where(j => !j.Hidden).Select(j => (j, j.Order, j.RootOrder, j.Terminal)).ToArray();
-        bool changed = !previousJobs.AsSpan().SequenceEqual(currentJobs);
+        bool changed = !previousJobs.SequenceEqual(currentJobs);
         if (changed)
         {
             previousJobs = currentJobs;
@@ -525,6 +532,13 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
         if (jobs.All(j => j.State == "Completed")) return name + " — Completed";
         if (jobs.All(j => j.Terminal)) return name + " — " + (jobs.All(j => j.State == "Cancelled") ? "Cancelled" : "Finished · some cancelled");
         if (jobs.Where(j => !j.Terminal).All(j => j.State == "Paused")) return name + " — Paused";
+        int paused = jobs.Count(j => j.State == "Paused");
+        if (paused != 0)
+        {
+            int active = jobs.Count(j => !j.Terminal && j.State != "Paused" && j.Running);
+            int queued = jobs.Count(j => !j.Terminal) - active - paused;
+            return name + $"  ·  {active} active  ·  {paused} paused" + (queued == 0 ? "" : $"  ·  {queued} queued");
+        }
         decimal total = jobs.Sum(j => (decimal)j.Length), done = jobs.Sum(j => (decimal)Math.Clamp(j.Bytes, 0, j.Length));
         int percent = total == 0 ? 0 : Math.Clamp((int)(done * 100 / total), 0, 99);
         string metrics = ProgressSummary(jobs);

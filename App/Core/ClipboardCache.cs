@@ -14,12 +14,14 @@ namespace MouseWithoutBorders.Core;
 internal static class ClipboardCache
 {
     private static long nextSweep;
+    private static string publishedPath;
     internal static string Root => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "MouseWithoutBorders", "Clipboard");
 
     internal static string CreateFolder(string root)
     {
+        if (!Path.IsPathFullyQualified(root)) throw new IOException("Clipboard storage is unavailable.");
         Directory.CreateDirectory(root);
         using var parent = DirectoryLease.Open(root);
         return Directory.CreateDirectory(Path.Combine(root, Guid.NewGuid().ToString("N"))).FullName;
@@ -36,7 +38,7 @@ internal static class ClipboardCache
             using var file = SafeTransferFile.CreateFile(path, 0x80, 1, IntPtr.Zero, 3, 0x00200000, IntPtr.Zero);
             if (Identity(created) != Identity(SafeTransferFile.Info(file))) return;
             var stamp = Version(file);
-            using var marker = new FileStream(folder + ".mwb", FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            using var marker = new FileStream(folder + ".mwb", FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
             var text = string.Join("\n", "MWB-CLIP-1", Identity(SafeTransferFile.Info(marker.SafeFileHandle)),
                 lease.Identity, Path.GetFileName(path), stamp);
             marker.Write(Encoding.UTF8.GetBytes(text));
@@ -44,8 +46,9 @@ internal static class ClipboardCache
         catch (Exception error) { Logger.Log("Retaining temporary copy: " + error.Message); }
     }
 
-    internal static void AfterPublish()
+    internal static void AfterPublish(string path)
     {
+        Volatile.Write(ref publishedPath, path);
         long now = Environment.TickCount64, old = Interlocked.Read(ref nextSweep);
         if (old > now || Interlocked.CompareExchange(ref nextSweep, now + 3600000, old) != old) return;
         _ = Task.Run(() =>
@@ -78,8 +81,10 @@ internal static class ClipboardCache
                 using (var lease = DirectoryLease.Open(folder))
                 {
                     if (lease.Identity != fields[2]) continue;
-                    using var file = OpenForCleanup(Path.Combine(folder, fields[3]));
-                    if (file.IsInvalid || Version(file) != fields[4] || !Delete(file)) continue;
+                    string path = Path.Combine(folder, fields[3]);
+                    using var file = OpenForCleanup(path);
+                    if (file.IsInvalid || string.Equals(Volatile.Read(ref publishedPath), path, StringComparison.OrdinalIgnoreCase) ||
+                        Version(file) != fields[4] || !Delete(file)) continue;
                 }
                 Delete(marker);
                 // Remove only our verified directory and only if still empty.

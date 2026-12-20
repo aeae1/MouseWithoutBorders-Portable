@@ -46,7 +46,7 @@ internal sealed class ClipboardTransfers
         internal readonly TransferJob Row = new();
         internal TransferLocation Location;
         internal FileTransferSession Live;
-        internal bool Finished, Succeeded, CanCancel;
+        internal bool Finished, Succeeded, CanCancel, Linked;
         internal bool CanCopy => Row.State == "Saved · Copy again" && Location.Selection != null;
 
         internal Entry(FileTransferSession session)
@@ -69,7 +69,8 @@ internal sealed class ClipboardTransfers
             Row.Speed = snapshot.Seconds > 0 ? snapshot.Bytes / snapshot.Seconds : 0;
             Row.Bytes = snapshot.Bytes;
             Finished = snapshot.Finished;
-            CanCancel = snapshot.CanCancel;
+            // Legacy multi-file offers share a socket and cancel together.
+            CanCancel = !Linked && snapshot.CanCancel;
             Succeeded = snapshot.Succeeded;
             if (clean) Live = null;
         }
@@ -92,7 +93,7 @@ internal sealed class ClipboardTransfers
     internal bool HasNew => Entries.Count > retained.Count;
     internal bool HasFinished => Entries.Values.Any(s => s.Live == null);
     internal bool Unfinished => Entries.Values.Any(s => !s.Finished);
-    internal bool CanCancel => Entries.Values.Any(s => s.CanCancel);
+    internal bool CanCancel => Entries.Values.Any(s => s.Live?.Snapshot.CanCancel == true);
     internal bool Clean => batches.Count == 0;
     internal bool Successful => Clean && Entries.Values.All(s => retained.Contains(s.Row.Id) || s.Succeeded);
 
@@ -100,7 +101,7 @@ internal sealed class ClipboardTransfers
     {
         foreach (var item in added)
         {
-            var entry = new Entry(item);
+            var entry = new Entry(item) { Linked = added.Length > 1 };
             Entries.Add(entry.Row.Id, entry);
         }
         batches.Add(added);

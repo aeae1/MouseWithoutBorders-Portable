@@ -91,6 +91,8 @@ public sealed class TransferWindowTests
                 var photos = Bars().Last();
                 Assert.IsTrue(photos.Controls["locationCount"]!.Visible);
                 Assert.IsFalse(AllControls(window).Any(c => c.Visible && c.Text == "Patio.jpg"));
+                StringAssert.Contains(window.Text, "2 active");
+                StringAssert.Contains(window.Text, "1 paused");
                 Preview(window, "grouped");
                 ((Button)photos.Controls["foldLocation"]!).PerformClick();
                 Pump();
@@ -105,11 +107,84 @@ public sealed class TransferWindowTests
                 Assert.IsTrue(AllControls(window).OfType<TransferCountdown>().Single().Visible);
                 Assert.AreEqual(7, AllControls(window).Count(c => c.Name == "transferName" && c.Visible));
                 Assert.IsFalse(AllControls(window).OfType<ProgressBar>().Any(b => b.Visible));
+                foreach (var status in AllControls(window).Where(c => c.Name == "transferState"))
+                {
+                    StringAssert.EndsWith(status.Text, "Completed");
+                    Assert.IsTrue(status.Width >= TextRenderer.MeasureText(status.Text, status.Font).Width + 12,
+                        "Completion text and check mark must fit without ellipsis.");
+                }
                 Preview(window, "finished");
+                window.ApplyTheme(new TransferTheme(Dark: true, Contrast: false));
+                Pump();
+                Assert.AreEqual(new TransferTheme(true, false).Canvas, window.BackColor);
+                Preview(window, "finished-dark");
                 jobs[1].Order = 4;
                 Pump();
                 CollectionAssert.AreEqual(new[] { @"D:\CAD", @"D:\Exports", @"D:\CAD", @"D:\Design", @"D:\Photos" },
                     Bars().Select(b => b.Target.Folder).ToArray());
+            }
+            finally { DurableTransfers.ResetAfterTests(); dir.Delete(true); }
+        });
+    }
+
+    [DataTestMethod]
+    [DataRow(150)]
+    [DataRow(200)]
+    public async Task TransferPathsAndButtonsFitWithScaledTextAndGeometry(int scalePercent)
+    {
+        await OnSta(() =>
+        {
+            var dir = Directory.CreateTempSubdirectory("MWB-scaled");
+            try
+            {
+                var job = new TransferJob { Peer = "STUDIO", Name = "Model.step", Source = @"D:\CAD\Work in progress\Model.step",
+                    State = "Paused", Sending = true, Length = 200000, Bytes = 50000 };
+                var done = new TransferJob { Peer = "LAPTOP", Name = "Plans.pdf", Folder = @"D:\Design\Exports",
+                    State = "Completed", Length = 81920, Bytes = 81920 };
+                DurableTransfers.ConfigureForTests(Path.Combine(dir.FullName, "test.json"), job, done);
+                using var window = new TransferCenter(autoCloseFinished: () => false);
+                float scale = scalePercent / 100f;
+                using var text = new Font(window.Font.FontFamily, window.Font.SizeInPoints * scale);
+                window.Scale(new SizeF(scale, scale));
+                window.Font = text;
+                window.Show(); Pump();
+                var bars = AllControls(window).OfType<TransferFolderBar>().ToArray();
+                Assert.AreEqual(2, bars.Length);
+                Preview(window, "scale-" + scalePercent);
+                foreach (var bar in bars)
+                {
+                    var path = bar.Controls["transferPath"]!;
+                    var open = bar.Controls["openTransferFolder"]!;
+                    Assert.IsTrue(path.Width > 0 && open.Visible);
+                    Assert.IsTrue(bar.ClientRectangle.Contains(open.Bounds), open.Text);
+                    Assert.IsTrue(path.Right <= open.Left && path.Height >= text.Height);
+                }
+                var resume = ActionButton(window, "Resume");
+                Assert.IsTrue(resume.Visible && resume.Width >= TextRenderer.MeasureText(resume.Text, text).Width);
+            }
+            finally { DurableTransfers.ResetAfterTests(); dir.Delete(true); }
+        });
+    }
+
+    [TestMethod]
+    public async Task DismissFailureKeepsTheOriginalVisibleRow()
+    {
+        await OnSta(() =>
+        {
+            var dir = Directory.CreateTempSubdirectory("MWB-locked");
+            try
+            {
+                var job = new TransferJob { Peer = "STUDIO", Name = "Part.step", State = "Completed", Sending = true };
+                var path = Path.Combine(dir.FullName, "history.json");
+                DurableTransfers.ConfigureForTests(path, job);
+                using var window = new TransferCenter(autoCloseFinished: () => true);
+                window.Show(); Pump();
+                using var locked = File.Open(path + ".tmp", FileMode.Create, FileAccess.ReadWrite, FileShare.None);
+                window.Close(); Pump();
+                Assert.IsFalse(job.Hidden);
+                Assert.IsTrue(window.Visible && AllControls(window).Any(c => c.Visible && c.Text == "Part.step"));
+                Assert.IsTrue(DurableTransfers.RecoveryError.Length > 0);
+                Assert.IsFalse(AllControls(window).OfType<TransferCountdown>().Single().Visible);
             }
             finally { DurableTransfers.ResetAfterTests(); dir.Delete(true); }
         });
@@ -295,7 +370,7 @@ public sealed class TransferWindowTests
         await OnSta(() =>
         {
             using var session = new FileTransferSession("Report.txt", 512, false);
-            session.SetReceivingFolder(@"C:\Users\Test\Desktop\MouseWithoutBorders\ScreenCaptures", staging: true);
+            session.SetReceivingFolder(@"C:\Users\Test\AppData\Local\MouseWithoutBorders\Clipboard", staging: true);
             bool enabled = false;
             using var form = new TransferCenter(autoCloseFinished: () => enabled);
             form.Show();
@@ -597,6 +672,10 @@ public sealed class TransferWindowTests
         Assert.AreEqual(1, opens.Count);
         var sent = new TransferJob { Sending = true, Source = @"D:\Originals\file.txt", Folder = @"C:\Other", State = "Completed" };
         Assert.AreEqual(@"D:\Originals", TransferLocation.ForJob(sent).Folder);
+        sent.Source = @"D:\Originals\Models\Assembly\part.step";
+        sent.GroupId = Guid.NewGuid().ToString("N");
+        sent.RelativePath = @"Assembly\part.step";
+        Assert.AreEqual(@"D:\Originals\Models", TransferLocation.ForJob(sent).Folder);
         var group = new TransferGroup { Folder = @"C:\Received\Photos (2)" };
         Assert.AreEqual(group.Folder, TransferLocation.ForJob(a, group).Folder);
     }

@@ -18,6 +18,10 @@ internal readonly record struct TransferLocation(string Folder, string Selection
         if (job.Sending)
         {
             if (string.IsNullOrEmpty(job.Source)) return default;
+            // Clear finished can hide the root while a nested child is active.
+            if (job.GroupId != null && !string.IsNullOrEmpty(job.RelativePath) &&
+                job.Source.EndsWith(Path.DirectorySeparatorChar + job.RelativePath, StringComparison.OrdinalIgnoreCase))
+                return new(job.Source[..^(job.RelativePath.Length + 1)], Sending: true);
             return job.IsDirectory ? new(job.Source, Sending: true) : new(Path.GetDirectoryName(job.Source), job.Source, true);
         }
         if (group != null) return new(group.Folder);

@@ -24,9 +24,12 @@ internal static partial class Clipboard
             var owner = background
                 ? form.InvokeAsync<IntPtr>(() => form.Handle).WaitAsync(TimeSpan.FromSeconds(1)).GetAwaiter().GetResult()
                 : form.Handle;
+            using var lease = DirectoryLease.Open(Path.GetDirectoryName(path));
+            using var file = SafeTransferFile.CreateFile(path, 0x80, 1, IntPtr.Zero, 3, 0x00200000, IntPtr.Zero);
+            if (file.IsInvalid || (SafeTransferFile.Info(file).Attributes & 0x410) != 0) return false;
             if (!PublishFile(owner, path, expected, background)) return false;
+            ClipboardCache.AfterPublish(path);
             ClearOldOffer();
-            ClipboardCache.AfterPublish();
             return true;
         }
         catch (Exception error) { Logger.Log("Clipboard publication failed: " + error.Message); return false; }

@@ -88,6 +88,8 @@ internal sealed class TransferIconCache : IDisposable
             {
                 string name = key == "folder" ? "folder" : key == "file" ? "file.mwb-unknown" : "file" + key;
                 if (highResolution) image = DragPreviewIcons.Load(name, key == "folder");
+                else if (!SystemInformation.HighContrast && key.ToUpperInvariant() is ".STEP" or ".STP" or ".STL" or ".3MF")
+                    image = ModelIcon();
                 if (image == null && SHGetFileInfo(name, key == "folder" ? 0x10u : 0x80u, ref info, (uint)Marshal.SizeOf<FileInfoNative>(), 0x100 | 0x10) != IntPtr.Zero && info.Icon != IntPtr.Zero)
                 { using var borrowed = Icon.FromHandle(info.Icon); image = borrowed.ToBitmap(); }
             }
@@ -97,6 +99,28 @@ internal sealed class TransferIconCache : IDisposable
             try { Changed?.Invoke(); } catch (Exception) { /* A closed preview has no work to refresh. */ }
         }
     }
+    // Many Windows installations have no file association for 3D models.
+    private static Image ModelIcon()
+    {
+        var image = new Bitmap(44, 44);
+        using var g = Graphics.FromImage(image);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        using var top = new SolidBrush(Color.FromArgb(95, 185, 255));
+        using var left = new SolidBrush(Color.FromArgb(50, 145, 230));
+        using var right = new SolidBrush(Color.FromArgb(15, 103, 196));
+        using var edge = new Pen(Color.FromArgb(18, 116, 204), 2);
+        Point a = new(22, 2), b = new(40, 12), c = new(40, 32), d = new(22, 42),
+            e = new(4, 32), f = new(4, 12), center = new(22, 22);
+        g.FillPolygon(top, new[] { a, b, center, f });
+        g.FillPolygon(left, new[] { f, center, d, e });
+        g.FillPolygon(right, new[] { center, b, c, d });
+        using var seam = new Pen(Color.White, 2);
+        g.DrawLines(seam, new[] { f, center, b });
+        g.DrawLine(seam, center, d);
+        g.DrawPolygon(edge, new[] { a, b, c, d, e, f });
+        return image;
+    }
+
     private static Image Fallback(bool folder)
     {
         var image = new Bitmap(32, 32);

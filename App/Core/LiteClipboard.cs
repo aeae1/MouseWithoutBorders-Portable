@@ -42,9 +42,13 @@ internal static partial class Clipboard
         if (!DragDrop.IsDragging && !DragDrop.IsDropping) LastDragDropFile = null;
         Published = null;
         clipboardCopiedTime = 0;
-        int old = Interlocked.Exchange(ref offeredCopy, 0);
-        if (old > 0) QueuedFileTransfer.RevokeOffer(old);
         Offers.Replace(null);
+        int old = Interlocked.Exchange(ref offeredCopy, 0);
+        if (old > 0)
+        {
+            QueuedFileTransfer.RevokeOffer(old);
+            NotifyRevoked(old);
+        }
     }
 
     // Multiple files and folders use the same single-use offer and receiver
@@ -73,7 +77,11 @@ internal static partial class Clipboard
     // list using the existing count check, without requesting a new transfer.
     internal static void OfferConsumed(int id)
     {
-        if (id <= 0 || Interlocked.CompareExchange(ref offeredCopy, 0, id) != id) return;
+        if (id > 0 && Interlocked.CompareExchange(ref offeredCopy, 0, id) == id) NotifyRevoked(id);
+    }
+
+    private static void NotifyRevoked(int id)
+    {
         try
         {
             var links = Common.Sk?.Hub.Active;

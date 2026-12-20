@@ -52,7 +52,7 @@ namespace MouseWithoutBorders.Core;
 
 internal static partial class DragDrop
 {
-    private static bool isDragging;
+    private static volatile bool isDragging;
 
     internal static bool IsDragging
     {
@@ -496,7 +496,7 @@ internal static partial class DragDrop
         }
     }
 
-    private static bool isDropping;
+    private static volatile bool isDropping;
     private static ID dragMachine;
 
     internal static ID DragMachine
