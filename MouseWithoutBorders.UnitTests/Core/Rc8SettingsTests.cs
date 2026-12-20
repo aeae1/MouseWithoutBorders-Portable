@@ -14,9 +14,6 @@ namespace MouseWithoutBorders.UnitTests.Core;
 [DoNotParallelize]
 public sealed class Rc8SettingsTests
 {
-    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
-    private static extern int DwmFlush();
-
     private string folder = null!, path = null!;
     [TestInitialize]
     public void Setup()
@@ -523,6 +520,7 @@ public sealed class Rc8SettingsTests
         await OnSta(() =>
         {
             var original = Setting.Values;
+            Point? restoreCursor = null;
             string name = Common.MachineName;
             try
             {
@@ -558,33 +556,31 @@ public sealed class Rc8SettingsTests
                 void Mouse(string method, MouseButtons button, Point point) =>
                     typeof(MouseWithoutBorders.FrmMatrix.MatrixSurface).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!
                         .Invoke(surface, new object[] { new MouseEventArgs(button, 1, point.X, point.Y, 0) });
+                // Windows can dispatch a real WM_MOUSEMOVE when mouse capture
+                // changes. On the disposable desktop, match the physical pointer
+                // to the simulated destination so both frames use the same input.
+                if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true" &&
+                    Environment.GetEnvironmentVariable("MWB_EXPLORER_SMOKE") == "github-hosted" &&
+                    Process.GetCurrentProcess().SessionId == NativeMethods.WTSGetActiveConsoleSessionId())
+                {
+                    restoreCursor = Cursor.Position;
+                    Cursor.Position = surface.PointToScreen(Center(slots[3]));
+                    Application.DoEvents();
+                }
                 Mouse("OnMouseDown", MouseButtons.Left, Center(slots[0]));
-                // Drain native capture notifications before simulating the
-                // destination move. A real OLE drag also runs on this desktop.
-                Application.DoEvents();
                 Mouse("OnMouseMove", MouseButtons.Left, Center(slots[3]));
                 Application.DoEvents();
                 Assert.IsTrue(surface.IsDragging, $"Drag did not start: surface {surface.Bounds}, slots {string.Join("; ", slots)}, names {string.Join("; ", initial.Select(m => m.NameEditor.Bounds))}");
                 Assert.AreSame(initial[0], surface.Order[3], "Two-row swaps must not require a timed wait");
                 Assert.IsTrue(initial.All(m => !m.NameEditor.Visible && !m.EnabledBox.Visible));
-                // Compare presented frames, preserving the original pixel
-                // threshold. CopyFromScreen can otherwise read the prior frame.
-                surface.Update();
-                _ = DwmFlush();
                 using var before = new Bitmap(surface.Width, surface.Height);
                 using (var g = Graphics.FromImage(before)) g.CopyFromScreen(surface.PointToScreen(Point.Empty), Point.Empty, before.Size);
                 surface.Invalidate(true); surface.Update(); Application.DoEvents();
-                _ = DwmFlush();
                 using var after = new Bitmap(surface.Width, surface.Height);
                 using (var g = Graphics.FromImage(after)) g.CopyFromScreen(surface.PointToScreen(Point.Empty), Point.Empty, after.Size);
                 int changed = 0;
                 for (int y = 0; y < before.Height; y++) for (int x = 0; x < before.Width; x++)
                     if (before.GetPixel(x, y) != after.GetPixel(x, y)) changed++;
-                if (changed >= 100)
-                {
-                    before.Save(Path.Combine(previewDir, $"before-{twoRows}-{scale}-{scaleGeometry}.png"));
-                    after.Save(Path.Combine(previewDir, $"after-{twoRows}-{scale}-{scaleGeometry}.png"));
-                }
                 Assert.IsTrue(changed < 100, $"{changed} stale pixels remained during dragging");
                 Mouse("OnMouseUp", MouseButtons.Left, Center(slots[3]));
                 Assert.IsFalse(surface.IsDragging);
@@ -627,7 +623,12 @@ public sealed class Rc8SettingsTests
                 foreach (var control in surface.Controls.Cast<Control>())
                     Assert.IsTrue(surface.ClientRectangle.Contains(control.Bounds), $"Clipped {control.Name}: {control.Bounds}");
             }
-            finally { Common.MachineName = name; Setting.Values = original; }
+            finally
+            {
+                if (restoreCursor.HasValue) Cursor.Position = restoreCursor.Value;
+                Common.MachineName = name;
+                Setting.Values = original;
+            }
         });
     }
 
