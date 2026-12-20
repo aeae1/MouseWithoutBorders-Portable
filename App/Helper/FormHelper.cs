@@ -161,13 +161,24 @@ namespace MouseWithoutBorders
             }
         }
 
+        private int lastTimerTicket;
+
         private void TimerHelper_Tick(object sender, EventArgs e)
         {
             lock (bmScreenLock)
             {
                 if (picScr == null)
                 {
+                    // A previous drag may have left a tick queued. Give the
+                    // current probe a full interval before fallback cleanup.
+                    int ticket = Core.DragDrop.RemoteTicket(Handle);
+                    if (ticket != 0 && ticket != lastTimerTicket)
+                    {
+                        lastTimerTicket = ticket;
+                        return;
+                    }
                     timerHelper.Stop();
+                    if (ticket != 0) Core.DragDrop.ForgetRemoteTarget(Handle);
                     Hide();
                 }
             }
@@ -463,6 +474,7 @@ namespace MouseWithoutBorders
                 case SharedConst.END_REMOTE_DRAG:
                     if (Core.DragDrop.RemoteTicket(Handle) == m.WParam.ToInt32() && m.WParam != IntPtr.Zero)
                     {
+                        timerHelper.Stop();
                         Core.DragDrop.ForgetRemoteTarget(Handle);
                         Hide();
                     }

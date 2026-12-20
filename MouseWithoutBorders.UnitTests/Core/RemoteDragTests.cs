@@ -126,6 +126,33 @@ public sealed class RemoteDragTests
     }
 
     [TestMethod]
+    public void FreshLocalPressCannotBeReleasedByTheOldHelper()
+    {
+        held.Track(Mouse());
+        drag.Arm(Probe(), 100);
+        int old = drag.Begin(held, 101, _ => Assert.Fail("Previous helper released a new click."));
+        Assert.AreNotEqual(0, old);
+        RemoteDrag.NewPress();
+        Assert.IsNull(RemoteDrag.Capture(old));
+        Assert.IsFalse(drag.Capturing);
+    }
+
+    [TestMethod]
+    public void OnlyDisconnectingTheOwningSocketEndsTheNativeDrag()
+    {
+        var owner = new object();
+        int released = 0;
+        held.Track(Mouse());
+        drag.Arm(Probe(), 100, owner);
+        int old = drag.Begin(held, 101, hide => { Assert.IsFalse(hide); released++; });
+        drag.Disconnect(new object());
+        Assert.IsTrue(drag.Capturing);
+        drag.Disconnect(owner);
+        Assert.AreEqual(1, released);
+        Assert.IsNull(RemoteDrag.Capture(old));
+    }
+
+    [TestMethod]
     public void ASecondPeerKeepsItsOwnButtonAndCannotTakeOverTheHelper()
     {
         var second = new RemoteDrag(new object());

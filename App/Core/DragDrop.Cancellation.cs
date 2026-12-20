@@ -25,6 +25,13 @@ internal static partial class DragDrop
         {
             if (message == WM.WM_LBUTTONDOWN)
             {
+                RemoteDrag.NewPress();
+                if (IsDragging && offeredFiles != 0 && offeredFiles == lastRemoteOffer)
+                {
+                    IsDragging = false;
+                    Clipboard.LastDragDropFile = null;
+                }
+                lastRemoteOffer = 0;
                 pendingReturn = null;
                 dragCancelledUntilPress = consumeLeftUp = false;
                 return false;

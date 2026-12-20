@@ -19,6 +19,11 @@ internal sealed class RemoteDrag
     private object owner;
     private long requestedAt;
     private static int serial;
+    private static int currentPress;
+    private int press;
+    internal bool Capturing => ticket != 0;
+    internal static void NewPress() => Interlocked.Increment(ref currentPress);
+    internal static int Press => Volatile.Read(ref currentPress);
     private static RemoteDrag active;
     private readonly object gate;
     private int ticket;
@@ -38,6 +43,7 @@ internal sealed class RemoteDrag
     {
         if (ticket != 0) return;
         owner = stream;
+        press = Press;
         request = packet.Snapshot();
         requestedAt = now;
     }
@@ -48,7 +54,7 @@ internal sealed class RemoteDrag
         if (ticket != 0) return 0;
         var probe = request;
         request = null;
-        if (probe == null || now - requestedAt > 1000 || !held.LeftDown ||
+        if (probe == null || press != Press || now - requestedAt > 1000 || !held.LeftDown ||
             Interlocked.CompareExchange(ref active, this, null) != null) return 0;
         held.TakeLeft();
         request = probe;
@@ -71,10 +77,13 @@ internal sealed class RemoteDrag
                 if (target == IntPtr.Zero || !NativeMethods.GetCursorPos(ref point)) { Complete(id, true); return; }
                 lock (gate)
                 {
-                    if (ticket != id) return;
+                    if (ticket != id || press != Press) return;
                     window = target;
+                    // Only the live owner can replace the helper ticket. Never
+                    // hold the peer gate across synchronous window positioning.
+                    DragDrop.SetRemoteTicket(target, id);
                 }
-                DragDrop.ShowRemoteTarget(target, point, id);
+                DragDrop.PositionRemoteTarget(target, point, id, () => Volatile.Read(ref ticket) == id && press == Press);
                 if (Volatile.Read(ref ticket) != id) DragDrop.HideRemoteTarget(target, id);
             }
             catch (Exception error) { Logger.Log(error); Complete(id, true); }
@@ -99,7 +108,13 @@ internal sealed class RemoteDrag
             request = null;
             finish = null;
             window = IntPtr.Zero;
-            try { release(hide); }
+            // A physical click on this PC may take over the native left
+            // button while OLE is pending. Its own up must finish that click.
+            try
+            {
+                if (press == Press) release(hide);
+                else probe = null;
+            }
             finally
             {
                 Interlocked.CompareExchange(ref active, null, this);
@@ -128,24 +143,33 @@ internal static partial class DragDrop
     internal static void HideRemoteTarget(IntPtr window, int id) =>
         NativeMethods.PostMessage(window, SharedConst.END_REMOTE_DRAG, (IntPtr)id, IntPtr.Zero);
 
-    internal static void ShowRemoteTarget(IntPtr window, Point cursor, int ticket)
+    internal static void SetRemoteTicket(IntPtr window, int ticket)
+    {
+        if (!SetProp(window, RemoteTargetProperty, (IntPtr)ticket))
+            throw new InvalidOperationException("The file drag helper is unavailable.");
+    }
+
+    internal static void PositionRemoteTarget(IntPtr window, Point cursor, int ticket, Func<bool> current)
     {
         const uint noActivate = 0x10;
-        if (!SetProp(window, RemoteTargetProperty, (IntPtr)ticket) ||
-            !NativeMethods.SetWindowPos(window, NativeMethods.HWND_TOPMOST, cursor.X - 100, cursor.Y - 100,
+        if (!current() || RemoteTicket(window) != ticket) return;
+        if (!NativeMethods.SetWindowPos(window, NativeMethods.HWND_TOPMOST, cursor.X - 100, cursor.Y - 100,
                 200, 200, NativeMethods.SWP_SHOWWINDOW | noActivate))
             throw new InvalidOperationException("Unable to show the file drag helper.");
         // The controller has stopped sending motion to this PC. A small tagged
         // inward movement makes OLE retest the window under a stationary pointer.
-        if (RemoteTicket(window) != ticket) return;
+        if (!current() || RemoteTicket(window) != ticket) return;
         var bounds = Screen.FromPoint(cursor).Bounds;
         InputSimulation.MoveMouseRelative(cursor.X < bounds.Left + bounds.Width / 2 ? 2 : -2,
             cursor.Y < bounds.Top + bounds.Height / 2 ? 2 : -2);
     }
 
+    private static int lastRemoteOffer;
+
     internal static void RemoteFiles(int ticket, string[] paths)
     {
         // End the native drag over a non-accepting target before accessing disk.
+        int press = RemoteDrag.Press;
         var probe = RemoteDrag.Capture(ticket);
         if (probe == null || paths == null || paths.Length == 0) return;
         if (!LocalSelection.Valid(paths)) { RejectSelection(LocalSelection.RejectionReason(paths)); return; }
@@ -154,12 +178,12 @@ internal static partial class DragDrop
             int offer = QueuedFileTransfer.Offer(paths);
             lock (cancelSync)
             {
-                if (dragCancelledUntilPress || MouseDown || IsDropping)
+                if (press != RemoteDrag.Press || dragCancelledUntilPress || MouseDown || IsDropping)
                 {
                     QueuedFileTransfer.RevokeOffer(offer);
                     return;
                 }
-                offeredFiles = offer;
+                lastRemoteOffer = offeredFiles = offer;
                 IsDragging = true;
                 Clipboard.LastDragDropFile = paths[0];
                 MachineStuff.dropMachineID = probe.Src;

@@ -198,6 +198,7 @@ internal sealed class LiteLink
             }
             if (packet.Type == PackageType.HideMouse)
             {
+                if (Received.Drag.Capturing) return;
                 int ticket = Received.Drag.Begin(Received.Held, now, FinishDrag);
                 Release();
                 if (ticket != 0)

@@ -59,7 +59,7 @@ public sealed class ExplorerHandoffTests
         using var source = Surface(250);
         using var underneath = Surface(0);
         using var helper = Surface(0);
-        using var timer = new System.Windows.Forms.Timer { Interval = 100 };
+        using var reachedEdge = new ManualResetEventSlim();
         const int ticket = 17;
         var original = Cursor.Position;
         bool previousBitness = Common.Is64bitOS;
@@ -81,11 +81,11 @@ public sealed class ExplorerHandoffTests
             var file = Path.Combine(directory.FullName, "sample.txt");
             File.WriteAllText(file, "Original");
             var data = new DataObject(DataFormats.FileDrop, new[] { file });
-            bool pressed = false, moved = false, reached = false, armed = false, dropped = false;
+            bool pressed = false, dropped = false;
             string[]? captured = null;
             source.MouseDown += (_, e) => pressed = e.Button == MouseButtons.Left;
             underneath.AllowDrop = helper.AllowDrop = true;
-            underneath.DragEnter += (_, e) => { reached = true; e.Effect = DragDropEffects.Copy; };
+            underneath.DragEnter += (_, e) => { reachedEdge.Set(); e.Effect = DragDropEffects.Copy; };
             underneath.DragOver += (_, e) => e.Effect = DragDropEffects.Copy;
             underneath.DragDrop += (_, _) => dropped = true;
             helper.DragEnter += (_, e) =>
@@ -116,23 +116,35 @@ public sealed class ExplorerHandoffTests
             }
             Assert.IsTrue(pressed, "The source window never received the press.");
 
-            // OLE pumps the timer. Stop movement at a real, accepting drop target
-            // and wait another tick before showing the nonaccepting capture window.
-            timer.Tick += (_, _) =>
+            // Native DoDragDrop owns this thread's message loop. The controller
+            // and the helper-positioning worker are independent of that loop.
+            var drive = Task.Run(() =>
             {
-                if (clock.ElapsedMilliseconds > 4500) { timer.Stop(); Release(); return; }
-                if (!moved) { moved = true; Cursor.Position = edge; }
-                else if (reached && Cursor.Position == edge)
+                try
                 {
-                    timer.Stop();
-                    armed = true;
-                    Drag.ShowRemoteTarget(target, edge, ticket);
+                    System.Threading.Thread.Sleep(100);
+                    Cursor.Position = edge;
+                    if (!reachedEdge.Wait(TimeSpan.FromSeconds(2)))
+                        throw new InvalidOperationException($"OLE did not see the underlying target at {Cursor.Position}.");
+                    System.Threading.Thread.Sleep(100);
+                    Assert.AreEqual(edge, Cursor.Position);
+                    Drag.SetRemoteTicket(target, ticket);
+                    Drag.PositionRemoteTarget(target, edge, ticket, () => Volatile.Read(ref held) != 0);
                 }
-            };
-            timer.Start();
+                catch
+                {
+                    Release();
+                    throw;
+                }
+            });
             var effect = source.DoDragDrop(data, DragDropEffects.Copy);
-            timer.Stop();
-            Assert.IsTrue(reached && armed, "The OLE drag did not reach the stationary edge.");
+            while (!drive.IsCompleted && clock.ElapsedMilliseconds < 7000)
+            {
+                Application.DoEvents();
+                System.Threading.Thread.Sleep(5);
+            }
+            drive.WaitAsync(TimeSpan.FromSeconds(1)).GetAwaiter().GetResult();
+            Assert.IsTrue(reachedEdge.IsSet, "The OLE drag did not reach the stationary edge.");
             Assert.IsFalse(dropped, "Releasing the drag dropped the file in the underlying window.");
             Assert.AreEqual(DragDropEffects.None, effect);
             Assert.IsNotNull(captured, "The overlay did not receive OLE DragEnter.");
@@ -141,7 +153,6 @@ public sealed class ExplorerHandoffTests
         }
         finally
         {
-            timer.Stop();
             Release();
             if (helper.IsHandleCreated) Drag.ForgetRemoteTarget(helper.Handle);
             Cursor.Position = original;
