@@ -317,9 +317,9 @@ public sealed class Rc8SettingsTests
             string machine = Common.MachineName;
             try
             {
-                Common.MachineName = "LOCAL-PC";
+                Common.MachineName = "DESKTOP";
                 var document = new MouseWithoutBordersSettings();
-                document.Properties.DefaultReceivingFolder = @"C:\Users\Test\Desktop\MouseWithoutBorders";
+                document.Properties.DefaultReceivingFolder = @"C:\Users\Sam\Desktop\MouseWithoutBorders";
                 Setting.Values = Settings(document);
                 Setting.Values.Username = "ui-test";
                 using var form = new SettingsWindowWithoutNetworkTimer();
@@ -411,14 +411,20 @@ public sealed class Rc8SettingsTests
                     Inspect(setup, key, "setup");
                     if (scalePercent == 100)
                     {
-                        using var welcome = new FirstLaunchForm(@"C:\Users\Test\Apps\Mouse Without Borders");
-                        var name = welcome.Controls.OfType<Label>().Single(c => c.Text.StartsWith("This computer:", StringComparison.Ordinal));
-                        name.Text = "This computer: LOCAL-PC";
-                        welcome.Show();
-                        Application.DoEvents();
-                        using var capture = new Bitmap(welcome.Width, welcome.Height);
-                        welcome.DrawToBitmap(capture, new Rectangle(Point.Empty, capture.Size));
-                        capture.Save(Path.Combine(Environment.GetEnvironmentVariable("MWB_SETTINGS_PREVIEWS")!, "welcome.png"), System.Drawing.Imaging.ImageFormat.Png);
+                        foreach (bool installing in new[] { false, true })
+                        {
+                            using var welcome = new FirstLaunchForm(@"C:\Users\Sam\AppData\Local\Programs\Mouse Without Borders", installing);
+                            // The test runner's EXE has a different associated icon.
+                            StandaloneBranding.Apply(welcome);
+                            var name = welcome.Controls.OfType<Label>().Single(c => c.Text.StartsWith("This computer:", StringComparison.Ordinal));
+                            name.Text = "This computer: " + Common.MachineName;
+                            welcome.Show();
+                            Application.DoEvents();
+                            using var capture = new Bitmap(welcome.Width, welcome.Height);
+                            welcome.DrawToBitmap(capture, new Rectangle(Point.Empty, capture.Size));
+                            string file = installing ? "portable-install.png" : "welcome.png";
+                            capture.Save(Path.Combine(Environment.GetEnvironmentVariable("MWB_SETTINGS_PREVIEWS")!, file), System.Drawing.Imaging.ImageFormat.Png);
+                        }
                     }
                 }
                 Inspect(other, home, "options");
@@ -637,7 +643,9 @@ public sealed class Rc8SettingsTests
         internal Action<string> TraceStep = _ => { };
         protected override void OnShown(EventArgs e)
         {
-            // Use the real form, Load, machine setup and layout initialization.
+            // Mirror FrmMatrix.OnShown, including the product icon. Calling
+            // base.OnShown would also start live network and input polling.
+            StandaloneBranding.Apply(this);
             // Omit only the Shown handler's network/input polling timer.
             foreach (var name in new[] { "InitAll", "ConfigurePortableMachineTiles" })
             {
