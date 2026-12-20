@@ -11,102 +11,113 @@
 
 <p align="center">
   <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest/download/MouseWithoutBorders.exe"><strong>Download MouseWithoutBorders.exe for Windows x64</strong></a><br>
-  Stable 1.2.2 · About 54 MB · .NET 10 included<br>
-  <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/releases/tag/mwb-v1.2.2">Release notes</a> ·
-  <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest/download/MouseWithoutBorders.exe.sha256">SHA-256</a> ·
-  <a href="#upgrading">Upgrade an existing copy</a>
+  Version 1.2.2 · One EXE · .NET 10 included<br>
+  <a href="#getting-started">Setup</a> ·
+  <a href="#everyday-use">Everyday use</a> ·
+  <a href="#updating">Updating</a> ·
+  <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest">Release notes</a> ·
+  <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest/download/MouseWithoutBorders.exe.sha256">SHA-256</a>
 </p>
-
-Copy text and images between PCs, or drag files and folders from one screen to another. This independent fork runs without PowerToys, a separate .NET installation or a Windows service. The EXE includes the clipboard helper. PowerToys telemetry is disabled.
-
-## File Transfers in 1.2.2
-
-Drag files back to the PC with your mouse, even if you release the button just after crossing the screen edge. Update both PCs to 1.2.2 for the complete fix.
-
-See where each file is going when you’re sending and receiving at the same time. **Blue** shows the folders you’re sending from. **Green** shows where files land on this PC. Each folder has its own Explorer button.
 
 <p align="center">
-  <a href="docs/images/file-transfers.png"><img src="docs/images/file-transfers.png" width="760" alt="File Transfers sending a CAD model to LAPTOP and receiving a render from STUDIO. Four folders have separate Open buttons."></a>
-  <br><sub>In this example, the Photos folder folds away while the CAD model and render are still moving.</sub>
+  <a href="docs/images/machine-setup.png"><img src="docs/images/machine-setup.png" width="730" alt="Machine Setup with a desktop on the left and two connected PCs to its right"></a>
+  <br><sub>Drag the computer tiles to match the screens on your desk.</sub>
 </p>
 
-- **Drop into a folder.** Drag files or folders across a screen edge and release over Explorer. Elsewhere, MWB uses the receiving PC’s default folder, initially <code>Desktop&#92;MouseWithoutBorders</code>. Name collisions get a numbered copy.
-- **Find the copy.** Click **Open folder** beside the saved path. By default, MWB opens each successful destination and brings its existing Explorer window forward when Windows allows.
-- **Open a finished file.** Select **Open** on the file’s row to open the received copy or the original on the sending PC. Programs, shortcuts, scripts and unrecognized formats are selected in Explorer.
-- **Clear one item.** Select **Clear** on a finished file or folder to remove just that entry from the list. Your files stay on disk.
-- **Manage the queue.** Pause, resume, reorder waiting files or retry a failed item. Click a completed folder’s arrow to see its contents again.
+Copy a link on your desktop, slide the pointer over to your laptop, and paste it. Drag a folder back the same way. Each PC keeps its own screen and apps.
 
-Click anywhere during the ten-second countdown to keep the window open. **File Transfers** in Settings or the tray reopens the same window and its last finished list. **Clear finished** asks before removing all finished entries from the list. Automatic folder opening and automatic closing have separate switches under **Other Options**.
+## Getting started
 
-Copying a folder or several files gives the receiver a choice before adding them to the queue. A single clipboard file uses a temporary folder until you paste it. If you copy something else while waiting, **Copy again** puts the saved file back on the clipboard when you choose.
+### Choose how to run it
 
-[Transfer controls and recovery](docs/FILE_TRANSFERS.md) · [What changed in 1.2.2](docs/RELEASE_1.2.2.md)
+[Download the EXE](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest/download/MouseWithoutBorders.exe) on each PC and connect them to the same trusted network. You don’t need to install PowerToys or .NET separately.
 
-## Connect your PCs
-
-1. **Run the EXE on each PC.** Connect the PCs to the same trusted network. Choose **Run portable here** to keep settings beside the EXE, or **Install for me** for a per-user installation.
-2. **Use the same key on every PC.** In **Machine Setup**, select **New Key** on one PC. Check **Show text** and enter the key on the other PCs, matching capitalization.
-3. **Arrange your screens.** On each PC, check an empty tile, enter the other computer’s Windows device name, then drag the tiles to match your desk. Repeat for each additional PC. Select **Apply**.
-4. **Try switching.** Once the other PC shows **Connected**, move the pointer through the shared screen edge. Try typing and copying a line of text.
+When you first open the EXE, you’ll see two choices.
 
 <p align="center">
-  <img src="docs/images/machine-setup.png" width="730" alt="Machine Setup with a masked key and sample computers arranged in one row">
+  <a href="docs/images/welcome.png"><img src="docs/images/welcome.png" width="656" alt="First launch with Run portable here and Install for me, an install location, and optional sign-in and desktop shortcuts"></a>
 </p>
+
+| Choose | What happens |
+| --- | --- |
+| **Run portable here** | Runs from the current folder and saves settings beside the EXE. Pick a folder you can write to. You can skip the install options. |
+| **Install for me** | Copies the app into the folder you choose and adds it to your Windows Start menu. You can add a desktop shortcut and have it start when you sign in. |
+
+You can run it portably on one PC and install it on another. Each PC remembers its choice.
 
 <details>
-<summary>Portable or installed?</summary>
+<summary>Can I install my portable copy later?</summary>
 
-Both modes use the same EXE. A portable copy stores preferences in `MouseWithoutBorders.prefs.json` beside the EXE. Use a folder your Windows account can write to. Each PC needs its own preferences file, which contains its identity and the shared key.
-
-**Install for me** defaults to `%LOCALAPPDATA%\Programs\Mouse Without Borders`. You can choose a desktop shortcut and enable startup at sign-in. **Settings → Installation** lets you install a configured portable copy later, manage startup or uninstall an installed copy.
+Yes. Open **Settings → Installation → Install for me**. Your security key, computer layout, and preferences move with you.
 
 <p align="center">
-  <img src="docs/images/welcome.png" width="610" alt="First launch offers Run portable here and Install for me">
+  <a href="docs/images/portable-install.png"><img src="docs/images/portable-install.png" width="656" alt="Installing an existing portable copy while keeping its settings"></a>
 </p>
+
+The default install folder is `%LOCALAPPDATA%\Programs\Mouse Without Borders`. Once installed, use **Settings → Installation** to change **Start with Windows** or uninstall the app.
 
 </details>
 
-## Mouse movement on a busy network
+### Connect your PCs
 
-Each connection has its own input queue. While you control another PC, MWB paces file traffic for each destination and keeps a shared limit across transfers. Consecutive pointer positions can be combined when a connection falls behind. File transfers give input priority while you’re moving the mouse or typing.
+1. **Open Machine Setup.** On each PC, right-click the green icon near the Windows clock and choose **Settings**.
+2. **Share one security key.** On the first PC, click **New Key**, then **Show text**. Enter that same key on the other PCs, matching uppercase and lowercase. Keep it private.
+3. **Add the other computers.** On each PC, check an empty tile and enter the other PC’s Windows device name. Look at the tile marked **This computer** on that PC to find its name.
+4. **Match your desk.** Drag the tiles into the same order on each PC. If your laptop sits to the right of your desktop, put its tile on the right. Click **Apply** on each PC.
 
-With the default settings on two updated PCs, MWB uses UDP for absolute pointer movement and falls back to TCP if replies stop. **Clicks, drags, scrolling, typing and relative movement stay on TCP.**
+Once you see **Connected**, move the pointer through the shared edge. Move it back through the same edge to return.
 
-Open **Settings → Network** to see the last minute of round-trip times, recent queue peaks, TCP fallbacks, estimated UDP probe loss and file traffic. Select **Mini Log** for a separate diagnostic window. See [how to read the graph](docs/RELEASE_1.2.1.md#reading-the-network-tab).
+## Everyday use
+
+- **Switch and type.** Move to the other screen, click in a document, and start typing. You can start from either PC.
+- **Copy and paste.** Copy text or an image with **Ctrl+C**, move to the other PC, and press **Ctrl+V**.
+- **Jump back home.** If you’d like a shortcut, enable **Return to this PC** in **Settings → Other Options**. Press **Ctrl+Alt+Home** on that keyboard to bring control back.
+
+Right-click the green tray icon for **Settings**, **File Transfers**, **About**, or **Exit**. After you receive files, **Open last received folder** takes you straight to them.
+
+### File transfers
+
+Drag a file or folder across the screen edge and drop it into an open File Explorer folder. Drop it elsewhere to use the receiving PC’s default folder, initially `Desktop\MouseWithoutBorders`. The original stays where it was.
 
 <p align="center">
-  <img src="docs/images/network.png" width="730" alt="Network tab with a sample latency graph, UDP statistics and Mini Log">
-  <br><sub>Sample readings from the Windows UI tests.</sub>
+  <a href="docs/images/file-transfers.png"><img src="docs/images/file-transfers.png" width="760" alt="File Transfers showing outgoing and incoming folders, progress, and Open and Clear actions on completed files"></a>
+  <br><sub>Blue shows where you’re sending from. Green shows where incoming files are saved.</sub>
 </p>
 
-**Want a shortcut back to the PC in front of you?** Enable **Return to this PC** in **Other Options** on the PC with your keyboard. Press **Ctrl+Alt+Home** to bring control back. This shortcut is off by default and works independently of the other hotkeys.
+Choose **Open** to view a finished file or **Open folder** to find it in Explorer. For programs, scripts, shortcuts and unfamiliar file types, **Open** selects the file in Explorer.
 
-## Upgrading
+**Clear** removes a finished entry from the list and leaves the file on disk. Click anywhere during the countdown to keep the window open, or choose **File Transfers** in Settings to bring it back.
 
-Finish or cancel transfers and exit MWB from the tray on each PC. [Download the stable EXE](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest/download/MouseWithoutBorders.exe).
+Pick a different receiving folder in **Settings → Other Options**. See the [file transfer guide](docs/FILE_TRANSFERS.md) for pausing, resuming, and recovering interrupted copies.
 
-- For a **portable copy**, replace only `MouseWithoutBorders.exe` in its existing folder. Leave the preferences, transfer recovery files and backups in place.
-- For an **installed copy**, run the new EXE from a separate folder, choose **Install for me** and select your existing installation folder.
+<details>
+<summary>Curious about your connection?</summary>
 
-Open **Settings → About** to confirm **1.2.2**. This tab also has **Help / Project page** and **Check for updates**. Checking contacts GitHub only when you select it. You choose when to download and install the next version.
+Mouse Without Borders gives mouse and keyboard input priority while files are moving. **Settings → Network** shows how quickly each PC responds and how much file traffic is passing between them.
 
-You can upgrade one PC at a time from 1.1.1, 1.2.0 or 1.2.1. A connection to 1.1.1 uses TCP. For the drag fix, update the PC holding the files first, then the PC with your mouse. See the [upgrade and recovery notes](docs/RELEASE_1.2.2.md#upgrading).
+<p align="center">
+  <a href="docs/images/network.png"><img src="docs/images/network.png" width="730" alt="Network tab with a sample connection and a one-minute latency graph"></a>
+</p>
 
-## Troubleshooting
+[How to read the Network tab](docs/RELEASE_1.2.1.md#reading-the-network-tab)
 
-| If you see this | Try this |
-| --- | --- |
-| A PC won’t connect | Check the exact Windows names and shared key on each PC. If name lookup fails, see **IP Mappings**. |
-| The pointer lags during a copy | Compare the graph in **Network** with automatic UDP on and off. Busy Wi-Fi can still slow input. |
-| A transfer is paused after a restart | Reconnect both PCs and open **File Transfers**. Check the source and destination before choosing **Resume** or **Retry**. |
-| File transfers are unavailable | Check **Share Clipboard** and **Allow file transfers** under **Other Options** on both PCs. |
+</details>
 
-The EXE is unsigned, so Windows may show a SmartScreen prompt. This edition runs on the normal Windows desktop without a Windows service. It cannot control protected UAC prompts or the sign-in screen. Review logs for computer names, addresses and paths before sharing them.
+## Updating
 
-## Project
+Check **Settings → About → Check for updates** or visit [GitHub Releases](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest). Finish any transfers, then right-click the tray icon and choose **Exit**.
 
-[Development guide](docs/DEVELOPMENT.md) · [Windows builds](https://github.com/aeae1/MouseWithoutBorders-Portable/actions/workflows/build.yml) · [Project history](docs/README.md) · [Upstream changes](docs/UPSTREAM_SYNC.md) · [AI assistance](docs/AI_ASSISTANCE.md)
+- For a **portable copy**, replace only `MouseWithoutBorders.exe` in its existing folder.
+- For an **installed copy**, run the new EXE from a different folder, choose **Install for me**, and select the existing installation folder.
 
-[Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md)
+You can update one PC at a time. Leave each PC’s `MouseWithoutBorders.prefs.json` and recovery files in place. The preferences contain that PC’s identity and shared key.
 
-Derived from Microsoft PowerToys Mouse Without Borders under the [MIT License](LICENSE). Truong Do created Mouse Without Borders. Microsoft and the PowerToys contributors developed the upstream version. [Third-party notices](NOTICE.md) are included. This independent fork is maintained by `aeae1` with assistance from ChatGPT. Microsoft does not endorse or maintain this fork.
+## About this project
+
+This independent fork of Microsoft PowerToys Mouse Without Borders runs on the normal Windows desktop without a Windows service. Protected UAC prompts and the Windows sign-in screen are outside its control. The EXE is unsigned, so Windows may show a SmartScreen prompt.
+
+Truong Do created Mouse Without Borders. Microsoft and the PowerToys contributors developed the upstream version. This fork is maintained by `aeae1` with assistance from ChatGPT. Microsoft does not endorse or maintain this fork.
+
+[Project history](docs/README.md) · [Development](docs/DEVELOPMENT.md) · [Windows builds](https://github.com/aeae1/MouseWithoutBorders-Portable/actions/workflows/build.yml) · [Upstream changes](docs/UPSTREAM_SYNC.md) · [AI assistance](docs/AI_ASSISTANCE.md)
+
+[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [MIT license](LICENSE) · [Third-party notices](NOTICE.md)
