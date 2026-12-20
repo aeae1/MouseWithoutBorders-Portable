@@ -44,6 +44,32 @@ public sealed class TransferWindowTests
     private static Button ActionButton(Control form, string name) =>
         AllControls(form).OfType<Button>().Single(b => b.Text == name);
 
+    private static Control FileRow(Control window, string file) =>
+        AllControls(window).Single(c => c.Name == "transferName" && c.Visible && c.Text == file).Parent!;
+
+    private static Button ItemButton(Control row, string name) =>
+        row.Controls.OfType<Button>().Single(b => b.Name == name && b.Visible && b.Enabled);
+
+    private static void CheckFinishedRow(Control row)
+    {
+        var status = row.Controls["transferState"]!;
+        var open = ItemButton(row, "openTransferFile");
+        var clear = ItemButton(row, "clearTransferItem");
+        Assert.AreEqual("Open", open.Text);
+        Assert.AreEqual("Clear", clear.Text);
+        StringAssert.EndsWith(status.Text, "Completed");
+        Assert.IsTrue(status.Width >= TextRenderer.MeasureText(status.Text, status.Font).Width + 12,
+            "Completion text and check mark must fit without ellipsis.");
+        foreach (var button in new[] { open, clear })
+        {
+            Assert.IsTrue(row.ClientRectangle.Contains(button.Bounds), button.Text);
+            Assert.IsTrue(button.Width >= TextRenderer.MeasureText(button.Text, button.Font).Width, button.Text);
+            Assert.IsFalse(button.Bounds.IntersectsWith(status.Bounds));
+            Assert.IsFalse(button.Bounds.IntersectsWith(row.Controls["transferName"]!.Bounds));
+        }
+        Assert.IsFalse(open.Bounds.IntersectsWith(clear.Bounds));
+    }
+
     private static void Preview(System.Windows.Forms.Form form, string name)
     {
         var folder = Environment.GetEnvironmentVariable("MWB_SETTINGS_PREVIEWS");
@@ -93,6 +119,9 @@ public sealed class TransferWindowTests
                 Assert.IsFalse(AllControls(window).Any(c => c.Visible && c.Text == "Patio.jpg"));
                 StringAssert.Contains(window.Text, "2 active");
                 StringAssert.Contains(window.Text, "1 paused");
+                foreach (var name in new[] { "Workshop.step", "Bench drawings.zip", "Render.png" })
+                    Assert.IsFalse(FileRow(window, name).Controls.OfType<Button>()
+                        .Any(b => b.Visible && b.Name is "openTransferFile" or "clearTransferItem"), name);
                 Preview(window, "grouped");
                 ((Button)photos.Controls["foldLocation"]!).PerformClick();
                 Pump();
@@ -107,12 +136,7 @@ public sealed class TransferWindowTests
                 Assert.IsTrue(AllControls(window).OfType<TransferCountdown>().Single().Visible);
                 Assert.AreEqual(7, AllControls(window).Count(c => c.Name == "transferName" && c.Visible));
                 Assert.IsFalse(AllControls(window).OfType<ProgressBar>().Any(b => b.Visible));
-                foreach (var status in AllControls(window).Where(c => c.Name == "transferState"))
-                {
-                    StringAssert.EndsWith(status.Text, "Completed");
-                    Assert.IsTrue(status.Width >= TextRenderer.MeasureText(status.Text, status.Font).Width + 12,
-                        "Completion text and check mark must fit without ellipsis.");
-                }
+                foreach (var file in jobs) CheckFinishedRow(FileRow(window, file.Name));
                 Preview(window, "finished");
                 window.ApplyTheme(new TransferTheme(Dark: true, Contrast: false));
                 Pump();
@@ -128,6 +152,7 @@ public sealed class TransferWindowTests
     }
 
     [DataTestMethod]
+    [DataRow(100)]
     [DataRow(150)]
     [DataRow(200)]
     public async Task TransferPathsAndButtonsFitWithScaledTextAndGeometry(int scalePercent)
@@ -140,7 +165,7 @@ public sealed class TransferWindowTests
                 var job = new TransferJob { Peer = "STUDIO", Name = "Model.step", Source = @"D:\CAD\Work in progress\Model.step",
                     State = "Paused", Sending = true, Length = 200000, Bytes = 50000 };
                 var done = new TransferJob { Peer = "LAPTOP", Name = "Plans.pdf", Folder = @"D:\Design\Exports",
-                    State = "Completed", Length = 81920, Bytes = 81920 };
+                    Destination = @"D:\Design\Exports\Plans.pdf", State = "Completed", Length = 81920, Bytes = 81920 };
                 DurableTransfers.ConfigureForTests(Path.Combine(dir.FullName, "test.json"), job, done);
                 using var window = new TransferCenter(autoCloseFinished: () => false);
                 float scale = scalePercent / 100f;
@@ -150,7 +175,6 @@ public sealed class TransferWindowTests
                 window.Show(); Pump();
                 var bars = AllControls(window).OfType<TransferFolderBar>().ToArray();
                 Assert.AreEqual(2, bars.Length);
-                Preview(window, "scale-" + scalePercent);
                 foreach (var bar in bars)
                 {
                     var path = bar.Controls["transferPath"]!;
@@ -161,6 +185,67 @@ public sealed class TransferWindowTests
                 }
                 var resume = ActionButton(window, "Resume");
                 Assert.IsTrue(resume.Visible && resume.Width >= TextRenderer.MeasureText(resume.Text, text).Width);
+                ((Button)bars.Single(b => b.Target.Folder == done.Folder).Controls["foldLocation"]!).PerformClick();
+                Pump();
+                Preview(window, "scale-" + scalePercent);
+                CheckFinishedRow(FileRow(window, done.Name));
+            }
+            finally { DurableTransfers.ResetAfterTests(); dir.Delete(true); }
+        });
+    }
+
+    [TestMethod]
+    public async Task OpenAndClearAddressOneSavedCopyEvenAfterReopening()
+    {
+        await OnSta(() =>
+        {
+            var dir = Directory.CreateTempSubdirectory("MWB-item");
+            try
+            {
+                var first = new TransferJob { Name = "Plans.pdf", Peer = "PC", Folder = dir.FullName,
+                    Destination = Path.Combine(dir.FullName, "Plans.pdf"), State = "Completed", Order = 1 };
+                var second = new TransferJob { Name = first.Name, Peer = first.Peer, Folder = first.Folder,
+                    Destination = Path.Combine(dir.FullName, "Plans (1).pdf"), State = "Completed", Order = 2 };
+                var sent = new TransferJob { Name = "Frame.step", Peer = "PC", Sending = true,
+                    Source = Path.Combine(dir.FullName, "Frame.step"), State = "Completed", Order = 3 };
+                File.WriteAllText(first.Destination, "Original");
+                File.WriteAllText(second.Destination, "Copy");
+                File.WriteAllText(sent.Source, "Source");
+                DurableTransfers.ConfigureForTests(Path.Combine(dir.FullName, "journal.json"), first, second, sent);
+                int prompts = 0;
+                var opened = new List<string>();
+                using var window = new TransferCenter(autoCloseFinished: () => true,
+                    confirmClear: () => { prompts++; return false; }, openFile: opened.Add);
+                window.Show(); Pump();
+                Assert.AreEqual(0, opened.Count);
+                var openCopy = ItemButton(FileRow(window, "Plans (1).pdf"), "openTransferFile");
+                Assert.IsTrue(window.Controls.OfType<TransferCountdown>().Single().Visible);
+                Click(openCopy); openCopy.PerformClick();
+                ItemButton(FileRow(window, sent.Name), "openTransferFile").PerformClick();
+                Pump();
+                Assert.IsFalse(window.Controls.OfType<TransferCountdown>().Single().Visible);
+                CollectionAssert.AreEqual(new[] { second.Destination, sent.Source }, opened);
+
+                ItemButton(FileRow(window, first.Name), "clearTransferItem").PerformClick(); Pump();
+                Assert.IsTrue(first.Hidden);
+                Assert.IsFalse(second.Hidden || sent.Hidden);
+                Assert.IsFalse(AllControls(window).Any(c => c.Name == "transferName" && c.Text == first.Name));
+                Assert.AreEqual(second.Destination, AllControls(window).OfType<TransferFolderBar>()
+                    .Single(b => !b.Target.Sending).Target.Selection);
+                Assert.IsTrue(ActionButton(window, "Clear finished").Visible);
+                window.Close();
+                DurableTransfers.RunMaintenanceForTests();
+                Assert.AreSame(window, TransferCenter.Review()); Pump();
+                Assert.AreEqual(2, opened.Count, "Review must never launch a file.");
+                var saved = FileRow(window, "Plans (1).pdf");
+                ItemButton(saved, "openTransferFile").PerformClick();
+                Assert.AreEqual(second.Destination, opened.Last());
+                ItemButton(saved, "clearTransferItem").PerformClick(); Pump();
+                Assert.AreEqual(0, prompts, "Only the bulk action requests confirmation.");
+                Assert.AreEqual(sent.Name, AllControls(window).Single(c => c.Name == "transferName").Text);
+                Assert.AreEqual("Original", File.ReadAllText(first.Destination));
+                Assert.AreEqual("Copy", File.ReadAllText(second.Destination));
+                Assert.AreEqual("Source", File.ReadAllText(sent.Source));
             }
             finally { DurableTransfers.ResetAfterTests(); dir.Delete(true); }
         });
@@ -228,6 +313,8 @@ public sealed class TransferWindowTests
                 Assert.AreSame(window, TransferCenter.Review());
                 Assert.IsTrue(job.CleanupPending);
                 Assert.IsTrue(AllControls(window).Any(c => c.Visible && c.Text == job.Detail));
+                Assert.IsFalse(AllControls(window).OfType<Button>()
+                    .Any(b => b.Visible && b.Name is "openTransferFile" or "clearTransferItem"));
                 Assert.IsFalse(AllControls(window).OfType<TransferCountdown>().Single().Visible);
             }
             finally { DurableTransfers.ResetAfterTests(); dir.Delete(true); }
@@ -372,7 +459,8 @@ public sealed class TransferWindowTests
             using var session = new FileTransferSession("Report.txt", 512, false);
             session.SetReceivingFolder(@"C:\Users\Test\AppData\Local\MouseWithoutBorders\Clipboard", staging: true);
             bool enabled = false;
-            using var form = new TransferCenter(autoCloseFinished: () => enabled);
+            var opened = new List<string>();
+            using var form = new TransferCenter(autoCloseFinished: () => enabled, confirmClear: () => false, openFile: opened.Add);
             form.Show();
             Assert.AreSame(form, TransferCenter.ShowClipboard(new[] { session }));
             session.Report(512);
@@ -393,6 +481,13 @@ public sealed class TransferWindowTests
             Assert.IsFalse(timer.Visible);
             Assert.AreEqual(string.Empty, timer.Text);
             Assert.IsFalse(AllControls(form).OfType<Button>().Any(b => b.Visible && b.Text is "Close" or "Keep open" or "Cancel all"));
+            var row = FileRow(form, session.DisplayName);
+            Assert.AreEqual(0, opened.Count);
+            ItemButton(row, "openTransferFile").PerformClick();
+            Assert.AreEqual(location.Target.Selection, opened.Single());
+            ItemButton(row, "clearTransferItem").PerformClick(); Pump();
+            Assert.IsFalse(AllControls(form).Any(c => c.Name == "transferName"));
+            Assert.IsFalse(ActionButton(form, "Clear finished").Visible);
         });
     }
 
@@ -542,7 +637,8 @@ public sealed class TransferWindowTests
                 var child = new TransferJob { GroupId = group, RelativePath = "Part.step", Name = "Part.step", Peer = "PC",
                     Length = 100, Bytes = 100, State = "Completed", Source = @"D:\Designs\Part.step", Sending = true };
                 DurableTransfers.ConfigureForTests(Path.Combine(dir.FullName, "folder.json"), root, child);
-                using var window = new TransferCenter(autoCloseFinished: () => true);
+                var opened = new List<string>();
+                using var window = new TransferCenter(autoCloseFinished: () => true, confirmClear: () => false, openFile: opened.Add);
                 window.Show(); Pump();
                 var arrow = AllControls(window).OfType<Button>().Single(b => b.AccessibleName == "Expand or collapse folder");
                 arrow.PerformClick();
@@ -560,6 +656,16 @@ public sealed class TransferWindowTests
                 Assert.IsTrue(bars.All(b => !b.Visible && b.Value == 1000));
                 Assert.IsTrue(AllControls(window).Any(c => c.Visible && c.Text.Contains("Part.step")));
                 Preview(window, "folder");
+                Assert.IsTrue(AllControls(window).Single(c => c.Name == "openTransferFolder").Visible);
+                var open = AllControls(window).OfType<Button>().Single(b => b.Name == "openTransferFile" && b.Visible);
+                Assert.AreSame(FileRow(window, child.Name), open.Parent, "The folder already has Open folder.");
+                open.PerformClick();
+                Assert.AreEqual(child.Source, opened.Single());
+                var clear = AllControls(window).OfType<Button>().Single(b => b.Name == "clearTransferItem" && b.Visible);
+                Assert.AreSame(arrow.Parent, clear.Parent, "A completed folder clears as one group.");
+                clear.PerformClick(); Pump();
+                Assert.IsFalse(AllControls(window).OfType<ProgressBar>().Any());
+                Assert.IsFalse(ActionButton(window, "Clear finished").Visible);
             }
             finally { DurableTransfers.ResetAfterTests(); dir.Delete(true); }
         });

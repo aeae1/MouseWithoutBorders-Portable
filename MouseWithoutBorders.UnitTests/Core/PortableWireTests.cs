@@ -174,6 +174,9 @@ public sealed class PortableWireTests
     [TestMethod]
     public void ExchangeFramesWithPortable120() => ExchangeFrames("MWB_COMPAT_120_DLL", new Version(1, 2, 0, 0));
 
+    [TestMethod]
+    public void ExchangeFramesWithPortable121() => ExchangeFrames("MWB_COMPAT_121_DLL", new Version(1, 2, 1, 0));
+
     private static void ExchangeFrames(string variable, Version version)
     {
         string? path = Environment.GetEnvironmentVariable(variable);
@@ -192,7 +195,7 @@ public sealed class PortableWireTests
             Assert.AreEqual(version, assembly.GetName().Version);
             const BindingFlags hidden = BindingFlags.NonPublic | BindingFlags.Static;
             Type Old(string name) => assembly.GetType("MouseWithoutBorders." + name, true)!;
-            if (version.Minor == 2) ComparePrefixReads(Old("Core.TransferJournal"));
+            if (version == new Version(1, 2, 0, 0)) ComparePrefixReads(Old("Core.TransferJournal"));
             var crypto = Old("Core.Encryption");
             Encryption.InitEncryption();
             Encryption.MyKey = Encryption.CreateRandomKey();

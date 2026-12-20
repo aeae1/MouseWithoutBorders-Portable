@@ -245,22 +245,48 @@ internal static partial class DurableTransfers
 
     internal static void ClearFinished() => HideFinished(dismiss: false);
 
+    internal static bool CanClearFinished(TransferJob job) => job.Terminal && !job.Running && !job.CleanupPending
+        && !job.Declaring && !job.CommandRunning && job.PendingAction == null;
+
+    // A live folder row is one unit, even when only some of its children are
+    // on screen. Never act on a detached history snapshot or a stale UI row.
+    internal static bool ClearFinishedItem(TransferJob job)
+    {
+        lock (Sync)
+        {
+            if (journal == null || stopping || job == null || job.Hidden || !journal.Jobs.Contains(job)) return false;
+            var members = job.GroupId == null ? new[] { job } : journal.Jobs.Where(j => j.GroupId == job.GroupId
+                && j.Sending == job.Sending && j.Offer == job.Offer && SamePeer(j.Peer, job.Peer)).ToArray();
+            if (!members.All(CanClearFinished) || journal.Groups.Any(g => g.Id == job.GroupId && g.CleanupPending))
+                return false;
+            HideRows(members.Where(j => !j.Hidden).ToArray());
+            return true;
+        }
+    }
+
+    // Caller holds Sync. Only visible rows enter this transaction. Maintenance
+    // keeps the original transfer identities until it can store their receipts.
+    private static void HideRows(TransferJob[] changed)
+    {
+        foreach (var job in changed) job.Hidden = true;
+        try { Save(); }
+        catch
+        {
+            foreach (var job in changed) job.Hidden = false;
+            throw;
+        }
+    }
+
     private static void HideFinished(bool dismiss)
     {
         lock (Sync)
         {
             if (journal != null)
             {
-                var changed = journal.Jobs.Where(j => !j.Hidden && j.Terminal && !j.Running && !j.CleanupPending
-                    && (dismiss || (!j.Declaring && !j.CommandRunning && j.PendingAction == null
-                        && !journal.Groups.Any(g => g.Id == j.GroupId && g.CleanupPending)))).ToArray();
-                foreach (var job in changed) job.Hidden = true;
-                try { Save(); }
-                catch
-                {
-                    foreach (var job in changed) job.Hidden = false;
-                    throw;
-                }
+                var changed = journal.Jobs.Where(j => !j.Hidden && (dismiss
+                    ? j.Terminal && !j.Running && !j.CleanupPending
+                    : CanClearFinished(j) && !journal.Groups.Any(g => g.Id == j.GroupId && g.CleanupPending))).ToArray();
+                HideRows(changed);
             }
             foreach (var p in preparations.Where(p => p.Finished)) p.Hidden = true;
         }

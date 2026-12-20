@@ -112,6 +112,13 @@ internal sealed class ClipboardTransfers
         foreach (var item in Entries.Values) item.Live?.Cancel();
     }
 
+    internal bool ClearFinishedItem(string id)
+    {
+        if (!Entries.TryGetValue(id, out var entry) || entry.Live != null || !entry.Finished) return false;
+        retained.Remove(id);
+        return Entries.Remove(id);
+    }
+
     internal void ClearFinished()
     {
         foreach (var id in Entries.Where(p => p.Value.Live == null).Select(p => p.Key).ToArray()) Entries.Remove(id);

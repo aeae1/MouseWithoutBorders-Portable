@@ -39,9 +39,9 @@ def inspect(data):
 
 def verify(data, compressed):
     files = inspect(data)
-    stable_size = 53_767_687  # 1.2.0 self-contained x64
+    stable_size = 53_795_428  # 1.2.1 self-contained x64
     delta = len(data) - stable_size
-    print(f"Executable: {len(data):,} bytes ({delta:+,} from 1.2.0)")
+    print(f"Executable: {len(data):,} bytes ({delta:+,} from 1.2.1)")
     if delta > 1_000_000:
         print("::warning::The self-contained EXE grew by more than 1 MB. Review the bundle entries.")
     mandatory = {"MouseWithoutBorders.dll", "System.Private.CoreLib.dll", "System.Windows.Forms.dll",

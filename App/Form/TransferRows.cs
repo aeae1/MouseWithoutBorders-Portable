@@ -21,6 +21,9 @@ internal sealed partial class TransferCenter
         protected readonly ToolTip Tips = new();
         protected readonly TransferMeter Progress = new();
         protected readonly Button Pause = new CommandButton(), Cancel = new CommandButton { Text = "Cancel" };
+        private readonly Button openFile = new() { Name = "openTransferFile", Text = "Open", Visible = false };
+        private readonly Button clearItem = new() { Name = "clearTransferItem", Text = "Clear", Visible = false };
+        private string localPath;
         protected readonly TransferArrowButton Up = new(true), Down = new(false);
         protected readonly PictureBox IconBox = new() { SizeMode = PictureBoxSizeMode.Zoom };
         protected readonly TransferIconCache Icons;
@@ -36,10 +39,22 @@ internal sealed partial class TransferCenter
             this.group = group;
             Icons = icons;
             Margin = new Padding(10, 0, 10, 0);
-            Controls.AddRange(new Control[] { IconBox, Progress, Pause, Up, Down, Cancel });
+            Controls.AddRange(new Control[] { IconBox, Progress, Pause, Up, Down, Cancel, openFile, clearItem });
             Up.Click += (_, _) => MoveInQueue(true);
             Down.Click += (_, _) => MoveInQueue(false);
             Tips.SetToolTip(Cancel, group ? "Cancel the unfinished items in this folder" : "Cancel this transfer");
+            Tips.SetToolTip(clearItem, group ? "Remove this folder from the list. Keep all files." : "Remove this entry from the list. Keep the file.");
+            clearItem.Click += (_, _) =>
+            {
+                if (showClear && FindForm() is TransferCenter center) center.ClearItem(Item);
+            };
+            openFile.Click += (_, _) =>
+            {
+                if (!showOpen || FindForm() is not TransferCenter center) return;
+                center.countdown.KeepOpen();
+                center.TopMost = false;
+                TransferAction(() => center.openFile(localPath));
+            };
             DpiChangedAfterParent += (_, _) => Fit();
             FontChanged += (_, _) => Fit();
             SizeChanged += (_, _) => Fit();
@@ -51,8 +66,9 @@ internal sealed partial class TransferCenter
             catch (Exception e) { MessageBox.Show(this, e.Message, "Queue changed"); }
         }
 
-        private bool showPause, showCancel, showUp, showDown;
-        protected void Commands((string Up, string Down) neighbors, string action, bool canCancel, bool live)
+        private bool showPause, showCancel, showUp, showDown, showOpen, showClear;
+        protected void Commands((string Up, string Down) neighbors, string action, bool canCancel, bool live,
+            bool canClear, string file = null)
         {
             adjacent = neighbors;
             if (action != null && Pause.Text != action)
@@ -62,6 +78,18 @@ internal sealed partial class TransferCenter
             }
             Pause.Visible = showPause = !Folded && action != null;
             Cancel.Visible = showCancel = !Folded && canCancel;
+            clearItem.Visible = showClear = !Folded && canClear;
+            if (localPath != file)
+            {
+                localPath = TransferFileOpen.Available(file) ? file : null;
+                if (localPath != null)
+                {
+                    var verb = TransferFileOpen.SelectOnly(localPath) ? "Show in Explorer" : Item.Sending ? "Open original" : "Open saved file";
+                    Tips.SetToolTip(openFile, verb + Environment.NewLine + localPath);
+                    openFile.AccessibleName = verb + " " + Path.GetFileName(localPath);
+                }
+            }
+            openFile.Visible = showOpen = !Folded && localPath != null;
             bool arrows = !Folded && live && (neighbors.Up != null || neighbors.Down != null);
             Up.Visible = showUp = arrows && neighbors.Up != null;
             Down.Visible = showDown = arrows && neighbors.Down != null;
@@ -84,6 +112,8 @@ internal sealed partial class TransferCenter
                 ForeColor = palette.Text;
                 foreach (var button in Controls.OfType<Button>())
                     palette.Style(button, button == Pause || button.Text is "Previous 100" or "Next 100");
+                openFile.ForeColor = palette.Blue;
+                clearItem.ForeColor = palette.Secondary;
             }
             Folded = summary.Length > 0;
             if (routeCounts == null) { route?.Dispose(); route = null; }
@@ -132,10 +162,14 @@ internal sealed partial class TransferCenter
             int gap = U(4), x = Width;
             void Place(Button button, bool show)
             {
-                int width = button == Pause && Pause.Text != "Pause" ? ButtonWidth(Pause, Pause.Text) : height;
+                if (!show) return;
+                int width = button == openFile || button == clearItem || (button == Pause && Pause.Text != "Pause")
+                    ? ButtonWidth(button, button.Text) : height;
                 button.SetBounds(x - width, top, width, height);
-                if (show) x -= width + gap;
+                x -= width + gap;
             }
+            Place(clearItem, showClear);
+            Place(openFile, showOpen);
             Place(Cancel, showCancel);
             Place(Pause, showPause);
             Place(Down, showDown);
@@ -294,7 +328,8 @@ internal sealed partial class TransferCenter
             var unfinished = jobs.Where(j => !j.Terminal).ToArray();
             finished = unfinished.Length == 0;
             var action = unfinished.All(j => j.State is "Paused" or "Error") ? "Resume" : "Pause";
-            Commands(adjacent, finished ? null : action, !finished, !finished);
+            Commands(adjacent, finished ? null : action, !finished, !finished,
+                finished && group?.CleanupPending != true && jobs.All(DurableTransfers.CanClearFinished));
             Progress.PaintValue(Math.Clamp(value, 0, complete == jobs.Length ? 1000 : 999), issues > 0 ? Palette.Error : action == "Resume" ? Palette.Amber : Palette.Fill, Palette);
             Progress.Visible = !Folded && !finished;
             Items.Visible = !Folded && Expanded;
@@ -344,13 +379,17 @@ internal sealed partial class TransferCenter
             int right = LayoutCommands(mid - h / 2, h);
             IconBox.SetBounds(0, mid - icon / 2, icon, icon);
             int left = IconBox.Right + gap, width = Math.Max(20, right - left - gap);
-            // The check mark may come from a wider Windows fallback font.
-            // Allow room for it and the full localized size and status.
-            int statusWidth = compact ? Math.Min(width * 2 / 3, Math.Max(U(210),
-                TextRenderer.MeasureText(status.Text, Font).Width + U(30))) : width;
-            title.SetBounds(left, top, compact ? width - statusWidth : width, compact ? textHeight : line);
-            status.SetBounds(compact ? right - statusWidth : left, compact ? top : top + line, statusWidth, compact ? textHeight : line);
+            // At narrow widths or high text scaling, move the whole status
+            // below the buttons instead of clipping the size or check mark.
+            int measure = compact ? TextRenderer.MeasureText(status.Text, Font).Width + U(30) : 0;
+            bool inline = compact && width >= measure + U(100);
+            int statusWidth = inline ? Math.Max(measure, Math.Min(U(210), width - U(100))) : width;
+            title.SetBounds(left, top, inline ? width - statusWidth : width, compact ? textHeight : line);
+            status.TextAlign = inline ? ContentAlignment.MiddleRight : ContentAlignment.MiddleLeft;
+            status.SetBounds(inline ? right - statusWidth : left, inline ? top : title.Bottom,
+                compact && !inline ? Width - left : statusWidth, inline ? textHeight : line);
             y = top + textHeight;
+            if (compact && !inline) y += line;
             if (detail.Text.Length > 0)
             {
                 detail.SetBounds(left, y, Math.Max(20, Width - left), line);
@@ -374,7 +413,11 @@ internal sealed partial class TransferCenter
             bool problem = job.State is "Error" or "Skipped" || (done && !success && job.State != "Cancelled");
             string action = clip != null ? clip.CanCopy ? "Copy again" : null :
                 done ? null : job.State == "Error" ? "Retry" : job.State == "Paused" ? "Resume" : "Pause";
-            Commands(adjacent, action, clip?.CanCancel ?? !done, clip == null && !done);
+            bool settled = clip != null ? done && clip.Live == null : DurableTransfers.CanClearFinished(job);
+            string path = settled && !job.IsDirectory && (success || clip?.CanCopy == true)
+                ? clip != null ? clip.Location.Selection : job.Sending ? job.Source : job.Destination : null;
+            Commands(adjacent, action, clip?.CanCancel ?? !done, clip == null && !done,
+                settled && job.GroupId == null, path);
             string state = job.State switch
             {
                 "Preparing" => "Checking source",
@@ -397,7 +440,6 @@ internal sealed partial class TransferCenter
             }
             if (job.PendingAction != null) text += job.PendingAction == "cancel" ? " · Confirming cancellation…" : " · Updating other PC…";
             UpdateLabel(status, text);
-            status.TextAlign = compact ? ContentAlignment.MiddleRight : ContentAlignment.MiddleLeft;
             status.ForeColor = problem ? Palette.Error : paused ? Palette.Amber : success ? Palette.Green : Palette.Secondary;
             string more = job.CleanupPending ? (job.Detail.Length > 0 ? job.Detail : "Removing temporary data…") :
                 job.Error.Length > 0 ? job.Error : job.PendingAction != null ? job.Detail : "";

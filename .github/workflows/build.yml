@@ -72,6 +72,21 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Reference build failed' }
           $assembly = Get-Item "$reference\artifacts\app\x64\Release\MouseWithoutBorders.dll"
           "MWB_COMPAT_120_DLL=$($assembly.FullName)" >> $env:GITHUB_ENV
+      - name: Read the released 1.2.1 source for compatibility tests
+        uses: actions/checkout@v4
+        with:
+          ref: b5e8f5296a204070312438f55a785b929021ec14
+          path: .compat
+          persist-credentials: false
+      - name: Build the 1.2.1 reference in isolation
+        shell: pwsh
+        run: |
+          $reference = Join-Path $env:RUNNER_TEMP 'reference121'
+          Move-Item .compat $reference
+          msbuild "$reference\App\MouseWithoutBorders.csproj" /restore /m /v:minimal /p:Configuration=Release /p:Platform=x64 /p:SelfContained=false
+          if ($LASTEXITCODE -ne 0) { throw 'Reference build failed' }
+          $assembly = Get-Item "$reference\artifacts\app\x64\Release\MouseWithoutBorders.dll"
+          "MWB_COMPAT_121_DLL=$($assembly.FullName)" >> $env:GITHUB_ENV
       - name: Build and test
         env:
           MWB_EXPLORER_SMOKE: ${{ runner.environment }}

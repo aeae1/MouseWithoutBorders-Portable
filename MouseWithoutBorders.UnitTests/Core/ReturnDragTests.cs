@@ -73,6 +73,18 @@ public sealed class ReturnDragTests
     }
 
     [TestMethod]
+    public void HookKeepsPhysicalReleasePointAfterButtonStateWasCleared()
+    {
+        var reply = Probe();
+        Drag.MouseDown = false;
+        Drag.DragDropStep09(WM.WM_LBUTTONUP, Point.Empty, fromPeer: true);
+        Drag.DragDropStep09(WM.WM_LBUTTONUP, Target.Point);
+        Assert.IsTrue(Drag.TryBeginDrop(reply, now + 99, out _, out var release));
+        Assert.AreEqual(Target.Point, release!.Value.Point);
+        Assert.IsFalse(Drag.IsDropping);
+    }
+
+    [TestMethod]
     public void NormalReplyWaitsForThePhysicalUpAndIgnoresOtherPeerInput()
     {
         var reply = Probe();

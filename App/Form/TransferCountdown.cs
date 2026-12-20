@@ -71,7 +71,7 @@ internal sealed class TransferCountdown : Label, IMessageFilter
         pinned = false;
     }
 
-    private void KeepOpen()
+    internal void KeepOpen()
     {
         if (!started.HasValue) return;
         Application.RemoveMessageFilter(this);

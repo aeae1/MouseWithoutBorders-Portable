@@ -35,6 +35,16 @@ internal sealed class TransferHistory
         Groups.Clear();
         TransferExplorer.ForgetLastFolder();
     }
+
+    internal bool ClearItem(TransferJob item)
+    {
+        // The displayed snapshot may outlive the durable queue and its receipts.
+        if (!Jobs.Contains(item)) return false;
+        var root = DurableTransfers.QueueRoot(item);
+        Jobs = Jobs.Where(j => DurableTransfers.QueueRoot(j) != root).ToArray();
+        Groups.Remove(root);
+        return true;
+    }
 }
 
 internal static class TransferPrompts

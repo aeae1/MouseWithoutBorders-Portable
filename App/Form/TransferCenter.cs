@@ -33,6 +33,7 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
     private readonly Button pause = new() { Text = "Pause all", AutoSize = true };
     private readonly Button clear = new() { Text = "Clear finished", AutoSize = true };
     private readonly ClipboardTransfers clipboard = new();
+    private readonly Action<string> openFile;
     private bool reviewing;
     private bool confirming;
     private bool closingCancelled;
@@ -43,8 +44,10 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
     private readonly Button previous = new() { Text = "Previous", AutoSize = true };
     private readonly Button next = new() { Text = "Next", AutoSize = true };
 
-    internal TransferCenter(Func<bool> confirmCancellation = null, Func<bool> autoCloseFinished = null, Func<bool> confirmClear = null)
+    internal TransferCenter(Func<bool> confirmCancellation = null, Func<bool> autoCloseFinished = null, Func<bool> confirmClear = null,
+        Action<string> openFile = null)
     {
+        this.openFile = openFile ?? TransferFileOpen.Open;
         Text = "File Transfers — Mouse Without Borders";
         AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(782, 652); MinimumSize = new Size(625, 315); StartPosition = FormStartPosition.CenterScreen;
@@ -209,6 +212,31 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
     private static bool HasFinishedEntries() =>
         DurableTransfers.Jobs.Any(j => !j.Hidden && j.Terminal) ||
         DurableTransfers.Preparations.Any(p => !p.Hidden && p.Finished);
+
+    private void ClearItem(TransferJob item)
+    {
+        countdown.KeepOpen();
+        TransferAction(() =>
+        {
+            bool cleared = clipboard.Entries.TryGetValue(item.Id, out var clip)
+                ? clipboard.ClearFinishedItem(item.Id)
+                : history.ClearItem(item) || DurableTransfers.ClearFinishedItem(item);
+            if (!cleared) return;
+            // Keep the tray shortcut while another saved copy still points there.
+            if (!item.Sending && item.State == "Completed" && TransferExplorer.LastFolder is { } last)
+            {
+                bool Matches(TransferLocation location) => !location.Sending && !location.Staging &&
+                    string.Equals(location.Folder, last, StringComparison.OrdinalIgnoreCase);
+                if (Matches(clip?.Location ?? TransferLocation.ForJob(item)) &&
+                    !clipboard.Entries.Values.Any(c => c.Succeeded && Matches(c.Location)) &&
+                    !DurableTransfers.Jobs.Concat(history.Jobs).Any(j => !j.Hidden && j.State == "Completed" &&
+                        string.IsNullOrEmpty(j.RelativePath) && Matches(TransferLocation.ForJob(j))))
+                    TransferExplorer.ForgetLastFolder();
+            }
+            titleClock.Reset();
+        });
+        RefreshRows(true);
+    }
 
     private void DismissList()
     {
