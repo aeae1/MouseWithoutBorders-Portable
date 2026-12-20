@@ -62,6 +62,7 @@ internal sealed class LiteHub
         }
         // An input release might have been queued on the lost connection.
         // Return control even when the standby is already usable.
+        if (!Connected(link.Peer)) DragDrop.CancelPendingReturn(link.Peer);
         if (link.SentInput && ReferenceEquals(Common.Sk?.Hub, this)) ReturnLocal(link.Peer);
     }
 
@@ -121,6 +122,8 @@ internal sealed class HeldInput
         WM.WM_XBUTTONDOWN or WM.WM_XBUTTONUP => m.WheelDelta == 1 ? 4 : 5,
         _ => 0,
     };
+    internal bool LeftDown => buttons.ContainsKey(1);
+    internal void TakeLeft() => buttons.Remove(1);
     internal static bool Down(int flag) => flag is WM.WM_LBUTTONDOWN or WM.WM_RBUTTONDOWN or WM.WM_MBUTTONDOWN or WM.WM_XBUTTONDOWN;
     private object source;
     internal bool OwnedBy(object stream) => source != null && ReferenceEquals(source, stream);

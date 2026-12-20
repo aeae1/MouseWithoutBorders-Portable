@@ -186,6 +186,7 @@ internal static class Event
         else
         {
             ID previous = Common.DesMachineID;
+            if (newDesMachineID != Common.MachineID) DragDrop.CancelPendingReturn();
             MachineStuff.newDesMachineID = newDesMachineID;
             MachineStuff.SwitchLocation.X = desMachineXY.X;
             MachineStuff.SwitchLocation.Y = desMachineXY.Y;

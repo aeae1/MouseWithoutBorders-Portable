@@ -126,6 +126,7 @@ namespace MouseWithoutBorders
         void SendDragFile(string fileName);
 
         void SendDragFiles(string[] fileNames);
+        void CaptureRemoteDrag(int ticket, string[] paths);
 
         void SendClipboardData(ByteArrayOrString data, bool isFilePath);
         void PublishCopy(ByteArrayOrString data, uint sequence);
@@ -157,6 +158,8 @@ namespace MouseWithoutBorders
                 }
             }
         }
+
+        public void CaptureRemoteDrag(int ticket, string[] paths) => DragDrop.RemoteFiles(ticket, paths);
 
         public void SendDragFiles(string[] fileNames)
         {
@@ -648,5 +651,6 @@ namespace MouseWithoutBorders
     internal sealed class SharedConst
     {
         internal const int QUIT_CMD = 0x409;
+        internal const int END_REMOTE_DRAG = 0x40A;
     }
 }

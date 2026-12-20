@@ -1024,6 +1024,7 @@ internal static class MachineStuff
         if (previous == id && NewDesMachineID == id) return true;
         if (byShortcut) InitAndCleanup.ReleaseAllKeys();
         if (previous != id) ReleasePreviousInput(previous);
+        if (id != Common.MachineID) DragDrop.CancelPendingReturn();
         NewDesMachineID = id;
         Event.CompleteSwitch(previous, id, handoff: byShortcut);
         SwitchLocation.X = Event.XY_BY_PIXEL + primaryScreenBounds.Left + ((primaryScreenBounds.Right - primaryScreenBounds.Left) / 2);
@@ -1056,6 +1057,7 @@ internal static class MachineStuff
         }
 
         ID previous = Common.DesMachineID;
+        if (multipleMode) DragDrop.CancelPendingReturn();
         NewDesMachineID = Common.DesMachineID = next;
         SwitchLocation.Count = 0;
         if (previous != next) ReleasePreviousInput(previous);

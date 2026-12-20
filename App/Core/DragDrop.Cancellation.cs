@@ -23,9 +23,24 @@ internal static partial class DragDrop
     {
         lock (cancelSync)
         {
-            if (message == WM.WM_LBUTTONDOWN) { dragCancelledUntilPress = false; consumeLeftUp = false; return false; }
+            if (message == WM.WM_LBUTTONDOWN)
+            {
+                pendingReturn = null;
+                dragCancelledUntilPress = consumeLeftUp = false;
+                return false;
+            }
             if (message == WM.WM_RBUTTONUP && consumeRightUp) { consumeRightUp = false; return true; }
             if (message == WM.WM_LBUTTONUP && consumeLeftUp) { consumeLeftUp = false; MouseDown = false; return true; }
+            if (message == WM.WM_RBUTTONDOWN && pendingReturn is { } probe)
+            {
+                pendingReturn = null;
+                if (probe.Released.HasValue || Environment.TickCount64 >= probe.Deadline) return false;
+                // No offer exists here yet. Invalidating its token prevents a
+                // delayed begin without sending a cancellation for another file.
+                dragCancelledUntilPress = consumeRightUp = consumeLeftUp = true;
+                MouseDown = false;
+                return true;
+            }
             if (message != WM.WM_RBUTTONDOWN || (!IsDragging && !IsDropping)) return false;
             int offer = IsDragging ? offeredFiles : incomingFiles;
             ID source = IsDragging ? Common.MachineID : incomingFileSource;
@@ -76,6 +91,8 @@ internal static partial class DragDrop
     private static void ClearCancelledDrag(Action hide)
     {
         if (IsDragging && offeredFiles != 0) QueuedFileTransfer.RevokeOffer(offeredFiles);
+        pendingReturn = null;
+        returningHere = false;
         IsDragging = IsDropping = false;
         offeredFiles = incomingFiles = 0; incomingFileSource = ID.NONE;
         MouseDown = false; DragMachine = ID.NONE; MachineStuff.dropMachineID = ID.NONE;
@@ -115,6 +132,8 @@ internal static partial class DragDrop
     {
         lock (cancelSync)
         {
+            pendingReturn = null;
+            returningHere = false;
             cancelledDrags.Clear(); consumeLeftUp = consumeRightUp = dragCancelledUntilPress = false;
             IsDragging = sending; IsDropping = !sending;
             offeredFiles = sending ? offer : 0; incomingFiles = sending ? 0 : offer; incomingFileSource = source;
@@ -124,6 +143,8 @@ internal static partial class DragDrop
     {
         lock (cancelSync)
         {
+            pendingReturn = null;
+            returningHere = false;
             cancelledDrags.Clear(); consumeLeftUp = consumeRightUp = dragCancelledUntilPress = false;
             IsDragging = IsDropping = MouseDown = false; offeredFiles = incomingFiles = 0; incomingFileSource = ID.NONE;
         }

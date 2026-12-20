@@ -154,6 +154,8 @@ internal sealed class PacketWindow
     // Positive stamps are UDP, negative stamps are TCP, zero means no movement yet.
     internal long LastMotionSent, LastMotionReceived, DisabledPositions;
     internal readonly object Gate = new();
+    internal readonly RemoteDrag Drag;
+    internal PacketWindow() => Drag = new RemoteDrag(Gate);
     private readonly HashSet<int> seen = new();
     private int newest;
     private int? lastInput;

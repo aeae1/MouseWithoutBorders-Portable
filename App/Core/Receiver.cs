@@ -192,7 +192,7 @@ internal static class Receiver
                 }
 
                 DragDrop.DragDropStep01(package.Md.dwFlags);
-                DragDrop.DragDropStep09(package.Md.dwFlags, lastXY);
+                DragDrop.DragDropStep09(package.Md.dwFlags, lastXY, fromPeer: true);
                 break;
 
             case PackageType.NextMachine:
@@ -207,7 +207,10 @@ internal static class Receiver
 
             case PackageType.ExplorerDragDrop:
                 Package.PackageReceived.ExplorerDragDrop++;
-                DragDrop.DragDropStep03(package);
+                if (tcp?.Link != null && !DragDrop.IsDropping)
+                    tcp.Link.RequestDrag(package);
+                else
+                    DragDrop.DragDropStep03(package);
                 break;
 
             case PackageType.Heartbeat:
@@ -371,7 +374,7 @@ internal static class Receiver
 
             case PackageType.ClipboardDragDropEnd:
                 Package.PackageReceived.ClipboardDragDropEnd++;
-                if (!DragDrop.ReceiveDragCancellation(package)) DragDrop.DragDropStep12();
+                if (!DragDrop.ReceiveDragCancellation(package)) DragDrop.DragDropStep12(package.Src);
                 break;
 
             case PackageType.ClipboardText:

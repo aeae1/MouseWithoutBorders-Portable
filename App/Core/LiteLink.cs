@@ -107,6 +107,7 @@ internal sealed class LiteLink
         lock (Received.Gate)
         {
             if (Received.Held.OwnedBy(tcp)) Release();
+            Received.Drag.Disconnect(tcp);
         }
     }
 
@@ -158,20 +159,54 @@ internal sealed class LiteLink
     internal static bool Barrier(PackageType type) => type is PackageType.Mouse or PackageType.Keyboard or PackageType.HideMouse
         or PackageType.MachineSwitched or PackageType.NextMachine or PackageType.ByeBye;
 
+    internal void RequestDrag(DATA packet)
+    {
+        if (packet.Des != Common.MachineID || packet.Src is ID.NONE or ID.ALL ||
+            !Setting.Values.TransferFile || !Setting.Values.ShareClipboard ||
+            Common.RunOnLogonDesktop || Common.RunOnScrSaverDesktop) return;
+        lock (Received.Gate)
+        {
+            if (Alive && Received.Held.LeftDown && DragDrop.MouseDown)
+                Received.Drag.Arm(packet, Environment.TickCount64, tcp);
+        }
+    }
+
+    private void FinishDrag(bool hide)
+    {
+        try { InputSimulation.MouseUp(); }
+        finally
+        {
+            DragDrop.DragDropStep01(WM.WM_LBUTTONUP);
+            if (hide && Alive) Receiver.Deliver(new DATA { Type = PackageType.HideMouse, Src = Peer, Des = Common.MachineID }, tcp);
+        }
+    }
+
     internal void Receive(DATA packet)
     {
         lock (Received.Gate)
         {
             if (!Alive || !Received.Accept(packet.Id, true)) return;
             long now = Environment.TickCount64;
+            if (packet.Type is PackageType.Mouse or PackageType.Keyboard &&
+                packet.Des != Common.MachineID && packet.Des != ID.ALL) return;
+            if (packet.Type != PackageType.HideMouse) Received.Drag.Interrupt();
             bool followed = Received.Motion.Checkpoint(tcp, packet, now, out var position);
             if (packet.Type is PackageType.Mouse or PackageType.Keyboard)
             {
-                if (packet.Des != Common.MachineID && packet.Des != ID.ALL) return;
                 LinkMetrics.Input(packet.Type);
                 Received.Held.Track(packet, tcp);
             }
-            if (packet.Type is PackageType.HideMouse or PackageType.ByeBye) Release();
+            if (packet.Type == PackageType.HideMouse)
+            {
+                int ticket = Received.Drag.Begin(Received.Held, now, FinishDrag);
+                Release();
+                if (ticket != 0)
+                {
+                    Received.Drag.Start(ticket);
+                    return;
+                }
+            }
+            if (packet.Type == PackageType.ByeBye) Release();
             if (InputQueue.Move(packet)) Interlocked.Exchange(ref Received.LastMotionReceived, -now);
             Receiver.Deliver(packet, tcp);
             if (followed && Alive) DeliverMotion(position);
@@ -191,6 +226,7 @@ internal sealed class LiteLink
     private void DeliverMotion(MOUSEDATA point)
     {
         if (!CanReceiveMotion) { Interlocked.Increment(ref Received.DisabledPositions); return; }
+        Received.Drag.Interrupt();
         Interlocked.Increment(ref Received.UdpReceived);
         Interlocked.Exchange(ref Received.LastMotionReceived, Environment.TickCount64);
         LinkMetrics.Input(PackageType.Mouse);

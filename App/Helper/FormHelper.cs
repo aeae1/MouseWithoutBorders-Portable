@@ -122,6 +122,20 @@ namespace MouseWithoutBorders
 
         private void FormHelper_DragEnter(object sender, DragEventArgs e)
         {
+            int ticket = Core.DragDrop.RemoteTicket(Handle);
+            if (ticket != 0)
+            {
+                // Keep this target under the pointer until the native button is
+                // released. Explorer must never drop onto the folder behind us.
+                e.Effect = DragDropEffects.None;
+                try
+                {
+                    var paths = e.Data.GetData(DataFormats.FileDrop) as string[];
+                    remoteClipboardHelper.CaptureRemoteDrag(ticket, paths ?? Array.Empty<string>());
+                }
+                catch (Exception ex) { SendLog("Remote file drag unavailable: " + ex.Message); }
+                return;
+            }
             object o = e.Data.GetData(DataFormats.FileDrop);
 
             if (o != null)
@@ -444,6 +458,14 @@ namespace MouseWithoutBorders
 
                 case 0x400:
                     m.Result = Handle;
+                    break;
+
+                case SharedConst.END_REMOTE_DRAG:
+                    if (Core.DragDrop.RemoteTicket(Handle) == m.WParam.ToInt32() && m.WParam != IntPtr.Zero)
+                    {
+                        Core.DragDrop.ForgetRemoteTarget(Handle);
+                        Hide();
+                    }
                     break;
 
                 case SharedConst.QUIT_CMD:
