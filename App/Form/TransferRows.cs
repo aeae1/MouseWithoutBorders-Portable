@@ -162,11 +162,10 @@ internal sealed partial class TransferCenter
             int gap = U(4), x = Width;
             void Place(Button button, bool show)
             {
-                if (!show) return;
                 int width = button == openFile || button == clearItem || (button == Pause && Pause.Text != "Pause")
                     ? ButtonWidth(button, button.Text) : height;
                 button.SetBounds(x - width, top, width, height);
-                x -= width + gap;
+                if (show) x -= width + gap;
             }
             Place(clearItem, showClear);
             Place(openFile, showOpen);
