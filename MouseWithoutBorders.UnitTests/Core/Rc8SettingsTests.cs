@@ -798,4 +798,145 @@ public sealed class Rc8SettingsTests
         var clock = Stopwatch.StartNew();
         while (clock.Elapsed < duration) { Application.DoEvents(); System.Threading.Thread.Sleep(20); }
     }
+
+    // Diagnostic on a hosted Windows desktop. Real modal loop, real top-level
+    // windows, test transfers only. Never capture a developer's desktop.
+    [DataTestMethod]
+    [DataRow("tray")]
+    [DataRow("settings-button")]
+    [DataRow("clipboard")]
+    [DataRow("no-settings")]
+    [DataRow("normal-settings")]
+    [DataRow("second-transfer")]
+    [DataRow("cancel-all")]
+    public async Task TransferPromptStaysAboveDisabledWindows(string route)
+    {
+        if (Environment.GetEnvironmentVariable("MWB_EXPLORER_SMOKE") != "github-hosted" ||
+            Environment.GetEnvironmentVariable("MWB_SETTINGS_PREVIEWS") is not string previews ||
+            Environment.GetEnvironmentVariable("RUNNER_TEMP") is not string temp) return;
+        await OnSta(() =>
+        {
+            var original = Setting.Values;
+            string machine = Common.MachineName;
+            void Note(string text) => File.AppendAllText(Path.Combine(temp, "mwb-settings-stage-stack-" + route + ".txt"), text + Environment.NewLine);
+            try
+            {
+                Common.MachineName = "DESKTOP";
+                Setting.Values = Settings();
+                Setting.Values.Username = "ui-test";
+                Setting.Values.SetOpenReceivedFolder(false);
+                using var settings = new SettingsWindowWithoutNetworkTimer();
+                bool useSettings = route != "no-settings";
+                if (route == "normal-settings") settings.TopMost = false;
+                if (useSettings) { settings.Show(); Application.DoEvents(); }
+                bool cancelAll = route == "cancel-all";
+                var job = new TransferJob { Name = "Demo.txt", Source = @"D:\Docs\Demo.txt", Sending = true,
+                    State = cancelAll ? "Paused" : "Completed", Peer = "LAPTOP", Length = 512, Bytes = cancelAll ? 1 : 512 };
+                DurableTransfers.ConfigureForTests(Path.Combine(folder, "order.json"), job);
+                using var first = new FileTransferSession("Example.txt", 512, true);
+                using var next = new FileTransferSession("Another.txt", 256, true);
+                if (route == "settings-button")
+                    settings.Controls.OfType<Button>().Single(b => b.Name == "showFileTransfers").PerformClick();
+                else if (route == "clipboard")
+                    TransferCenter.ShowClipboard(new[] { first });
+                else TransferCenter.Review();
+                using var viewer = Application.OpenForms.OfType<TransferCenter>().Single();
+                Application.DoEvents();
+                if (useSettings)
+                    settings.Location = new Point(viewer.Left + (viewer.Width - settings.Width) / 2,
+                        viewer.Top + (viewer.Height - settings.Height) / 2);
+                Application.DoEvents();
+                var action = Descendants(viewer).OfType<Button>().Single(b => b.Text == (cancelAll ? "Cancel all" : "Clear finished"));
+                Assert.IsTrue(action.Visible && action.Enabled);
+                var clock = Stopwatch.StartNew();
+                IntPtr nativeDialog = IntPtr.Zero;
+                bool early = false, late = false, final = false, escapeTimedOut = false;
+                string? failure = null;
+                using var timer = new System.Windows.Forms.Timer { Interval = 50 };
+                timer.Tick += (_, _) =>
+                {
+                    long ms = clock.ElapsedMilliseconds;
+                    var dialog = Application.OpenForms.OfType<ClearTransfersDialog>().FirstOrDefault();
+                    if (cancelAll && nativeDialog == IntPtr.Zero)
+                    {
+                        var found = StackNative.GetLastActivePopup(viewer.Handle);
+                        if (found != viewer.Handle && StackNative.GetWindow(found, 4) == viewer.Handle) nativeDialog = found;
+                    }
+                    IntPtr popup = cancelAll ? nativeDialog : dialog?.Handle ?? IntPtr.Zero;
+                    if (popup == IntPtr.Zero || popup == viewer.Handle || StackNative.GetWindow(popup, 4) != viewer.Handle)
+                    {
+                        if (ms > 6000) throw new InvalidOperationException("No owned dialog");
+                        return;
+                    }
+                    void Snapshot(string label)
+                    {
+                        int Rank(IntPtr h)
+                        {
+                            int i = 0;
+                            while (i < 500 && (h = StackNative.GetWindow(h, 3)) != IntPtr.Zero) i++;
+                            return i;
+                        }
+                        string State(IntPtr h) => $"z={Rank(h)},top={(StackNative.GetWindowLongW(h, -20) & 8) != 0},enabled={StackNative.IsWindowEnabled(h)},fg={StackNative.GetForegroundWindow() == h}";
+                        string settingsState = useSettings ? State(settings.Handle) : "absent";
+                        Note($"{label} {ms}ms | settings {settingsState} | modal {State(popup)} | transfers {State(viewer.Handle)}");
+                        // Inspect the actual desktop. Hit-testing alone skips disabled windows.
+                        if (Rank(popup) >= Rank(viewer.Handle) || (useSettings && Rank(popup) >= Rank(settings.Handle)) ||
+                            !StackNative.IsWindowEnabled(popup) || StackNative.IsWindowEnabled(viewer.Handle) ||
+                            StackNative.GetForegroundWindow() == viewer.Handle)
+                            failure = $"Confirmation obscured or disabled in {route} at {label}";
+                        var area = viewer.RectangleToScreen(viewer.ClientRectangle);
+                        using var shot = new Bitmap(area.Width, area.Height);
+                        using (var g = Graphics.FromImage(shot)) g.CopyFromScreen(area.Location, Point.Empty, shot.Size);
+                        shot.Save(Path.Combine(previews, "stack-" + route + "-" + label + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                    if (!early && ms >= 450) { early = true; Snapshot("early"); }
+                    if (!late && ms >= 2700)
+                    {
+                        late = true;
+                        Snapshot("late");
+                        if (route == "second-transfer") TransferCenter.ShowClipboard(new[] { next });
+                    }
+                    if (ms < (route == "second-transfer" ? 3400 : 2900)) return;
+                    if (final)
+                    {
+                        if (ms > 6000)
+                        {
+                            timer.Stop();
+                            escapeTimedOut = true;
+                            if (cancelAll) StackNative.PostMessageW(popup, 0x111, (IntPtr)7, IntPtr.Zero);
+                            else dialog!.DialogResult = DialogResult.Cancel;
+                        }
+                        return;
+                    }
+                    if (route == "second-transfer") Snapshot("again");
+                    final = true;
+                    if (cancelAll) StackNative.PostMessageW(popup, 0x111, (IntPtr)7, IntPtr.Zero); // IDNO
+                    else StackNative.PostMessageW(popup, 0x100, (IntPtr)Keys.Escape, IntPtr.Zero);
+                };
+                timer.Start();
+                action.PerformClick();
+                timer.Stop();
+                Application.DoEvents();
+                Assert.IsFalse(escapeTimedOut);
+                Assert.IsNull(failure, failure);
+                Assert.IsTrue(final && early && late);
+                Assert.IsTrue(StackNative.IsWindowEnabled(viewer.Handle));
+                if (useSettings) Assert.IsTrue(StackNative.IsWindowEnabled(settings.Handle));
+                Assert.IsFalse(job.Hidden);
+                Assert.AreEqual(cancelAll ? "Paused" : "Completed", job.State);
+                Note("Dismissed. Original entry preserved and windows enabled.");
+            }
+            finally { Setting.Values = original; Common.MachineName = machine; }
+        });
+    }
+
+    private static class StackNative
+    {
+        [System.Runtime.InteropServices.DllImport("user32.dll")] internal static extern IntPtr GetWindow(IntPtr h, int which);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] internal static extern IntPtr GetLastActivePopup(IntPtr h);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] internal static extern int GetWindowLongW(IntPtr h, int index);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] internal static extern bool IsWindowEnabled(IntPtr h);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] internal static extern IntPtr GetForegroundWindow();
+        [System.Runtime.InteropServices.DllImport("user32.dll")] internal static extern bool PostMessageW(IntPtr h, int message, IntPtr wp, IntPtr lp);
+    }
 }

@@ -1,6 +1,6 @@
-# File transfers in Portable 1.2.2
+# File transfers in Portable 1.2.3
 
-Use 1.2.2 on both PCs for all features. Turn on **Share Clipboard** and **Allow file transfers** under **Settings → Other Options** on each PC. Choose **File Transfers** in the tray or on any Settings tab to restore the window.
+Use 1.2.3 on both PCs for all features. Turn on **Share Clipboard** and **Allow file transfers** under **Settings → Other Options** on each PC. Choose **File Transfers** in the tray or on any Settings tab to restore the window.
 
 | How you start | What happens |
 | --- | --- |
@@ -22,7 +22,7 @@ Select up to 256 top-level files or folders at once. A batch can contain up to 4
 
 ## Bringing a file back to the PC with your mouse
 
-Drag from Explorer on the remote PC across the shared screen edge and release over the local folder you want. On 1.2.2 the remote PC keeps the drag active until the helper captures the selection or times out. When both PCs are updated, MWB remembers where you released the button even if the file details arrive a moment later. A new press or a cancelled drag invalidates the pending drop.
+Drag from Explorer on the remote PC across the shared screen edge and release over the local folder you want. Starting with 1.2.2, the remote PC keeps the drag active until the helper captures the selection or times out. When both PCs are updated, MWB remembers where you released the button even if the file details arrive a moment later. A new press or a cancelled drag invalidates the pending drop.
 
 If you still see a file stop at the border, check **Settings → About** on both PCs. Check whether a preview appeared before you released the mouse and whether the source was a regular Explorer folder. As a workaround, copy and paste the file instead.
 
@@ -40,7 +40,9 @@ Select **Open** on a completed file to open the exact saved copy, including any 
 
 On the receiving PC, use **Open folder** beside the displayed path. MWB will try to select a single completed file, including a renamed copy. On the sender, **Open source folder** takes you to your local original. If a path is shortened, hover over it to see the whole path. **Clipboard copy in** identifies the temporary copy waiting for you to paste.
 
-**Open folder after receiving files** in **Settings → Other Options** is on by default. After a batch succeeds, MWB requests Explorer once for each distinct top-level destination. Nested subfolders do not each open a window. If Explorer already has that folder open, MWB requests that Windows restore it and bring it forward. The tray’s **Open last received folder** remembers the last successful destination until you clear finished transfers or exit MWB. Temporary clipboard copies do not trigger automatic opening or replace this destination.
+**Open folder after receiving files** in **Settings → Other Options** is on by default. After a batch succeeds, MWB requests Explorer once for each distinct top-level destination. Nested subfolders do not each open a window. If Explorer already has that folder open, MWB requests that Windows restore it and bring it forward.
+
+The tray’s **Open last received folder** remembers the last successful destination. Clearing the last finished entry for that folder can remove the shortcut. **Undo clear** restores it unless a newer destination has taken its place. Temporary clipboard copies do not trigger automatic opening or replace this destination.
 
 ## Before dropping
 
@@ -91,17 +93,31 @@ Hidden `.mwb-<id>.partial` files remain while work is paused/recoverable. Cancel
 
 After a transfer finishes, the × and the automatic countdown hide the window. Reopen it to see the same rows, completion check marks, expanded folders and folder buttons. Reopening does not resend anything or open Explorer again.
 
-MWB keeps the last finished list in memory alongside new transfers. The next time you dismiss a newer finished list, it takes the previous list's place. Choose **Clear finished** or exit MWB to forget it.
+MWB keeps the last finished list in memory alongside new transfers. The next time you dismiss a newer finished list, it takes the previous list's place.
 
 ![The finished list and countdown](images/transfers-finished.png)
 
+## Undo a clear
+
+After you clear a finished entry, **Undo clear** appears at the bottom of File Transfers. Each click reverses one clear, starting with the most recent. You can use it even after clearing the last visible item.
+
+| What you cleared | What one click restores |
+| --- | --- |
+| **Clear** beside a finished file | That file’s entry |
+| **Clear** on a finished folder group | The group and its cleared entries |
+| **Clear finished** after confirmation | All entries removed together by that confirmation |
+
+Clearing and undoing affect the list on this PC. They leave files on disk and active transfers alone. Undo never sends or receives a file again and cannot recover a file deleted in Explorer.
+
+You can hide File Transfers and reopen it from Settings or the tray without losing your undo history. MWB keeps up to 64 recent clear actions in memory. For large lists it drops older actions to stay within 16,384 rows, always keeping the newest action intact. Exiting MWB discards the undo history.
+
 ## Closing and cleanup
 
-**Clear** beside a finished item removes that file or the whole finished folder group from the list immediately. It works on the current list and on the last list reopened from Settings. Clearing an entry does not delete your files or stop active work.
-
-**Clear finished** removes finished entries and the last-folder shortcut. It leaves saved files and active transfers in place. Choose **Cancel** or press Escape to keep the list. **Cancel all** has a separate confirmation for stopping unfinished work. The window hides bulk actions when empty.
+**Clear** removes one finished file or folder group immediately, including entries in the list reopened from Settings. **Clear finished** asks before removing the entries that were finished when the prompt opened. Choose **Cancel** or press Escape to keep the list. **Cancel all** asks separately before stopping unfinished work. Transfers that arrive while either prompt is open stay out of that action.
 
 <p align="center"><img src="images/transfers-confirm.png" alt="Clear finished transfers? Cancel and Clear finished are centered below an explanation of what is removed."></p>
+
+File Transfers briefly stays on top when it opens. A confirmation stays in front of the transfer window even after those two seconds pass. While you decide, new transfers can run in the background and automatic folder opening waits. Settings no longer stays above other apps.
 
 Minimize the window to keep copying. Closing unfinished work asks whether to cancel. If cleanup is waiting for a missing drive, you can close the window and check back later. Reconnect the drive to let cleanup finish. After local cleanup, a completed queue counts down for ten seconds. A fully cancelled queue also counts down. Click anywhere inside the window during that countdown to stop it for this window. Moving the pointer or clicking another window leaves it running. More work interrupts the timer. You can also close a finished window immediately. Turn off **Automatically close finished transfers** under **Other Options** to keep windows open on this PC. Errors remain visible either way.
 

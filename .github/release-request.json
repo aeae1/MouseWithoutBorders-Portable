@@ -1,17 +1,16 @@
 {
-  "tag": "mwb-v1.2.2",
-  "title": "Mouse Without Borders Portable 1.2.2",
+  "tag": "mwb-v1.2.3",
+  "title": "Mouse Without Borders Portable 1.2.3",
   "prerelease": false,
-  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.2/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.2/MouseWithoutBorders.exe.sha256)\n\nDrag files from the remote screen back to the PC with your mouse. Open a completed file or clear one item from the transfer window. The single EXE includes the .NET 10 desktop runtime and clipboard helper.\n\n![File Transfers with Open and Clear on finished items](https://raw.githubusercontent.com/aeae1/MouseWithoutBorders-Portable/mwb-v1.2.2/docs/images/file-transfers.png)",
+  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.3/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.3/MouseWithoutBorders.exe.sha256)\n\nCleared the wrong transfer? **Undo clear** brings it back to File Transfers without copying it again. This release also fixes confirmation dialogs that could disappear behind other windows. The single EXE includes .NET 10 and the clipboard helper.\n\n![File Transfers grouped by PC and folder](https://raw.githubusercontent.com/aeae1/MouseWithoutBorders-Portable/mwb-v1.2.3/docs/images/file-transfers.png)",
   "changes": [
-    "**Remote file dragging.** Fixes a timing issue that could drop files at the screen edge before Explorer handed them to MWB. A quick release now keeps its original destination while the file details arrive.",
-    "**Open** opens a completed file on this PC. The sending PC opens the original. The receiving PC opens the saved copy. Programs, scripts, shortcuts and unfamiliar formats are selected in Explorer.",
-    "**Clear** removes one finished file or folder group from the list without deleting anything from disk. **Clear finished** still asks before clearing the whole finished list."
+    "Each click on **Undo clear** restores one action, starting with the most recent. That can be a single file, a finished folder group or everything removed by one **Clear finished**. The undo history stays in memory until you exit MWB.",
+    "**Clear finished** still asks first. Clear and cancel prompts stay visible even if a transfer starts or finishes while you decide. Automatic folder opening waits for your answer.",
+    "**Settings** now behaves like a regular Windows window. You can leave it open and bring other apps in front of it."
   ],
   "testing": [
-    "Update both PCs for the full drag fix. Start with the remote PC that holds the files, then update the PC with your mouse.",
-    "Finish transfers and exit MWB. For portable use, replace only the EXE and keep preferences and recovery files. For installed copies, choose **Install for me** and select your existing installation folder.",
-    "Confirm **1.2.2** under **Settings → About**. [Release guide](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.2.2/docs/RELEASE_1.2.2.md) · [File transfers](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.2.2/docs/FILE_TRANSFERS.md)"
+    "Finish transfers and exit MWB from the tray. For portable use, replace only the EXE and keep preferences and recovery files. For installed copies, choose **Install for me** and select your existing installation folder.",
+    "Confirm **1.2.3** under **Settings → About** on each PC. [Release guide](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.2.3/docs/RELEASE_1.2.3.md) · [Undo a clear](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.2.3/docs/FILE_TRANSFERS.md#undo-a-clear)"
   ],
   "known_limitations": [
     "The EXE is unsigned. Windows may show a SmartScreen warning. Protected UAC prompts and sign-in screens are unavailable.",

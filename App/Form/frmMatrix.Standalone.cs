@@ -26,6 +26,8 @@ internal partial class FrmMatrix
 
     protected override void OnLoad(EventArgs e)
     {
+        // Keep Settings in the normal window order even when a transfer opens from the tray.
+        TopMost = false;
         base.OnLoad(e);
 
         toolTip.SetToolTip(
@@ -52,25 +54,7 @@ internal partial class FrmMatrix
             Anchor = AnchorStyles.Top | AnchorStyles.Right, TabIndex = tabs.TabIndex + 1,
         };
         toolTip.SetToolTip(transfers, "Show or restore the transfer window.");
-        transfers.Click += (_, _) =>
-        {
-            var window = TransferCenter.Review();
-            // Settings normally stays on top. Let the separate transfer window
-            // remain in front after its initial two seconds and survive Settings.
-            if (!TopMost) return;
-            TopMost = false;
-            void Restore(object sender, EventArgs args)
-            {
-                if (sender == window && window.Visible && !window.IsDisposed) return;
-                window.VisibleChanged -= Restore;
-                window.Disposed -= Restore;
-                FormClosed -= Restore;
-                if (sender == window && !IsDisposed && Visible) TopMost = true;
-            }
-            window.VisibleChanged += Restore;
-            window.Disposed += Restore;
-            FormClosed += Restore;
-        };
+        transfers.Click += (_, _) => TransferCenter.Review();
 
         // Reserve space on the right using the actual native tab rectangles.
         // A fixed pixel offset would overlap Installation or About at larger fonts.

@@ -4,7 +4,7 @@ This file is the working map for modification of the `main` product branch. A fe
 
 ## Current stable baseline
 
-**[1.2.2](RELEASE_1.2.2.md)** is a self-contained .NET 10 Windows x64 release. The [transfer guide](FILE_TRANSFERS.md) explains location grouping and recovery. Windows CI checks host and clipboard helper startup, helper recovery, OLE file capture at a screen edge, and bidirectional frame exchange with 1.1.1, 1.2.0 and 1.2.1 in separate load contexts. For local interop tests, set `MWB_COMPAT_DLL`, `MWB_COMPAT_120_DLL` and `MWB_COMPAT_121_DLL` to the corresponding previously built application DLLs. Use two Windows desktops for physical input, sleep/wake and actual Explorer drop tests.
+**[1.2.3](RELEASE_1.2.3.md)** is a self-contained .NET 10 Windows x64 release. The [transfer guide](FILE_TRANSFERS.md) explains folder groups, undo history and recovery. Windows CI checks host and clipboard helper startup, helper recovery, OLE file capture at a screen edge, and bidirectional frame exchange with 1.1.1, 1.2.0 and 1.2.1 in separate load contexts. For local interop tests, set `MWB_COMPAT_DLL`, `MWB_COMPAT_120_DLL` and `MWB_COMPAT_121_DLL` to the corresponding previously built application DLLs. Use two Windows desktops for physical input, sleep/wake and actual Explorer drop tests.
 
 ## Branch convention
 
@@ -109,7 +109,11 @@ If the prefs file is absent, first launch offers a portable mode or a per-user s
 
 After that choice, portable builds bypass the legacy `SetupPage` wizard and open `FrmMatrix` directly. The first matrix view reveals the generated key. Applying the matrix validates every checked tile before changing the key or settings: checked names must be nonblank and unique, including the local computer. A changed key must update `Setting.Values.MyKey` as well as `Encryption.MyKey`, must be compared case-sensitively, and must be saved synchronously before sockets reopen; otherwise the UI can appear to apply a key while a restart restores the old JSON value. Machine tiles summarize connection state in plain language while the form is open. The removed reconfigure link must not be restored unless it leads to a maintained portable flow.
 
-The first-launch install flow creates a Start Menu shortcut, offers a desktop shortcut checked by default, and optionally enables Start with Windows. A portable user may install later from the **Installation** tab in `FrmMatrix`. That path must synchronously save current settings, write a validated installed-mode copy in the destination, retain the source prefs for recovery, then restart the installed EXE. Never delete or overwrite the only valid preferences copy before the destination write succeeds. Because `FrmMatrix` is always on top, its modal configured-copy installer must use `CenterParent`, remain topmost while open, and avoid a redundant taskbar button; otherwise the disabled Settings owner can cover the only usable dialog.
+The first-launch install flow creates a Start Menu shortcut, offers a desktop shortcut checked by default, and optionally enables Start with Windows. A portable user may install later from the **Installation** tab in `FrmMatrix`. That path must synchronously save current settings, write a validated installed-mode copy in the destination, retain the source prefs for recovery, then restart the installed EXE. Never delete or overwrite the only valid preferences copy before the destination write succeeds. The installer opens centered over its Settings owner without a separate taskbar button.
+
+Keep Settings in the normal window order. When a transfer confirmation is open, check that the two-second foreground timer, a new transfer, a tray command and automatic Explorer activation cannot cover the prompt. Transfers can continue while the user decides.
+
+**Undo clear** restores display entries in memory on this PC. Keep the original group and item identities, and treat each confirmed **Clear finished** as one action. Restoring an entry must never enqueue work, replay an automatic Explorer request or restart a copy. Keep the undo history separate from the recovery journal.
 
 The portable build deliberately reconstructs the tray context menu in `frmScreen.Portable.cs`. Both modes expose Settings, File transfers, About, and Exit. Startup and uninstall controls belong in Settings → Installation; portable mode offers Install for me there. Do not restore the legacy screen-capture, all-computers broadcast, live machine-switching, generated-log, or empty Help entries without an explicit product decision; their supporting engine code remains available even though the commands are not shown.
 
@@ -135,7 +139,7 @@ No Windows service is registered, so protected UAC and Windows sign-in-screen in
 
 ## Build validation
 
-The [Windows x64 workflow](../.github/workflows/build.yml) runs on pushes to the main and release branches, matching tags, pull requests to main and manual dispatch. It builds the pinned 1.1.1 reference outside the project checkout and uses its assembly in encrypted loopback tests. The hosted Windows job also exercises Explorer, records UI previews with synthetic settings, checks the published EXE version and embedded runtime, and launches the packaged app and clipboard helper when an active console is available.
+The [Windows x64 workflow](../.github/workflows/build.yml) runs on pushes to the main and release branches, matching tags, pull requests to main and manual dispatch. It builds the pinned 1.1.1, 1.2.0 and 1.2.1 references outside the project checkout and uses their assemblies in encrypted loopback tests. The hosted Windows job also exercises Explorer, records UI previews with synthetic settings, checks the published EXE version and embedded runtime, and launches the packaged app and clipboard helper when an active console is available.
 
 ### GitHub release publishing
 

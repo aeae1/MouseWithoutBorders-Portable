@@ -119,6 +119,15 @@ internal sealed class ClipboardTransfers
         return Entries.Remove(id);
     }
 
+    // Once cleanup has finished an entry is already a detached display
+    // snapshot. Returning it to the retained set cannot restart a batch,
+    // reopen Explorer or republish a staged file to the clipboard.
+    internal void Restore(Entry entry)
+    {
+        if (entry.Finished && entry.Live == null && Entries.TryAdd(entry.Row.Id, entry))
+            retained.Add(entry.Row.Id);
+    }
+
     internal void ClearFinished()
     {
         foreach (var id in Entries.Where(p => p.Value.Live == null).Select(p => p.Key).ToArray()) Entries.Remove(id);

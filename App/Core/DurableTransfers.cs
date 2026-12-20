@@ -47,8 +47,8 @@ internal static partial class DurableTransfers
         if (Jobs.Any(j => !j.Terminal))
             Common.DoSomethingInUIThread(() =>
             {
-                if (MessageBox.Show("Unfinished file transfers were recovered and are paused. Nothing will restart automatically.\n\nOpen the transfer list to review them?",
-                    "Mouse Without Borders", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                if (TransferDialogs.Ask("Unfinished file transfers were recovered and are paused. Nothing will restart automatically.\n\nOpen the transfer list to review them?",
+                    MessageBoxIcon.Information, MessageBoxDefaultButton.Button1) == DialogResult.Yes)
                     TransferCenter.ShowCenter();
             });
     }
@@ -247,6 +247,23 @@ internal static partial class DurableTransfers
 
     internal static bool CanClearFinished(TransferJob job) => job.Terminal && !job.Running && !job.CleanupPending
         && !job.Declaring && !job.CommandRunning && job.PendingAction == null;
+
+    // The confirmation dialog pumps messages. Select by the original objects,
+    // then recheck under Sync, so a later completion stays on the screen.
+    internal static (TransferJob[] Rows, string[] Errors) ClearSelection(
+        HashSet<TransferJob> selected, HashSet<Preparation> notices)
+    {
+        lock (Sync)
+        {
+            if (stopping) return (Array.Empty<TransferJob>(), Array.Empty<string>());
+            var changed = journal?.Jobs.Where(j => selected.Contains(j) && !j.Hidden && CanClearFinished(j)
+                && !journal.Groups.Any(g => g.Id == j.GroupId && g.CleanupPending)).ToArray() ?? Array.Empty<TransferJob>();
+            if (changed.Length > 0) HideRows(changed);
+            var removed = preparations.Where(p => notices.Contains(p) && p.Finished && !p.Hidden).ToArray();
+            foreach (var p in removed) p.Hidden = true;
+            return (changed, removed.Select(p => p.Error).Where(s => !string.IsNullOrEmpty(s)).ToArray());
+        }
+    }
 
     // A live folder row is one unit, even when only some of its children are
     // on screen. Never act on a detached history snapshot or a stale UI row.

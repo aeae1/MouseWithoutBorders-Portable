@@ -842,6 +842,15 @@ internal static class MachineStuff
             return;
         }
 
+#if PORTABLE_SINGLE_FILE
+        // Tray commands still arrive while a confirmation runs its modal loop.
+        if (TransferCenter.ConfirmationActive)
+        {
+            TransferCenter.ActivateConfirmation();
+            return;
+        }
+#endif
+
         if (Process.GetCurrentProcess().SessionId != NativeMethods.WTSGetActiveConsoleSessionId())
         {
             Common.ShowToolTip(Application.ProductName + " cannot be used in a remote desktop or virtual machine session.", 5000);

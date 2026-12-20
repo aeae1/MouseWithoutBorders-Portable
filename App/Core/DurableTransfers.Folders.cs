@@ -185,10 +185,20 @@ internal static partial class DurableTransfers
         if (free < required) throw new IOException($"Not enough space on the receiving drive: {required / 1048576d:0.0} MB needed, {free / 1048576d:0.0} MB available. Free space, then Retry.");
     }
 
-    internal static void CancelVisible()
+    internal static void CancelVisible() => CaptureCancellation()();
+
+    internal static Action CaptureCancellation()
     {
-        CancelPreparations();
-        ChangeMany(Jobs.Where(j => !j.Hidden), "cancel");
+        lock (Sync)
+        {
+            var waiting = preparations.Where(p => !p.Finished && !p.Cancelled).ToHashSet();
+            var work = Jobs.Where(j => !j.Hidden && !j.Terminal).ToHashSet();
+            return () =>
+            {
+                if (waiting.Count != 0) CancelPreparations(waiting);
+                if (work.Count != 0) ChangeMany(Jobs.Where(j => !j.Hidden && work.Contains(j)), "cancel");
+            };
+        }
     }
     internal static bool LocalCleanupFinished => RecoveryError.Length == 0 && PreparationCleanupFinished && Jobs.Where(j => !j.Hidden).All(j => !j.Declaring && !j.Running && !j.CleanupPending) && !Groups.Any(g => g.CleanupPending);
     internal static bool CanAutoClose

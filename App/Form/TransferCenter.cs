@@ -20,6 +20,8 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
     private readonly Stopwatch shown = new();
     private readonly TransferCountdown countdown = new();
     private readonly FlowLayoutPanel footer = new() { Dock = DockStyle.Bottom, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(8), FlowDirection = FlowDirection.RightToLeft, WrapContents = true };
+    private readonly FlowLayoutPanel historyButtons = new() { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = Padding.Empty };
+    private bool positioningHistory;
     private TransferTheme theme;
     private readonly Dictionary<string, bool> folded = new();
     private readonly HashSet<string> expandedGroups = new();
@@ -32,10 +34,13 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
     private readonly Button cancel = new() { Text = "Cancel all", AutoSize = true };
     private readonly Button pause = new() { Text = "Pause all", AutoSize = true };
     private readonly Button clear = new() { Text = "Clear finished", AutoSize = true };
+    private readonly Button undo = new() { Name = "undoClear", Text = "Undo clear", AutoSize = true };
     private readonly ClipboardTransfers clipboard = new();
     private readonly Action<string> openFile;
     private bool reviewing;
     private bool confirming;
+    private readonly TransferUndo clearHistory = new();
+    private bool CanUndoClear => clearHistory.CanUndo;
     private bool closingCancelled;
     private int page;
     private readonly TransferIconCache icons = new();
@@ -62,33 +67,43 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
         };
         bool Confirm(Func<bool> ask)
         {
-            if (confirming) return false;
+            if (ModalBusy) return false;
             confirming = true;
-            try { return ask(); }
+            try
+            {
+                PrepareForModal();
+                return ask();
+            }
             finally { confirming = false; }
+        }
+        bool ConfirmCancel(bool closing)
+        {
+            // New work can arrive in the nested dialog loop. Only act on the
+            // selection that was present when the question was asked.
+            var sessions = clipboard.Entries.Values.Select(e => e.Live).OfType<FileTransferSession>().ToArray();
+            var pending = DurableTransfers.CaptureCancellation();
+            if (!Confirm(() => TransferPrompts.Cancel(this, confirmCancellation, closing))) return false;
+            foreach (var session in sessions) session.Cancel();
+            pending();
+            return true;
         }
         cancel.Click += (_, _) =>
         {
-            if (Confirm(() => TransferPrompts.Cancel(this, confirmCancellation, false)))
-                TransferAction(CancelPending);
+            TransferAction(() => ConfirmCancel(false));
             RefreshRows();
         };
         pause.Click += (_, _) => TransferAction(() => DurableTransfers.ChangeMany(DurableTransfers.Jobs, "pause"));
         clear.Click += (_, _) =>
         {
-            if (!Confirm(() => TransferPrompts.Clear(this, confirmClear))) return;
             TransferAction(() =>
             {
-                if (HasFinishedEntries()) DurableTransfers.ClearFinished();
-                clipboard.ClearFinished();
-                history.Clear();
-                refreshNeeded = true;
+                if (clearHistory.ClearFinished(history, clipboard, () => Confirm(() => TransferPrompts.Clear(this, confirmClear))))
+                    HistoryChanged();
             });
-            countdown.ResetTimer();
-            RefreshRows();
         };
-        footer.Controls.Add(cancel); footer.Controls.Add(pause); footer.Controls.Add(clear);
-        footer.Controls.Add(next); footer.Controls.Add(previous);
+        undo.Click += (_, _) => UndoClear();
+        historyButtons.Controls.AddRange(new Control[] { clear, undo });
+        footer.Controls.AddRange(new Control[] { cancel, pause, next, previous, historyButtons });
         previous.Click += (_, _) => { page = Math.Max(0, page - 1); RefreshRows(true); };
         next.Click += (_, _) => { page++; RefreshRows(true); };
         Controls.Add(list); Controls.Add(preparation); Controls.Add(countdown); Controls.Add(footer);
@@ -97,14 +112,13 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
         list.SizeChanged += (_, _) =>
         {
             foreach (var row in list.Controls.OfType<TransferRow>()) row.Width = RowWidth;
-            PositionClear();
         };
-        footer.SizeChanged += (_, _) => PositionClear();
-        FontChanged += (_, _) => PositionClear();
+        footer.Layout += (_, _) => PositionClear();
         timer.Tick += (_, _) =>
         {
+            if (ModalBusy) return;
+            if (ResumePresentation()) return;
             if (TopMost && shown.Elapsed.TotalSeconds > 2) TopMost = false;
-            if (confirming) return;
             RefreshRows();
             bool clean = DurableTransfers.LocalCleanupFinished && clipboard.Clean;
             if (closingCancelled && clean && !Unfinished) { DismissList(); return; }
@@ -121,7 +135,7 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
             // Keep this exact modeless window and its controls. Shutdown and
             // explicit disposal still follow the normal WinForms lifetime.
             e.Cancel = true;
-            if (confirming || !Visible) return;
+            if (ModalBusy || !Visible) return;
             if (closingCancelled && !Unfinished)
             {
                 HidePendingCleanup();
@@ -130,8 +144,12 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
             clipboard.RefreshProgress(this);
             if (Unfinished)
             {
-                if (!Confirm(() => TransferPrompts.Cancel(this, confirmCancellation, true))) return;
-                try { CancelPending(); closingCancelled = true; Text = "Cancelling and cleaning up…"; }
+                try
+                {
+                    if (!ConfirmCancel(true) || deferredPresentation) return;
+                    closingCancelled = true;
+                    Text = "Cancelling and cleaning up…";
+                }
                 catch (Exception error) { MessageBox.Show(this, error.Message, "Could not cancel transfers"); }
             }
             else if (!DurableTransfers.LocalCleanupFinished || !clipboard.Clean)
@@ -156,12 +174,20 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
 
     private void PositionClear()
     {
-        if (!clear.Visible) return;
-        int occupied = footer.Padding.Horizontal;
-        foreach (var item in new[] { cancel, pause, previous, next })
-            if (item.Visible) occupied += item.PreferredSize.Width + item.Margin.Horizontal;
-        int space = Math.Max(3, footer.ClientSize.Width - occupied - clear.PreferredSize.Width - 5);
-        clear.Margin = new Padding(3, 3, space, 3);
+        if (positioningHistory || !historyButtons.Visible || Disposing || IsDisposed) return;
+        positioningHistory = true;
+        try
+        {
+            // In the right-to-left footer, keep Clear and Undo together on the
+            // left. If the controls no longer fit, give the pair its own line.
+            int available = footer.ClientSize.Width - footer.Padding.Horizontal - historyButtons.PreferredSize.Width;
+            int occupied = 0;
+            foreach (var item in new[] { cancel, pause, previous, next })
+                if (item.Visible) occupied += item.PreferredSize.Width + item.Margin.Horizontal;
+            int space = Math.Max(0, available >= occupied ? available - occupied : available);
+            if (historyButtons.Margin.Right != space) historyButtons.Margin = new Padding(0, 0, space, 0);
+        }
+        finally { positioningHistory = false; }
     }
 
     internal void ApplyTheme(TransferTheme? palette = null)
@@ -172,11 +198,12 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
         footer.BackColor = theme.Surface;
         countdown.BackColor = theme.Tint(false);
         countdown.ForeColor = theme.Green;
-        foreach (var button in new[] { pause, cancel, previous, next, clear })
+        foreach (var button in new[] { pause, cancel, previous, next, clear, undo })
         {
-            theme.Style(button, button != clear);
+            theme.Style(button, button != clear && button != undo);
             button.Padding = new Padding(6, 2, 6, 2);
         }
+        undo.ForeColor = theme.Blue;
         theme.ApplyTitle(this);
         refreshNeeded = true;
     }
@@ -202,13 +229,6 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
     private bool Unfinished => clipboard.Unfinished || DurableTransfers.Preparing ||
         DurableTransfers.Jobs.Any(j => !j.Hidden && !j.Terminal);
 
-    private void CancelPending()
-    {
-        clipboard.CancelAll();
-        if (DurableTransfers.Preparing || DurableTransfers.Jobs.Any(j => !j.Hidden && !j.Terminal))
-            DurableTransfers.CancelVisible();
-    }
-
     private static bool HasFinishedEntries() =>
         DurableTransfers.Jobs.Any(j => !j.Hidden && j.Terminal) ||
         DurableTransfers.Preparations.Any(p => !p.Hidden && p.Finished);
@@ -218,23 +238,25 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
         countdown.KeepOpen();
         TransferAction(() =>
         {
-            bool cleared = clipboard.Entries.TryGetValue(item.Id, out var clip)
-                ? clipboard.ClearFinishedItem(item.Id)
-                : history.ClearItem(item) || DurableTransfers.ClearFinishedItem(item);
-            if (!cleared) return;
-            // Keep the tray shortcut while another saved copy still points there.
-            if (!item.Sending && item.State == "Completed" && TransferExplorer.LastFolder is { } last)
-            {
-                bool Matches(TransferLocation location) => !location.Sending && !location.Staging &&
-                    string.Equals(location.Folder, last, StringComparison.OrdinalIgnoreCase);
-                if (Matches(clip?.Location ?? TransferLocation.ForJob(item)) &&
-                    !clipboard.Entries.Values.Any(c => c.Succeeded && Matches(c.Location)) &&
-                    !DurableTransfers.Jobs.Concat(history.Jobs).Any(j => !j.Hidden && j.State == "Completed" &&
-                        string.IsNullOrEmpty(j.RelativePath) && Matches(TransferLocation.ForJob(j))))
-                    TransferExplorer.ForgetLastFolder();
-            }
-            titleClock.Reset();
+            if (clearHistory.ClearItem(item, history, clipboard)) HistoryChanged();
         });
+    }
+
+    private void UndoClear()
+    {
+        if (ModalBusy) return;
+        TransferAction(() =>
+        {
+            if (!clearHistory.Restore(history, clipboard)) return;
+            reviewing = true;
+            HistoryChanged();
+        });
+    }
+
+    private void HistoryChanged()
+    {
+        countdown.ResetTimer();
+        titleClock.Reset();
         RefreshRows(true);
     }
 
@@ -286,6 +308,16 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
         var window = current;
         if (review) window.reviewing = true;
         if (added != null) window.clipboard.AddTransfers(added);
+        if (window.ModalBusy)
+        {
+            if (review && ConfirmationActive) ActivateConfirmation();
+            else
+            {
+                window.deferredPresentation = true;
+                window.timer.Start();
+            }
+            return window;
+        }
         if (!window.Visible)
         {
             if (!review) window.page = 0;
@@ -303,10 +335,18 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
     private static void TransferAction(Action action)
     {
         try { action(); }
-        catch (Exception error) { Logger.Log(error); if (DurableTransfers.RecoveryError.Length == 0) MessageBox.Show(error.Message, "Transfer unavailable"); }
+        catch (Exception error)
+        {
+            Logger.Log(error);
+            if (DurableTransfers.RecoveryError.Length != 0) return;
+            var owner = InstanceForDialog;
+            owner?.PrepareForModal();
+            MessageBox.Show(owner, error.Message, "Transfer unavailable");
+        }
     }
     private void Foreground()
     {
+        if (ModalBusy) return;
         if (closingCancelled && Unfinished)
         { closingCancelled = false; Text = "File Transfers — Mouse Without Borders"; }
         if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
@@ -316,7 +356,12 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
     private void RefreshRows(bool force = false)
     {
         string preparing = DurableTransfers.RecoveryError;
-        if (preparing.Length == 0) preparing = DurableTransfers.PreparationText;
+        if (preparing.Length == 0)
+        {
+            preparing = DurableTransfers.PreparationText;
+            if (history.PreparationText.Length > 0)
+                preparing = preparing.Length > 0 ? preparing + "\n" + history.PreparationText : history.PreparationText;
+        }
         clipboard.RefreshProgress(this);
         var queue = DurableTransfers.Jobs;
         if (Visible && DurableTransfers.RecoveryError.Length == 0)
@@ -336,8 +381,12 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
         cancel.Visible = !closingCancelled && (queueActive || clipboard.Unfinished);
         cancel.Enabled = queueActive || clipboard.CanCancel;
         pause.Visible = !closingCancelled && live.Any(j => !j.Terminal);
-        clear.Visible = !closingCancelled && (history.Jobs.Length > 0 || live.Any(j => j.Terminal) || clipboard.HasFinished ||
-            DurableTransfers.Preparations.Any(p => !p.Hidden && p.Finished && p.Error.Length > 0));
+        bool canClear = history.Jobs.Length > 0 || history.PreparationText.Length > 0 || live.Any(j => j.Terminal) ||
+            clipboard.HasFinished || DurableTransfers.Preparations.Any(p => !p.Hidden && p.Finished && p.Error.Length > 0);
+        bool canUndo = CanUndoClear;
+        clear.Visible = canClear;
+        undo.Visible = canUndo;
+        historyButtons.Visible = !closingCancelled && (canClear || canUndo);
         list.Visible = hasItems;
         if (closingCancelled && preparing.Length == 0 && !DurableTransfers.LocalCleanupFinished)
             preparing = "Cleanup is pending. You can close this window and check again in File Transfers.";
@@ -355,7 +404,7 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
         if (!force && !refreshNeeded && !changed && live.Length == 0 && !clipboard.HasNew && !queueActive)
             return;
         refreshNeeded = false;
-        var jobs = live.Concat(clipboard.Entries.Values.Select(c => c.Row)).Concat(history.Jobs).ToArray();
+        var jobs = history.DisplayOrder(live, clipboard);
         DisplayPage(jobs, queueActive || clipboard.Unfinished);
     }
 

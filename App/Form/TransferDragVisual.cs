@@ -146,7 +146,7 @@ internal static class TransferDropDestination
                     UseDescriptionForTitle = true,
                     SelectedPath = TransferReceivePreferences.ResolveFolder(configured, TransferReceivePreferences.DesktopFolder),
                 };
-                return picker.ShowDialog() == DialogResult.OK ? picker.SelectedPath : null;
+                return TransferDialogs.Show(owner => picker.ShowDialog(owner)) == DialogResult.OK ? picker.SelectedPath : null;
             });
         if (folder != null && !Directory.Exists(folder)) throw new IOException("The destination folder is unavailable.");
         return folder;

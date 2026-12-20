@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest/download/MouseWithoutBorders.exe"><strong>Download MouseWithoutBorders.exe for Windows x64</strong></a><br>
-  Version 1.2.2 · One EXE · .NET 10 included<br>
+  Version 1.2.3 · One EXE · .NET 10 included<br>
   <a href="#getting-started">Setup</a> ·
   <a href="#everyday-use">Everyday use</a> ·
   <a href="#updating">Updating</a> ·
@@ -86,7 +86,9 @@ Drag a file or folder across the screen edge and drop it into an open File Explo
 
 Choose **Open** to view a finished file or **Open folder** to find it in Explorer. For programs, scripts, shortcuts and unfamiliar file types, **Open** selects the file in Explorer.
 
-**Clear** removes a finished entry from the list and leaves the file on disk. Click anywhere during the countdown to keep the window open, or choose **File Transfers** in Settings to bring it back.
+**Clear** removes a finished file or folder from the list. **Clear finished** tidies up the whole list after you confirm. Click **Undo clear** once for each action you want to reverse, even if you cleared the whole list. Your files stay on disk.
+
+Click anywhere during the countdown to keep the window open, or choose **File Transfers** in Settings to bring it back.
 
 Pick a different receiving folder in **Settings → Other Options**. See the [file transfer guide](docs/FILE_TRANSFERS.md) for pausing, resuming, and recovering interrupted copies.
 

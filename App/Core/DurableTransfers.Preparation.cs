@@ -86,12 +86,12 @@ internal static partial class DurableTransfers
         }
     }
 
-    private static void CancelPreparations()
+    private static void CancelPreparations(HashSet<Preparation> selected)
     {
         Preparation[] active;
         lock (Sync)
         {
-            active = preparations.Where(p => !p.Finished && !p.Cancelled).ToArray();
+            active = preparations.Where(p => selected.Contains(p) && !p.Finished && !p.Cancelled).ToArray();
             foreach (var p in active) CancelPreparation(p);
             if (journal != null) Save();
         }

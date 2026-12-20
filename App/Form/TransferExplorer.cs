@@ -18,6 +18,7 @@ internal static class TransferExplorer
     internal static string LastFolder { get; private set; }
 
     internal static void ForgetLastFolder() => LastFolder = null;
+    internal static void RestoreLastFolder(string folder) => LastFolder ??= folder;
 
     internal static void Received(TransferLocation location, Control owner)
     {
@@ -26,7 +27,9 @@ internal static class TransferExplorer
         if (!Setting.Values.OpenReceivedFolder || owner.IsDisposed || !owner.IsHandleCreated) return;
         owner.BeginInvoke(new Action(() =>
         {
-            if (!owner.IsDisposed && Setting.Values.OpenReceivedFolder) Open(location, owner);
+            if (owner.IsDisposed || !Setting.Values.OpenReceivedFolder) return;
+            if (owner is TransferCenter center) center.OpenReceivedFolder(location);
+            else Open(location, owner);
         }));
     }
 

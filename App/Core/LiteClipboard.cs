@@ -114,11 +114,17 @@ internal static partial class Clipboard
     {
         if (destination != Common.MachineID || !Offers.Request(source, out var copy)) return false;
         if (copy == null) return true; // already prompting, or reserved behind the current prompt
-        _ = Task.Run(() =>
+        _ = Task.Run(async () =>
         {
             while (copy != null)
             {
-                try { ConfirmFiles(copy); }
+                try
+                {
+                    await TransferDialogs.DispatchAsync(Common.MainForm,
+                        () => Offers.Current(copy, Common.GetTick()) && !DurableTransfers.IsStopping,
+                        () => ConfirmFiles(copy));
+                }
+                catch (InvalidOperationException) when (Common.MainForm is not { IsHandleCreated: true, Disposing: false }) { }
                 catch (Exception e) { Common.ShowToolTip(e.Message, 5000, ToolTipIcon.Error); }
                 finally { copy = Offers.Finish(copy); }
             }
@@ -128,7 +134,7 @@ internal static partial class Clipboard
 
     private static void ConfirmFiles(ClipboardOffers.Copy copy)
     {
-        bool Valid() => Offers.Current(copy, Common.GetTick()) && Setting.Values.TransferFile &&
+        bool Valid() => !DurableTransfers.IsStopping && Offers.Current(copy, Common.GetTick()) && Setting.Values.TransferFile &&
             Setting.Values.ShareClipboard && Common.IsConnectedTo(copy.Source);
         if (!Valid()) return;
         var peer = MachineStuff.NameFromID(copy.Source);
@@ -136,8 +142,8 @@ internal static partial class Clipboard
         string configured = Setting.Values.DefaultReceivingFolder;
         string desktop = TransferReceivePreferences.DesktopFolder;
         string folder = TransferReceivePreferences.ResolveFolder(configured, desktop);
-        var answer = MessageBox.Show($"Receive {copy.Count} copied item(s) from {peer}? Folders include their contents.\n\nSave to\n{folder}",
-            "Mouse Without Borders", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+        var answer = TransferDialogs.Ask($"Receive {copy.Count} copied item(s) from {peer}? Folders include their contents.\n\nSave to\n{folder}",
+            MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
         if (answer != DialogResult.Yes) return;
         if (!Valid() || MachineStuff.MachinePool.ResolveID(peer) != copy.Source)
         {
