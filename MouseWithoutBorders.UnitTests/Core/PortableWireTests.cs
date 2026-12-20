@@ -135,11 +135,16 @@ public sealed class PortableWireTests
     // The Windows workflow compiles the untouched release in its own folder.
     // Load it separately so both ends use their real packet/stream implementations.
     [TestMethod]
-    public void ExchangeFramesWithPortable111()
+    public void ExchangeFramesWithPortable111() => ExchangeFrames("MWB_COMPAT_DLL", new Version(1, 1, 1, 0));
+
+    [TestMethod]
+    public void ExchangeFramesWithPortable120() => ExchangeFrames("MWB_COMPAT_120_DLL", new Version(1, 2, 0, 0));
+
+    private static void ExchangeFrames(string variable, Version version)
     {
-        string? path = Environment.GetEnvironmentVariable("MWB_COMPAT_DLL");
-        if (string.IsNullOrEmpty(path)) { Assert.Inconclusive("Set MWB_COMPAT_DLL to the 1.1.1 assembly."); return; }
-        var context = new AssemblyLoadContext("Portable111", isCollectible: true);
+        string? path = Environment.GetEnvironmentVariable(variable);
+        if (string.IsNullOrEmpty(path)) { Assert.Inconclusive($"Set {variable} to the {version} assembly."); return; }
+        var context = new AssemblyLoadContext("Portable" + version, isCollectible: true);
         string? previous = Encryption.MyKey;
         uint magic = Encryption.MagicNumber;
         try
@@ -150,7 +155,7 @@ public sealed class PortableWireTests
                 return File.Exists(candidate) ? scope.LoadFromAssemblyPath(candidate) : null;
             };
             var assembly = context.LoadFromAssemblyPath(path);
-            Assert.AreEqual(new Version(1, 1, 1, 0), assembly.GetName().Version);
+            Assert.AreEqual(version, assembly.GetName().Version);
             const BindingFlags hidden = BindingFlags.NonPublic | BindingFlags.Static;
             Type Old(string name) => assembly.GetType("MouseWithoutBorders." + name, true)!;
             var crypto = Old("Core.Encryption");
@@ -270,7 +275,7 @@ public sealed class PortableWireTests
             buffer.Position = 0;
             var result = TransferWire.Read(buffer);
             Assert.AreEqual(1024L, result.Offset);
-            Assert.IsFalse(result.PrefixProgress);
+            Assert.AreEqual(version.Minor >= 2, result.PrefixProgress);
         }
         finally
         {
