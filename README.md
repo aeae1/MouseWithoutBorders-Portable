@@ -11,17 +11,19 @@
 
 <p align="center">
   <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest/download/MouseWithoutBorders.exe"><strong>Download MouseWithoutBorders.exe for Windows x64</strong></a><br>
-  Stable 1.2.1 · About 54 MB · .NET 10 included<br>
-  <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/releases/tag/mwb-v1.2.1">Release notes</a> ·
+  Stable 1.2.2 · About 54 MB · .NET 10 included<br>
+  <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/releases/tag/mwb-v1.2.2">Release notes</a> ·
   <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest/download/MouseWithoutBorders.exe.sha256">SHA-256</a> ·
   <a href="#upgrading">Upgrade an existing copy</a>
 </p>
 
 Copy text and images between PCs, or drag files and folders from one screen to another. This independent fork runs without PowerToys, a separate .NET installation or a Windows service. The EXE includes the clipboard helper. PowerToys telemetry is disabled.
 
-## File Transfers in 1.2.1
+## File Transfers in 1.2.2
 
-See where every file is going, even when you’re sending and receiving at the same time. **Blue** shows the folders you’re sending from. **Green** shows where files land on this PC. Each folder has its own Explorer button.
+Drag files back to the PC with your mouse, even if you release the button just after crossing the screen edge. Update both PCs to 1.2.2 for the complete fix.
+
+See where each file is going when you’re sending and receiving at the same time. **Blue** shows the folders you’re sending from. **Green** shows where files land on this PC. Each folder has its own Explorer button.
 
 <p align="center">
   <a href="docs/images/file-transfers.png"><img src="docs/images/file-transfers.png" width="760" alt="File Transfers sending a CAD model to LAPTOP and receiving a render from STUDIO. Four folders have separate Open buttons."></a>
@@ -30,13 +32,15 @@ See where every file is going, even when you’re sending and receiving at the s
 
 - **Drop into a folder.** Drag files or folders across a screen edge and release over Explorer. Elsewhere, MWB uses the receiving PC’s default folder, initially <code>Desktop&#92;MouseWithoutBorders</code>. Name collisions get a numbered copy.
 - **Find the copy.** Click **Open folder** beside the saved path. By default, MWB opens each successful destination and brings its existing Explorer window forward when Windows allows.
+- **Open a finished file.** Select **Open** on the file’s row to open the received copy or the original on the sending PC. Programs, shortcuts, scripts and unrecognized formats are selected in Explorer.
+- **Clear one item.** Select **Clear** on a finished file or folder to remove just that entry from the list. Your files stay on disk.
 - **Manage the queue.** Pause, resume, reorder waiting files or retry a failed item. Click a completed folder’s arrow to see its contents again.
 
-Click anywhere during the ten-second countdown to keep the window open. **File Transfers** in Settings or the tray reopens the same window and its last finished list. **Clear finished** asks first and leaves your files in place. Automatic folder opening and automatic closing have separate switches under **Other Options**.
+Click anywhere during the ten-second countdown to keep the window open. **File Transfers** in Settings or the tray reopens the same window and its last finished list. **Clear finished** asks before removing all finished entries from the list. Automatic folder opening and automatic closing have separate switches under **Other Options**.
 
 Copying a folder or several files gives the receiver a choice before adding them to the queue. A single clipboard file uses a temporary folder until you paste it. If you copy something else while waiting, **Copy again** puts the saved file back on the clipboard when you choose.
 
-[Transfer controls and recovery](docs/FILE_TRANSFERS.md) · [What changed in 1.2.1](docs/RELEASE_1.2.1.md)
+[Transfer controls and recovery](docs/FILE_TRANSFERS.md) · [What changed in 1.2.2](docs/RELEASE_1.2.2.md)
 
 ## Connect your PCs
 
@@ -84,9 +88,9 @@ Finish or cancel transfers and exit MWB from the tray on each PC. [Download the 
 - For a **portable copy**, replace only `MouseWithoutBorders.exe` in its existing folder. Leave the preferences, transfer recovery files and backups in place.
 - For an **installed copy**, run the new EXE from a separate folder, choose **Install for me** and select your existing installation folder.
 
-Open **Settings → About** to confirm **1.2.1**. This tab also has **Help / Project page** and **Check for updates**. Checking contacts GitHub only when you select it. You choose when to download and install the next version.
+Open **Settings → About** to confirm **1.2.2**. This tab also has **Help / Project page** and **Check for updates**. Checking contacts GitHub only when you select it. You choose when to download and install the next version.
 
-You can upgrade one PC at a time from 1.1.1 or 1.2.0. A connection to 1.1.1 uses TCP. Update both ends for UDP, network diagnostics and the full transfer feature set. See the [upgrade and recovery notes](docs/RELEASE_1.2.1.md#upgrading).
+You can upgrade one PC at a time from 1.1.1, 1.2.0 or 1.2.1. A connection to 1.1.1 uses TCP. For the drag fix, update the PC holding the files first, then the PC with your mouse. See the [upgrade and recovery notes](docs/RELEASE_1.2.2.md#upgrading).
 
 ## Troubleshooting
 

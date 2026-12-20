@@ -1,6 +1,6 @@
-# File transfers in Portable 1.2.1
+# File transfers in Portable 1.2.2
 
-Use 1.2.1 on both PCs for all features. Turn on **Share Clipboard** and **Allow file transfers** under **Settings → Other Options** on each PC. Choose **File Transfers** in the tray or on any Settings tab to restore the window.
+Use 1.2.2 on both PCs for all features. Turn on **Share Clipboard** and **Allow file transfers** under **Settings → Other Options** on each PC. Choose **File Transfers** in the tray or on any Settings tab to restore the window.
 
 | How you start | What happens |
 | --- | --- |
@@ -20,6 +20,12 @@ Single-file clipboard copies use a separate temporary location under `%LOCALAPPD
 
 Select up to 256 top-level files or folders at once. A batch can contain up to 4,096 entries including directories, and its file list must fit in 4 MiB. For very deep paths or many long filenames, send a few folders at a time.
 
+## Bringing a file back to the PC with your mouse
+
+Drag from Explorer on the remote PC across the shared screen edge and release over the local folder you want. On 1.2.2 the remote PC keeps the drag active until the helper captures the selection or times out. When both PCs are updated, MWB remembers where you released the button even if the file details arrive a moment later. A new press or a cancelled drag invalidates the pending drop.
+
+If you still see a file stop at the border, check **Settings → About** on both PCs. Check whether a preview appeared before you released the mouse and whether the source was a regular Explorer folder. As a workaround, copy and paste the file instead.
+
 ## Where files go
 
 Drag selected files or folders across the screen edge and release them over an open Explorer folder to copy there. Otherwise, MWB uses this PC's receiving-folder preference under Settings → Other Options. The initial destination is **Desktop / MouseWithoutBorders**. MWB checks the window where you released the mouse. If Explorer changed or more than one tab could be the target, choose the destination when prompted. A copied batch shows its destination before you accept.
@@ -29,6 +35,8 @@ MWB preserves the selected folder’s structure beneath the destination. If that
 A missing or inaccessible custom receiving folder produces an error. MWB does not silently redirect that transfer elsewhere. Changing the preference affects future drops only.
 
 ### Finding a received file
+
+Select **Open** on a completed file to open the exact saved copy, including any number added to its name. On the sending PC, it opens the original. Expand a completed folder to open individual files inside it. Common documents, images, media, CAD files and archives use the associated Windows application. Programs, scripts, shortcuts, unfamiliar file types and files without a registered application are selected in Explorer. A missing file produces a message. Opening a folder uses its existing folder button.
 
 On the receiving PC, use **Open folder** beside the displayed path. MWB will try to select a single completed file, including a renamed copy. On the sender, **Open source folder** takes you to your local original. If a path is shortened, hover over it to see the whole path. **Clipboard copy in** identifies the temporary copy waiting for you to paste.
 
@@ -88,6 +96,8 @@ MWB keeps the last finished list in memory alongside new transfers. The next tim
 ![The finished list and countdown](images/transfers-finished.png)
 
 ## Closing and cleanup
+
+**Clear** beside a finished item removes that file or the whole finished folder group from the list immediately. It works on the current list and on the last list reopened from Settings. Clearing an entry does not delete your files or stop active work.
 
 **Clear finished** removes finished entries and the last-folder shortcut. It leaves saved files and active transfers in place. Choose **Cancel** or press Escape to keep the list. **Cancel all** has a separate confirmation for stopping unfinished work. The window hides bulk actions when empty.
 

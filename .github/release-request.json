@@ -1,24 +1,20 @@
 {
-  "tag": "mwb-v1.2.1",
-  "title": "Mouse Without Borders Portable 1.2.1",
+  "tag": "mwb-v1.2.2",
+  "title": "Mouse Without Borders Portable 1.2.2",
   "prerelease": false,
-  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.1/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.1/MouseWithoutBorders.exe.sha256)\n\nSee every source and destination in a single File Transfers window. This stable release includes file safety, clipboard, input and reconnect fixes. The self-contained Windows x64 EXE includes .NET 10 and the clipboard helper.\n\n![Grouped File Transfers on Windows](https://raw.githubusercontent.com/aeae1/MouseWithoutBorders-Portable/mwb-v1.2.1/docs/images/file-transfers.png)",
+  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.2/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.2/MouseWithoutBorders.exe.sha256)\n\nDrag files from the remote screen back to the PC with your mouse. Open a completed file or clear one item from the transfer window. The single EXE includes the .NET 10 desktop runtime and clipboard helper.\n\n![File Transfers with Open and Clear on finished items](https://raw.githubusercontent.com/aeae1/MouseWithoutBorders-Portable/mwb-v1.2.2/docs/images/file-transfers.png)",
   "changes": [
-    "**File Transfers** groups files by computer, direction and local folder. Completed folders fold while other files are moving. Use the arrow to expand them or open any folder directly.",
-    "The window follows the Windows app theme. Click anywhere during the ten-second countdown to keep it open. **Clear finished** now centers **Cancel** and **Clear finished**, with Cancel selected first.",
-    "**Safer clipboard copies.** MWB leaves old Desktop ScreenCaptures folders alone. New temporary files are tracked separately. If a newer copy takes priority, use **Copy again** on the saved file.",
-    "**More predictable drops.** MWB remembers the window at mouse release and asks when the destination is ambiguous. Explorer opens each successful destination once per batch when enabled.",
-    "Queued copies refill free slots sooner, reuse smaller buffers and share bandwidth by destination. Rejected file lists stop, and interrupted work retains more recovery information.",
-    "**Input and network.** Improved handling of one-way UDP delays, reconnects, immediate clicks, All PCs shortcuts, remote locking and keyboard clipboard handoff. The Network tab shows recent queue peaks and TCP fallbacks.",
-    "The clipboard helper can restart after an unexpected exit. Updates preserve shortcut choices, and installation and removal check recovery and settings saves."
+    "**Remote file dragging.** Fixes a timing issue that could drop files at the screen edge before Explorer handed them to MWB. A quick release now keeps its original destination while the file details arrive.",
+    "**Open** opens a completed file on this PC. The sending PC opens the original. The receiving PC opens the saved copy. Programs, scripts, shortcuts and unfamiliar formats are selected in Explorer.",
+    "**Clear** removes one finished file or folder group from the list without deleting anything from disk. **Clear finished** still asks before clearing the whole finished list."
   ],
   "testing": [
-    "Windows x64 checks cover the self-contained build, transfer window, Explorer, clipboard helper and two-way frame exchange with 1.1.1 and 1.2.0 over loopback.",
-    "Finish transfers and exit MWB on each PC. For portable copies, replace only the EXE and keep your preferences and recovery files. For installed copies, use **Install for me** and select the existing folder.",
-    "Check **1.2.1** under **Settings → About**. [Upgrade and network guide](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.2.1/docs/RELEASE_1.2.1.md) · [Transfer controls and recovery](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.2.1/docs/FILE_TRANSFERS.md)"
+    "Update both PCs for the full drag fix. Start with the remote PC that holds the files, then update the PC with your mouse.",
+    "Finish transfers and exit MWB. For portable use, replace only the EXE and keep preferences and recovery files. For installed copies, choose **Install for me** and select your existing installation folder.",
+    "Confirm **1.2.2** under **Settings → About**. [Release guide](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.2.2/docs/RELEASE_1.2.2.md) · [File transfers](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.2.2/docs/FILE_TRANSFERS.md)"
   ],
   "known_limitations": [
-    "The executable is unsigned. Windows may show a SmartScreen warning. The normal desktop is supported. Protected UAC prompts and sign-in screens are unavailable.",
-    "Windows controls whether Explorer can take focus. Busy Wi-Fi can still delay the pointer. Physical multi-PC, sleep/wake and mixed-display behavior can vary."
+    "The EXE is unsigned. Windows may show a SmartScreen warning. Protected UAC prompts and sign-in screens are unavailable.",
+    "The Windows checks use a controlled desktop and loopback connections. They do not cover every physical two-PC setup."
   ]
 }

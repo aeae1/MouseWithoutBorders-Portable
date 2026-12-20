@@ -4,13 +4,13 @@ The `main` branch contains a portable Windows build of Mouse Without Borders der
 
 ## Current stable release
 
-**[Portable 1.2.1](RELEASE_1.2.1.md)** groups transfers by PC and folder, protects clipboard copies and improves input recovery. The Windows x64 EXE includes .NET 10 and the clipboard helper.
+**[Portable 1.2.2](RELEASE_1.2.2.md)** fixes file drags back to the controlling PC and adds Open and Clear actions for finished items. The Windows x64 EXE includes .NET 10 and the clipboard helper.
 
 - [Setup, screenshots and downloads](../README.md)
-- [Upgrading from 1.1.1 or 1.2.0](RELEASE_1.2.1.md#upgrading)
+- [Upgrading](RELEASE_1.2.2.md#upgrading)
 - [Network readings](RELEASE_1.2.1.md#reading-the-network-tab)
 - [File transfers and recovery](FILE_TRANSFERS.md)
-- [Previous stable release](RELEASE_1.2.0.md)
+- [Previous stable release](RELEASE_1.2.1.md)
 - [Development guide](DEVELOPMENT.md) and [upstream tracking](UPSTREAM_SYNC.md)
 - [Original 1.0 extraction notes](EXTRACTION_HISTORY.md) and [1.1.1 release notes](RELEASE_1.1.1.md)
 
