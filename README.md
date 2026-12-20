@@ -32,12 +32,7 @@ See where every file is going, even when you’re sending and receiving at the s
 - **Find the copy.** Click **Open folder** beside the saved path. By default, MWB opens each successful destination and brings its existing Explorer window forward when Windows allows.
 - **Manage the queue.** Pause, resume, reorder waiting files or retry a failed item. Click a completed folder’s arrow to see its contents again.
 
-<p align="center">
-  <a href="docs/images/transfers-finished.png"><img src="docs/images/transfers-finished.png" width="760" alt="Finished transfers with saved names, folder buttons, check marks and the ten-second countdown"></a>
-  <br><sub>The same files in dark mode. Click anywhere during the ten-second countdown to keep the window open.</sub>
-</p>
-
-The window follows your Windows theme. **File Transfers** in Settings or the tray reopens the same window and its last finished list. **Clear finished** asks first and leaves your files in place. Automatic folder opening and automatic closing have separate switches under **Other Options**.
+Click anywhere during the ten-second countdown to keep the window open. **File Transfers** in Settings or the tray reopens the same window and its last finished list. **Clear finished** asks first and leaves your files in place. Automatic folder opening and automatic closing have separate switches under **Other Options**.
 
 Copying a folder or several files gives the receiver a choice before adding them to the queue. A single clipboard file uses a temporary folder until you paste it. If you copy something else while waiting, **Copy again** puts the saved file back on the clipboard when you choose.
 
