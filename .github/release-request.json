@@ -1,23 +1,24 @@
 {
-  "tag": "mwb-v1.2.0",
-  "title": "Mouse Without Borders Portable 1.2.0",
+  "tag": "mwb-v1.2.1",
+  "title": "Mouse Without Borders Portable 1.2.1",
   "prerelease": false,
-  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.0/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.0/MouseWithoutBorders.exe.sha256)\n\n1.2.0 brings the tested Beta 5 application to the stable channel. One portable EXE includes .NET 10, Windows Forms and the clipboard helper. The download is about 54 MB, down from 88 MB in 1.1.1.",
+  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.1/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.1/MouseWithoutBorders.exe.sha256)\n\nSee every source and destination in a single File Transfers window. This stable release includes file safety, clipboard, input and reconnect fixes. The self-contained Windows x64 EXE includes .NET 10 and the clipboard helper.\n\n![Grouped File Transfers on Windows](https://raw.githubusercontent.com/aeae1/MouseWithoutBorders-Portable/mwb-v1.2.1/docs/images/file-transfers.png)",
   "changes": [
-    "Both PCs can use UDP for absolute mouse movement, with automatic TCP fallback. Clicks, drags, scrolling, relative movement and keyboard input stay on TCP.",
-    "Each peer has its own input queue. File transfers give input priority while you use the mouse or keyboard.",
-    "**Network** shows round-trip times, jitter, estimated probe loss and transfer speed. **Mini Log** opens beside Settings. Enable **Return to this PC (Ctrl+Alt+Home)** in **Other Options** if you want a local return shortcut.",
-    "**File Transfers** in Settings or the tray restores the original window, with progress bars, expanded folders and the last finished list. Clipboard copies and drag-and-drop transfers share it.",
-    "See the saved name and destination. Use **Open folder** to find the file. Explorer opens after a successful receipt by default. Click anywhere in the ten-second countdown to keep the window open.",
-    "**Clear finished** and **Cancel all** ask first. An empty window hides the bulk controls. Copied folders and multi-file selections can join the queue after the receiver accepts."
+    "**File Transfers** groups files by computer, direction and local folder. Completed folders fold while other files are moving. Use the arrow to expand them or open any folder directly.",
+    "The window follows the Windows app theme. Click anywhere during the ten-second countdown to keep it open. **Clear finished** now centers **Cancel** and **Clear finished**, with Cancel selected first.",
+    "**Safer clipboard copies.** MWB leaves old Desktop ScreenCaptures folders alone. New temporary files are tracked separately. If a newer copy takes priority, use **Copy again** on the saved file.",
+    "**More predictable drops.** MWB remembers the window at mouse release and asks when the destination is ambiguous. Explorer opens each successful destination once per batch when enabled.",
+    "Queued copies refill free slots sooner, reuse smaller buffers and share bandwidth by destination. Rejected file lists stop, and interrupted work retains more recovery information.",
+    "**Input and network.** Improved handling of one-way UDP delays, reconnects, immediate clicks, All PCs shortcuts, remote locking and keyboard clipboard handoff. The Network tab shows recent queue peaks and TCP fallbacks.",
+    "The clipboard helper can restart after an unexpected exit. Updates preserve shortcut choices, and installation and removal check recovery and settings saves."
   ],
   "testing": [
-    "The Windows x64 build checks the embedded runtime, the executable version, input and transfer behavior, and encrypted communication with the 1.1.1 reference.",
-    "Finish transfers and exit MWB on each PC. For a portable copy, replace just the EXE and keep the adjacent preferences and recovery files. For an installed copy, use **Install for me** and choose the existing folder.",
-    "Upgrade both ends for UDP and full diagnostics. Confirm **1.2.0** under **Settings → About**. [Upgrade guide](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.2.0/docs/RELEASE_1.2.0.md#upgrading) · [File transfers](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.2.0/docs/FILE_TRANSFERS.md)"
+    "Windows x64 checks cover the self-contained build, transfer window, Explorer, clipboard helper and two-way frame exchange with 1.1.1 and 1.2.0 over loopback.",
+    "Finish transfers and exit MWB on each PC. For portable copies, replace only the EXE and keep your preferences and recovery files. For installed copies, use **Install for me** and select the existing folder.",
+    "Check **1.2.1** under **Settings → About**. [Upgrade and network guide](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.2.1/docs/RELEASE_1.2.1.md) · [Transfer controls and recovery](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.2.1/docs/FILE_TRANSFERS.md)"
   ],
   "known_limitations": [
-    "The EXE is unsigned. Windows may show a SmartScreen prompt. This edition runs on a normal Windows desktop and cannot control sign-in or protected UAC screens.",
-    "Network congestion can still affect pointer response. Folder copies may partially complete. Already saved files stay in place."
+    "The executable is unsigned. Windows may show a SmartScreen warning. The normal desktop is supported. Protected UAC prompts and sign-in screens are unavailable.",
+    "Windows controls whether Explorer can take focus. Busy Wi-Fi can still delay the pointer. Physical multi-PC, sleep/wake and mixed-display behavior can vary."
   ]
 }

@@ -4,12 +4,13 @@ The `main` branch contains a portable Windows build of Mouse Without Borders der
 
 ## Current stable release
 
-**[Portable 1.2.0](RELEASE_1.2.0.md)** brings automatic UDP pointer movement with TCP fallback, per-PC latency diagnostics and one reusable File Transfers window to the stable channel. The Windows x64 EXE includes the .NET runtime and clipboard helper.
+**[Portable 1.2.1](RELEASE_1.2.1.md)** groups transfers by PC and folder, protects clipboard copies and improves input recovery. The Windows x64 EXE includes .NET 10 and the clipboard helper.
 
 - [Setup, screenshots and downloads](../README.md)
-- [Upgrading from 1.1.1 or a 1.2.0 beta](RELEASE_1.2.0.md#upgrading)
-- [Network readings](RELEASE_1.2.0.md#reading-the-network-tab)
+- [Upgrading from 1.1.1 or 1.2.0](RELEASE_1.2.1.md#upgrading)
+- [Network readings](RELEASE_1.2.1.md#reading-the-network-tab)
 - [File transfers and recovery](FILE_TRANSFERS.md)
+- [Previous stable release](RELEASE_1.2.0.md)
 - [Development guide](DEVELOPMENT.md) and [upstream tracking](UPSTREAM_SYNC.md)
 - [Original 1.0 extraction notes](EXTRACTION_HISTORY.md) and [1.1.1 release notes](RELEASE_1.1.1.md)
 
@@ -127,7 +128,7 @@ The older PowerToys-shaped project files, native module interface, helper/servic
 
 The app starts a hidden second copy of `MouseWithoutBorders.exe` in clipboard-helper mode. This preserves the existing helper IPC and clipboard design without shipping a second executable. The self-install mode copies only the EXE and adjacent prefs file, creates a Start Menu shortcut, offers a desktop shortcut by default, and optionally adds a per-user startup entry. A portable copy can invoke the same install flow later from Settings; current preferences are synchronously saved and copied first, the source prefs are removed only after the old process exits, and the installed EXE is then launched.
 
-The x64 EXE is roughly 88 MB (about 84 MiB) because it is published as a self-contained .NET 10 application. It includes the .NET runtime, Windows Forms desktop assemblies, and required native runtime components inside the single-file bundle, avoiding a separate .NET installation on the destination computer. The majority of the download size is this bundled platform rather than MWB application code.
+The x64 EXE is roughly 54 MB (about 51 MiB) because it is published as a self-contained .NET 10 application. It includes the .NET runtime, Windows Forms desktop assemblies, and required native runtime components inside the single-file bundle, avoiding a separate .NET installation on the destination computer. The majority of the download size is this bundled platform rather than MWB application code.
 
 The portable product does not contain, install, or launch a Windows service. Protected UAC prompts and the Windows sign-in screen are intentionally outside the portable edition's supported behavior.
 

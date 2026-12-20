@@ -4,7 +4,7 @@ This file is the working map for modification of the `main` product branch. A fe
 
 ## Current stable baseline
 
-**[1.2.0](RELEASE_1.2.0.md)** promotes the application from the tag `mwb-v1.2.0-beta.5` with stable version metadata. It retains the self-contained .NET 10 runtime, uses optional UDP for pointer positions alongside TCP, and uses the same transfer window for clipboard copies and queued transfers. See [file transfer behavior](FILE_TRANSFERS.md) and [compatibility with 1.1.1](RELEASE_1.2.0.md#upgrading).
+**[1.2.1](RELEASE_1.2.1.md)** is a self-contained .NET 10 Windows x64 release. The [transfer guide](FILE_TRANSFERS.md) explains location grouping and recovery. Windows CI checks host and clipboard helper startup, helper recovery, and bidirectional frame exchange with 1.1.1 and 1.2.0 in separate load contexts. For local interop tests, set `MWB_COMPAT_DLL` and `MWB_COMPAT_120_DLL` to the corresponding previously built application DLLs. Use two Windows desktops for physical input, sleep/wake and actual Explorer drop tests.
 
 ## Branch convention
 
