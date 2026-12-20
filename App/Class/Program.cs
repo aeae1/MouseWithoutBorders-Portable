@@ -285,7 +285,8 @@ namespace MouseWithoutBorders.Class
 
             public void ConnectToMachine(string pcName, string securityKey)
             {
-                if (string.IsNullOrWhiteSpace(pcName)) throw new ArgumentException("A computer name is required.", nameof(pcName));
+                if (string.IsNullOrWhiteSpace(pcName) || !MachineStuff.ValidTileName(pcName))
+                    throw new ArgumentException("Enter a computer name without commas or control characters.", nameof(pcName));
                 if (!Encryption.IsKeyValid(securityKey, out string error)) throw new ArgumentException(error, nameof(securityKey));
                 Setting.Values.SaveKeySynchronously(securityKey);
                 bool wasPaused = Setting.Values.PauseInstantSaving;

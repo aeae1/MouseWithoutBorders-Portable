@@ -93,7 +93,7 @@ internal static class Common
     private static int lastX;
     private static int lastY;
 
-    private static bool mainFormVisible = true;
+    internal static readonly CursorHideRequest CursorHide = new();
     private static bool runOnLogonDesktop;
     private static bool runOnScrSaverDesktop;
 
@@ -253,8 +253,8 @@ internal static class Common
 
     internal static bool MainFormVisible
     {
-        get => Common.mainFormVisible;
-        set => Common.mainFormVisible = value;
+        get => CursorHide.Visible;
+        set => CursorHide.Visible = value;
     }
 
     internal static Mutex SocketMutex { get; set; } // Synchronization between MouseWithoutBorders running in different desktops
@@ -645,15 +645,15 @@ internal static class Common
     {
         try
         {
-            string fileName = GetMyStorageDir() + @"ScreenCaptureByMouseWithoutBorders.png";
+            string fileName = Path.Combine(GetMyStorageDir(), $"ScreenCapture-{Guid.NewGuid():N}.png");
             int w = MachineStuff.desktopBounds.Right - MachineStuff.desktopBounds.Left;
             int h = MachineStuff.desktopBounds.Bottom - MachineStuff.desktopBounds.Top;
-            Bitmap bm = new(w, h);
-            Graphics g = Graphics.FromImage(bm);
+            using Bitmap bm = new(w, h);
+            using Graphics g = Graphics.FromImage(bm);
             Size s = new(w, h);
             g.CopyFromScreen(MachineStuff.desktopBounds.Left, MachineStuff.desktopBounds.Top, 0, 0, s);
-            bm.Save(fileName, ImageFormat.Png);
-            bm.Dispose();
+            using var output = new FileStream(fileName, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            bm.Save(output, ImageFormat.Png);
             return fileName;
         }
         catch (Exception e)
@@ -1145,15 +1145,7 @@ internal static class Common
 
             Logger.LogDebug("GetMyStorageDir: " + st);
 
-            // Delete old files.
-            foreach (FileInfo fi in new DirectoryInfo(st).GetFiles())
-            {
-                if (fi.CreationTime.AddDays(1) < DateTime.Now)
-                {
-                    fi.Delete();
-                }
-            }
-
+            // ScreenCaptures can contain permanent user files. Never sweep this directory.
             return st;
         }
         catch (Exception e)

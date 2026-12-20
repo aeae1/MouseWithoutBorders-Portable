@@ -32,7 +32,6 @@ internal static class Helper
     internal const string HELPER_FORM_TEXT = "Mouse without Borders Helper";
 #if PORTABLE_SINGLE_FILE
     internal const string HelperProcessName = "MouseWithoutBorders";
-    private static int portableHelperProcessId;
 #elif STANDALONE
     internal const string HelperProcessName = "MouseWithoutBordersHelper";
 #else
@@ -150,49 +149,11 @@ internal static class Helper
 
             Common.MainFormVisible = true;
 
-            if (Setting.Values.HideMouse && Setting.Values.StealFocusWhenSwitchingMachine && Helper.SendMessageToHelper(0x407, new IntPtr(left), new IntPtr(top), true) == 0)
+            if (Setting.Values.HideMouse && Setting.Values.StealFocusWhenSwitchingMachine)
             {
-                try
-                {
-                    /* When user just switches to the Logon desktop, user is actually on the "Windows Default Lock Screen" (LockApp).
-                     * If a click is sent to this during switch, it actually triggers a desktop switch on the local machine causing a reconnection affecting the machine switch.
-                     * We can detect and skip in this case.
-                     * */
-                    IntPtr foreGroundWindow = NativeMethods.GetForegroundWindow();
-                    string foreGroundWindowText = Common.GetText(foreGroundWindow);
-
-                    bool mouseClick = true;
-
-                    if (foreGroundWindowText.Equals("Windows Default Lock Screen", StringComparison.OrdinalIgnoreCase))
-                    {
-                        mouseClick = false;
-                    }
-
-                    // Window title may be localized, check process name:
-                    if (mouseClick)
-                    {
-                        _ = NativeMethods.GetWindowThreadProcessId(foreGroundWindow, out uint pid);
-
-                        if (pid > 0)
-                        {
-                            string foreGroundWindowProcess = Process.GetProcessById((int)pid)?.ProcessName;
-
-                            if (foreGroundWindowProcess.Equals("LockApp", StringComparison.OrdinalIgnoreCase))
-                            {
-                                mouseClick = false;
-                            }
-                        }
-                    }
-
-                    if (mouseClick)
-                    {
-                        InputSimulation.MouseClickDotForm(left + 1, top + 1);
-                    }
-                }
-                catch (Exception e)
-                {
-                    Logger.Log(e);
-                }
+                // The helper may request focus for its own window. A refused
+                // request must never cause an arbitrary click on this desktop.
+                _ = SendMessageToHelper(0x407, new IntPtr(left), new IntPtr(top), wait: false);
             }
         }
 
@@ -229,6 +190,24 @@ internal static class Helper
             true);
 
         CustomCursor.ShowFakeMouseCursor(int.MinValue, int.MinValue);
+    }
+
+    internal static void PostMainFormDot()
+    {
+        var form = Common.MainForm;
+        if (form == null || !form.IsHandleCreated || form.IsDisposed) return;
+        var owner = Common.Sk;
+        try
+        {
+            Common.CursorHide.Post(action => form.BeginInvoke(action), () =>
+            {
+                if (form.IsDisposed || !ReferenceEquals(form, Common.MainForm) ||
+                    !ReferenceEquals(owner, Common.Sk) || DragDrop.IsDropping) return;
+                try { MainFormDot(); }
+                catch (Exception e) { Logger.Log(e); }
+            });
+        }
+        catch (InvalidOperationException) { } // Form closed before BeginInvoke.
     }
 
     internal static void MainFormDot()
@@ -281,32 +260,8 @@ internal static class Helper
         if (cleanUp)
         {
 #if PORTABLE_SINGLE_FILE
-            try
-            {
-                _ = Helper.SendMessageToHelper(SharedConst.QUIT_CMD, IntPtr.Zero, IntPtr.Zero);
-
-                if (portableHelperProcessId > 0)
-                {
-                    try
-                    {
-                        var helperProcess = Process.GetProcessById(portableHelperProcessId);
-                        if (!helperProcess.WaitForExit(1500))
-                        {
-                            helperProcess.KillProcess();
-                        }
-                    }
-                    catch (ArgumentException)
-                    {
-                        // The helper already exited.
-                    }
-
-                    portableHelperProcessId = 0;
-                }
-            }
-            catch (Exception e)
-            {
-                Logger.Log(e);
-            }
+            try { PortableClipboardProcess.Stop(); }
+            catch (Exception e) { Logger.Log(e); }
 #else
             try
             {
@@ -343,34 +298,25 @@ internal static class Helper
             Common.MainForm.NotifyIcon.Visible = Setting.Values.ShowOriginalUI;
         }
 
-        IntPtr h = (IntPtr)NativeMethods.FindWindow(null, Helper.HELPER_FORM_TEXT);
-
-        if (h.ToInt32() <= 0)
-        {
 #if PORTABLE_SINGLE_FILE
-            portableHelperProcessId = Launch.CreateProcessInInputDesktopSession(
-                $"\"{Application.ExecutablePath}\"",
-                PortableApplication.ClipboardHelperArgument,
-                WinAPI.GetInputDesktop(),
-                0);
-
-            for (int attempt = 0; attempt < 20 && h.ToInt32() <= 0; attempt++)
-            {
-                Thread.Sleep(50);
-                h = (IntPtr)NativeMethods.FindWindow(null, Helper.HELPER_FORM_TEXT);
-            }
-
-            if (portableHelperProcessId <= 0 || h.ToInt32() <= 0)
-            {
-                Logger.Log("Unable to start portable clipboard helper mode.");
-                Common.ShowToolTip("Error starting the Mouse Without Borders clipboard helper. Clipboard sharing will not work!", 5000, ToolTipIcon.Error);
-            }
-            else
+        try
+        {
+            if (PortableClipboardProcess.StartIfNeeded())
             {
                 Clipboard.HasSwitchedMachineSinceLastCopy = true;
                 Logger.Log("Portable clipboard helper mode started.");
             }
+        }
+        catch (Exception e)
+        {
+            Logger.Log(e);
+            Common.ShowToolTip("Clipboard sharing could not start. Mouse Without Borders will retry.", 5000, ToolTipIcon.Error);
+        }
 #else
+        IntPtr h = (IntPtr)NativeMethods.FindWindow(null, Helper.HELPER_FORM_TEXT);
+
+        if (h.ToInt32() <= 0)
+        {
             _ = Launch.CreateProcessInInputDesktopSession(
                 $"\"{Path.GetDirectoryName(Application.ExecutablePath)}\\{HelperProcessName}.exe\"",
                 string.Empty,
@@ -390,13 +336,9 @@ internal static class Helper
             {
                 Logger.Log("Helper process started.");
             }
-#endif
         }
         else
         {
-#if PORTABLE_SINGLE_FILE
-            Logger.Log("Portable clipboard helper mode found running.");
-#else
             var processes = Process.GetProcessesByName(HelperProcessName);
             if (processes?.Length > 0)
             {
@@ -407,12 +349,15 @@ internal static class Helper
                 Logger.Log("Invalid helper process found running.");
                 Common.ShowToolTip("Error finding Mouse Without Borders Helper, clipboard sharing will not work!", 5000, ToolTipIcon.Error);
             }
-#endif
         }
+#endif
     }
 
     internal static int SendMessageToHelper(int msg, IntPtr wparam, IntPtr lparam, bool wait = true, bool log = true)
     {
+#if PORTABLE_SINGLE_FILE
+        int rv = PortableClipboardProcess.Send(msg, wparam, lparam, wait);
+#else
         int h = NativeMethods.FindWindow(null, Helper.HELPER_FORM_TEXT);
         int rv = -1;
 
@@ -423,9 +368,10 @@ internal static class Helper
                 : NativeMethods.PostMessage((IntPtr)h, msg, wparam, lparam) ? 1 : 0;
         }
 
+#endif
         if (log)
         {
-            Logger.LogDebug($"SendMessageToHelper: HelperWindow={h}, Return={rv}, msg={msg}, w={wparam.ToInt32()}, l={lparam.ToInt32()}, Post={!wait}");
+            Logger.LogDebug($"SendMessageToHelper: Return={rv}, msg={msg}, w={wparam.ToInt32()}, l={lparam.ToInt32()}, Post={!wait}");
         }
 
         return rv;
@@ -488,17 +434,11 @@ internal static class Helper
             }
         }
 
-        log += string.Format(CultureInfo.CurrentCulture, "Helper:{0}\r\n", SendMessageToHelper(0x400, IntPtr.Zero, IntPtr.Zero));
+        int response = SendMessageToHelper(0x400, IntPtr.Zero, IntPtr.Zero);
+        log += response is -1 or 0 ? "Helper: unavailable or busy\r\n" : "Helper: responding\r\n";
 
         log += Setting.Values.LastPersonalizeLogonScr + "\r\n";
         log += "Name2IP =\r\n" + Setting.Values.Name2IP + "\r\n";
-
-        // note - this doesn't actually log the last 10 messages - it really concatenates the counts of
-        // the first 10 unique messages that were logged, which isn't really very useful so we'll remove it
-        /*
-        log += "Last 10 trace messages:\r\n";
-        log += string.Join(Environment.NewLine, Logger.LogCounter.Select(item => $"({item.Value}): {item.Key}").Take(10));
-        */
 
         log += "\r\n=============================================================================================================================";
 
@@ -509,7 +449,7 @@ internal static class Helper
     {
         if (string.IsNullOrEmpty(Setting.Values.Username) && !Common.RunOnLogonDesktop)
         {
-            if (Program.User.Contains("system", StringComparison.CurrentCultureIgnoreCase))
+            if (!Common.RunWithNoAdminRight)
             {
                 _ = Launch.ImpersonateLoggedOnUserAndDoSomething(() =>
                 {

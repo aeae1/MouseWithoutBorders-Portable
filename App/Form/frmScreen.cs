@@ -132,7 +132,7 @@ namespace MouseWithoutBorders
             Close();
         }
 
-        internal void Quit(bool cleanup, bool isFormClosing)
+        internal void Quit(bool cleanup, bool isFormClosing, Action afterPreflight = null)
         {
             Tag = "Quitting...";
 
@@ -173,6 +173,15 @@ namespace MouseWithoutBorders
                     Application.ProductName, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
+            try { afterPreflight?.Invoke(); }
+            catch
+            {
+                FileTransferRegistry.ResumeAccepting();
+                DurableTransfers.ResumeService();
+                Tag = null;
+                throw;
+            }
+
             Process me = Process.GetCurrentProcess();
             Helper.WndProcCounter++;
 
@@ -523,8 +532,12 @@ namespace MouseWithoutBorders
                          * */
                     }
 
-                    // One more time after 1/3 minutes (Sometimes XP has explorer started late)
+                    // Check for an unexpected helper exit even after a long session.
+#if PORTABLE_SINGLE_FILE
+                    if (count > 0 && count % 20 == 0 && Tag == null && PortableClipboardProcess.NeedsLaunch)
+#else
                     if (count == 600 || count == 1800)
+#endif
                     {
                         Helper.RunDDHelper();
                     }
@@ -579,6 +592,7 @@ namespace MouseWithoutBorders
                 }
 
                 count++;
+                if (count % 10 == 0) Common.Sk?.RetryLostPeers();
                 if (count % 5 == 0)
                 {
                     if (Common.RunOnLogonDesktop)

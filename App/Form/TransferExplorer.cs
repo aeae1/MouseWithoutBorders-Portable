@@ -30,8 +30,22 @@ internal static class TransferExplorer
         }));
     }
 
-    internal static string FindDropTarget(IntPtr target) =>
-        target == IntPtr.Zero ? null : FindWindow((handle, path, window) => handle == target);
+    internal static string FindDropTarget(IntPtr target)
+    {
+        if (target == IntPtr.Zero) return null;
+        // Explorer may expose several tabs with the same top-level HWND.
+        // Never choose the first of multiple different locations by accident.
+        string match = null;
+        bool ambiguous = false;
+        FindWindow((handle, path, _) =>
+        {
+            if (handle != target) return false;
+            if (match != null && !string.Equals(path, match, StringComparison.OrdinalIgnoreCase)) ambiguous = true;
+            match = path;
+            return ambiguous;
+        });
+        return ambiguous ? null : match;
+    }
 
     private static void Release(object value)
     {

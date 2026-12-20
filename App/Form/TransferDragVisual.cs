@@ -5,6 +5,7 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows.Forms;
 using MouseWithoutBorders.Core;
 using MouseWithoutBorders.Class;
@@ -94,17 +95,69 @@ internal static class TransferDropDestination
 {
     [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Point point);
     [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr window, uint flags);
-    internal static string Resolve()
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+
+    internal readonly record struct Drop(Point Point, IntPtr Window, IntPtr Child, uint Process, string ClassName, string Caption)
     {
-        TransferDragVisual.HideImage();
-        IntPtr target = GetAncestor(WindowFromPoint(Cursor.Position), 2);
-        string configured = Setting.Values.DefaultReceivingFolder;
-        string path = TransferExplorer.FindDropTarget(target);
-        if (path != null)
+        internal bool Explorer => ClassName is "CabinetWClass" or "ExploreWClass";
+    }
+
+    // Mouse-up is the only time we hit-test. Do not do disk or COM work on a
+    // mouse hook or a socket reader. Only Explorer's external caption is read.
+    internal static Drop Capture(Point point)
+    {
+        IntPtr child = WindowFromPoint(point);
+        IntPtr root = GetAncestor(child, 2); // GA_ROOT
+        return Describe(point, root, child);
+    }
+
+    private static Drop Describe(Point point, IntPtr root, IntPtr child)
+    {
+        NativeMethods.GetWindowThreadProcessId(root, out var process);
+        var text = new StringBuilder(256);
+        NativeMethods.GetClassName(root, text, text.Capacity);
+        string kind = text.ToString();
+        string caption = "";
+        if (process != Environment.ProcessId && kind is ("CabinetWClass" or "ExploreWClass"))
         {
-            if (!Directory.Exists(path)) throw new IOException("The destination folder is unavailable.");
-            return path;
+            text.Clear();
+            NativeMethods.GetWindowText(root, text, text.Capacity);
+            caption = text.ToString();
         }
-        return TransferReceivePreferences.PrepareFallback(configured, TransferReceivePreferences.DesktopFolder);
+        return new Drop(point, root, child, process, kind, caption);
+    }
+
+    private static bool Unchanged(Drop target) =>
+        target.Window != IntPtr.Zero && target.Process != 0 &&
+        GetAncestor(target.Child, 2) == target.Window && IsWindowVisible(target.Child) &&
+        Describe(target.Point, target.Window, target.Child) == target;
+
+    internal static string Resolve(Drop target)
+    {
+        if (!MouseWithoutBorders.Core.DragDrop.IsDropping) TransferDragVisual.HideImage();
+        string configured = Setting.Values.DefaultReceivingFolder;
+        var folder = Choose(target, Unchanged, TransferExplorer.FindDropTarget,
+            () => TransferReceivePreferences.PrepareFallback(configured, TransferReceivePreferences.DesktopFolder),
+            () =>
+            {
+                using var picker = new FolderBrowserDialog
+                {
+                    Description = "The drop location changed or could not be identified. Choose where to save the files.",
+                    UseDescriptionForTitle = true,
+                    SelectedPath = TransferReceivePreferences.ResolveFolder(configured, TransferReceivePreferences.DesktopFolder),
+                };
+                return picker.ShowDialog() == DialogResult.OK ? picker.SelectedPath : null;
+            });
+        if (folder != null && !Directory.Exists(folder)) throw new IOException("The destination folder is unavailable.");
+        return folder;
+    }
+
+    internal static string Choose(Drop target, Func<Drop, bool> unchanged, Func<IntPtr, string> lookup,
+        Func<string> fallback, Func<string> choose)
+    {
+        if (!unchanged(target)) return choose();
+        if (!target.Explorer) return fallback();
+        var path = lookup(target.Window);
+        return path != null && unchanged(target) ? path : choose();
     }
 }

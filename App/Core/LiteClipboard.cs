@@ -14,10 +14,8 @@ internal static partial class Clipboard
 {
     internal const int InlineLimit = 3072;
     private const int FileListMarker = 0x4C464C31;
-    private static int offeredCopy, receivingPrompt;
-    private static long offerVersion;
-    private static readonly object Offers = new();
-    private static (ID Source, int Offer, int Count, long Time) pendingCopy;
+    private static int offeredCopy;
+    private static readonly ClipboardOffers Offers = new();
 
     [DllImport("user32.dll")]
     internal static extern uint GetClipboardSequenceNumber();
@@ -46,7 +44,7 @@ internal static partial class Clipboard
         clipboardCopiedTime = 0;
         int old = Interlocked.Exchange(ref offeredCopy, 0);
         if (old > 0) QueuedFileTransfer.RevokeOffer(old);
-        lock (Offers) { pendingCopy = default; offerVersion++; }
+        Offers.Replace(null);
     }
 
     // Multiple files and folders use the same single-use offer and receiver
@@ -70,60 +68,78 @@ internal static partial class Clipboard
         if (!sent) Common.ShowToolTip("For multiple files or folders, drag the selection to the other PC or update both PCs.", 4500);
     }
 
+    // A file selection is single use, even when advertised to three peers.
+    // Count zero retires just that selection. Older receivers discard an empty
+    // list using the existing count check, without requesting a new transfer.
+    internal static void OfferConsumed(int id)
+    {
+        if (id <= 0 || Interlocked.CompareExchange(ref offeredCopy, 0, id) != id) return;
+        try
+        {
+            var links = Common.Sk?.Hub.Active;
+            if (links == null) return;
+            foreach (var link in links.Where(l => l.Lite && MachineStuff.InMachineMatrix(l.Name)))
+                Common.SkSend(new DATA { Type = PackageType.Clipboard, Des = link.Peer, MachineName = Common.MachineName,
+                    Machine1 = (ID)FileListMarker, Machine2 = (ID)id, Machine3 = ID.NONE }, null, false);
+        }
+        catch (Exception e) { Logger.Log("Clipboard selection expired: " + e.Message); }
+    }
+
     internal static bool NoticeFiles(DATA packet, TcpSk tcp)
     {
-        lock (Offers)
+        if ((int)packet.Machine1 != FileListMarker) { Offers.Replace(null); return false; }
+        if (tcp.Link?.Lite != true || packet.Src != tcp.Link.Peer || packet.Des != Common.MachineID ||
+            (int)packet.Machine2 <= 0) return true;
+        if (packet.Machine3 == ID.NONE)
         {
-            pendingCopy = default;
-            offerVersion++;
-            if ((int)packet.Machine1 != FileListMarker) return false;
-            clipboardCopiedTime = 0;
-            if (tcp.Link?.Lite == true && packet.Src == tcp.Link.Peer && packet.Des == Common.MachineID &&
-                (int)packet.Machine2 > 0 && (int)packet.Machine3 is >= 1 and <= QueuedFileTransfer.MaxFiles &&
-                Setting.Values.TransferFile && Setting.Values.ShareClipboard)
-                pendingCopy = (packet.Src, (int)packet.Machine2, (int)packet.Machine3, Common.GetTick());
+            Offers.Revoke(packet.Src, (int)packet.Machine2);
             return true;
         }
+        clipboardCopiedTime = 0;
+        Offers.Replace((int)packet.Machine3 is >= 1 and <= QueuedFileTransfer.MaxFiles &&
+            Setting.Values.TransferFile && Setting.Values.ShareClipboard
+            ? new ClipboardOffers.Copy(packet.Src, (int)packet.Machine2, (int)packet.Machine3, Common.GetTick()) : null);
+        return true;
     }
 
     internal static bool TryReceiveFiles(ID source, ID destination)
     {
-        (ID Source, int Offer, int Count, long Time) copy;
-        long version;
-        lock (Offers)
-        {
-            version = offerVersion;
-            copy = pendingCopy;
-            if (copy.Offer == 0 || (source != ID.NONE && copy.Source != source) || destination != Common.MachineID) return false;
-            pendingCopy = default;
-        }
-        if (Common.GetTick() - copy.Time > BIG_CLIPBOARD_DATA_TIMEOUT || !Setting.Values.TransferFile || !Setting.Values.ShareClipboard) return true;
-        // Crossing an edge while a whole folder is on the clipboard must
-        // never start copying the tree without the recipient's knowledge.
+        if (destination != Common.MachineID || !Offers.Request(source, out var copy)) return false;
+        if (copy == null) return true; // already prompting, or reserved behind the current prompt
         _ = Task.Run(() =>
         {
-            if (Interlocked.Exchange(ref receivingPrompt, 1) != 0) return;
-            try
+            while (copy != null)
             {
-                var peer = MachineStuff.NameFromID(copy.Source);
-                if (!Common.IsConnectedTo(copy.Source) || MachineStuff.MachinePool.ResolveID(peer) != copy.Source) return;
-                string configured = Setting.Values.DefaultReceivingFolder;
-                string desktop = TransferReceivePreferences.DesktopFolder;
-                string folder = TransferReceivePreferences.ResolveFolder(configured, desktop);
-                var answer = MessageBox.Show($"Receive {copy.Count} copied item(s) from {peer}? Folders include their contents.\n\nSave to\n{folder}",
-                    "Mouse Without Borders", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
-                if (answer != DialogResult.Yes || !Setting.Values.TransferFile || !Setting.Values.ShareClipboard ||
-                    !Common.IsConnectedTo(copy.Source) || MachineStuff.MachinePool.ResolveID(peer) != copy.Source) return;
-                lock (Offers) if (version != offerVersion) return;
-                var destination = TransferReceivePreferences.PrepareFallback(configured, desktop);
-                var preparation = DurableTransfers.BeginPreparation(copy.Offer, peer, false);
-                try { DurableTransfers.RequestPreparedOffer(preparation, destination); }
-                catch (Exception e) { preparation.Fail(e); throw; }
+                try { ConfirmFiles(copy); }
+                catch (Exception e) { Common.ShowToolTip(e.Message, 5000, ToolTipIcon.Error); }
+                finally { copy = Offers.Finish(copy); }
             }
-            catch (Exception e) { Common.ShowToolTip(e.Message, 5000, ToolTipIcon.Error); }
-            finally { Volatile.Write(ref receivingPrompt, 0); }
         });
         return true;
+    }
+
+    private static void ConfirmFiles(ClipboardOffers.Copy copy)
+    {
+        bool Valid() => Offers.Current(copy, Common.GetTick()) && Setting.Values.TransferFile &&
+            Setting.Values.ShareClipboard && Common.IsConnectedTo(copy.Source);
+        if (!Valid()) return;
+        var peer = MachineStuff.NameFromID(copy.Source);
+        if (MachineStuff.MachinePool.ResolveID(peer) != copy.Source) return;
+        string configured = Setting.Values.DefaultReceivingFolder;
+        string desktop = TransferReceivePreferences.DesktopFolder;
+        string folder = TransferReceivePreferences.ResolveFolder(configured, desktop);
+        var answer = MessageBox.Show($"Receive {copy.Count} copied item(s) from {peer}? Folders include their contents.\n\nSave to\n{folder}",
+            "Mouse Without Borders", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+        if (answer != DialogResult.Yes) return;
+        var destination = TransferReceivePreferences.PrepareFallback(configured, desktop);
+        if (!Valid() || MachineStuff.MachinePool.ResolveID(peer) != copy.Source)
+        {
+            Common.ShowToolTip("That selection expired or was replaced. Copy the files again if needed.", 4500);
+            return;
+        }
+        var preparation = DurableTransfers.BeginPreparation(copy.Offer, peer, false);
+        try { DurableTransfers.RequestPreparedOffer(preparation, destination); }
+        catch (Exception e) { preparation.Fail(e); throw; }
     }
 
     // Run on a background worker. A large copy cannot monopolize the input socket.

@@ -49,6 +49,11 @@ internal static class LocalSelection
         throw new UnauthorizedAccessException("Unexpected local application.");
     }
 
+    internal static string RejectionReason(string[] paths) =>
+        paths?.Length > QueuedFileTransfer.MaxFiles
+            ? $"Select up to {QueuedFileTransfer.MaxFiles} files or folders at once. You can also select their parent folder (up to 4,096 entries including subfolders)."
+            : "Select files or folders on a local drive. Mapped network drives and network paths are not supported.";
+
     internal static bool Valid(string[] paths)
     {
         if (paths == null || paths.Length is < 1 or > QueuedFileTransfer.MaxFiles) return false;

@@ -286,31 +286,43 @@ internal static partial class DragDrop
             }
             var source = MachineStuff.MachinePool.TryFindMachineByID(incomingFileSource);
             if (incomingFiles != 0 && source.Count > 0) DurableTransfers.Preview(source[0].Name.Trim(), incomingFiles);
-            Common.DoSomethingInUIThread(() =>
-            {
-                if (IsDropping) _ = NativeMethods.PostMessage(Common.MainForm.Handle, NativeMethods.WM_SHOW_DRAG_DROP, IntPtr.Zero, IntPtr.Zero);
-            });
+            SchedulePreview();
             MachineStuff.dropMachineID = Common.MachineID;
             Logger.LogDebug("DragDropStep08_2: ClipboardDragDropOperation Received. IsDropping set");
         }
     }
 
-    internal static void DragDropStep09(int wParam)
+    private static int previewPending;
+
+    private static void SchedulePreview()
+    {
+        var form = Common.MainForm;
+        if (form == null || form.IsDisposed || !form.IsHandleCreated) return;
+        if (Interlocked.Exchange(ref previewPending, 1) != 0) return;
+        try
+        {
+            form.BeginInvoke(new Action(() =>
+            {
+                // MoveImage reads the latest position. Never coalesce button events.
+                Volatile.Write(ref previewPending, 0);
+                if (IsDropping) TransferDragVisual.MoveImage();
+            }));
+        }
+        catch (InvalidOperationException) { Volatile.Write(ref previewPending, 0); }
+    }
+
+    internal static void DragDropStep09(int wParam, Point? position = null)
     {
         if (wParam == WM.WM_MOUSEMOVE && IsDropping)
         {
-            // Show/Move form
-            Common.DoSomethingInUIThread(() =>
-            {
-                _ = NativeMethods.PostMessage(Common.MainForm.Handle, NativeMethods.WM_SHOW_DRAG_DROP, (IntPtr)0, (IntPtr)0);
-            });
+            SchedulePreview();
         }
         else if (wParam == WM.WM_LBUTTONUP && (IsDropping || IsDragging))
         {
             if (IsDropping)
             {
                 // Hide form, get data
-                DragDropStep10();
+                DragDropStep10(position ?? Cursor.Position);
             }
             else
             {
@@ -320,12 +332,21 @@ internal static partial class DragDrop
         }
     }
 
-    private static void DragDropStep10()
+    private static void DragDropStep10(Point position)
     {
+        ID sourceId;
+        int offer;
+        lock (cancelSync)
+        {
+            if (!IsDropping || dragCancelledUntilPress) return;
+            sourceId = incomingFileSource;
+            offer = incomingFiles;
+            incomingFiles = 0;
+            IsDropping = IsDragging = false;
+            Clipboard.LastIDWithClipboardData = ID.NONE;
+        }
+        var drop = offer == 0 ? default : TransferDropDestination.Capture(position);
         Logger.LogDebug("DragDropStep10: Hide the form and get data...");
-        IsDropping = false;
-        IsDragging = false;
-        Clipboard.LastIDWithClipboardData = ID.NONE;
 
         Common.DoSomethingInUIThread(() =>
         {
@@ -333,11 +354,8 @@ internal static partial class DragDrop
         });
 
         PowerToysTelemetry.Log.WriteEvent(new MouseWithoutBorders.Telemetry.MouseWithoutBordersDragAndDropEvent());
-        if (incomingFiles != 0)
+        if (offer != 0)
         {
-            int offer = incomingFiles;
-            ID sourceId = incomingFileSource;
-            incomingFiles = 0;
             Common.DoSomethingInUIThread(() =>
             {
                 try
@@ -345,10 +363,9 @@ internal static partial class DragDrop
                     var sources = MachineStuff.MachinePool.TryFindMachineByID(sourceId);
                     if (sources.Count == 0) throw new IOException("The sending PC disconnected.");
                     string peer = sources[0].Name.Trim();
+                    string folder = TransferDropDestination.Resolve(drop);
+                    if (folder == null || WasDragCancelled(sourceId, offer)) return;
                     var preparation = DurableTransfers.BeginPreparation(offer, peer, false);
-                    string folder;
-                    try { folder = TransferDropDestination.Resolve(); }
-                    catch (Exception error) { preparation.Fail(error); throw; }
                     _ = System.Threading.Tasks.Task.Run(() =>
                     {
                         try

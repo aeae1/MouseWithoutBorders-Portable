@@ -395,7 +395,12 @@ internal partial class FrmMatrix
         var choice = MessageBox.Show(this, "Delete MouseWithoutBorders.prefs.json too?\n\nChoose No to keep your computer layout, security key, and preferences for a later reinstall.",
             "Delete preferences?", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
         if (choice == DialogResult.Cancel) return;
-        try { PortableApplication.BeginUninstall(choice == DialogResult.Yes); Hide(); Common.MainForm?.Quit(cleanup: true, isFormClosing: false); }
+        try
+        {
+            if (!SaveIpMappings()) return;
+            Common.MainForm?.Quit(cleanup: true, isFormClosing: false,
+                afterPreflight: () => PortableApplication.BeginUninstall(choice == DialogResult.Yes));
+        }
         catch (Exception error) { SettingsError(error); }
     }
 

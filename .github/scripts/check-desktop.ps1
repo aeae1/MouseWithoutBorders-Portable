@@ -40,6 +40,8 @@ try {
         if ($app.HasExited) { throw "Early desktop exit $($app.ExitCode)" }
         $settings = [DesktopCheck]::WindowOwner($title)
         $helper = [DesktopCheck]::WindowOwner('Mouse without Borders Helper')
+        if (!$settingsReady -and $settings -eq $app.Id) { $settingsReady = $clock.ElapsedMilliseconds }
+        if (!$helperReady -and $helper -gt 0) { $helperReady = $clock.ElapsedMilliseconds }
     } until (($settings -eq $app.Id -and $helper -gt 0) -or $clock.Elapsed.TotalSeconds -gt 25)
     if ($settings -ne $app.Id) { throw "Missing settings window. Current title '$($app.MainWindowTitle)'." }
     if ($helper -eq 0 -or $helper -eq $app.Id -or (Get-Process -Id $helper).Path -ne $exe.FullName) {
@@ -49,7 +51,29 @@ try {
     if ($app.HasExited -or [DesktopCheck]::WindowOwner('Mouse without Borders Helper') -ne $helper) {
         throw 'Main or helper process stopped unexpectedly.'
     }
-    Write-Host 'Packaged settings and clipboard helper windows confirmed.'
+    Write-Host "Packaged settings and clipboard helper windows confirmed. Settings ready by $settingsReady ms, helper by $helperReady ms."
+    $child = Get-Process -Id $helper
+    foreach ($p in @($app, $child)) {
+        $p.Refresh()
+        Write-Host ("Process {0}: {1} private bytes, {2} handles, CPU {3}." -f $p.Id, $p.PrivateMemorySize64, $p.HandleCount, $p.TotalProcessorTime)
+    }
+
+    # Exercise recovery only for the helper launched by this isolated build.
+    if ($child.Path -ne $exe.FullName -or $child.Id -eq $app.Id -or $child.HasExited) {
+        throw 'Cannot verify the disposable clipboard helper.'
+    }
+    $clock.Restart()
+    $child.Kill()
+    if (!$child.WaitForExit(5000)) { throw 'Test helper failed to exit.' }
+    do {
+        Start-Sleep -Milliseconds 200
+        if ($app.HasExited) { throw 'Main process exited after losing its clipboard helper.' }
+        $replacement = [DesktopCheck]::WindowOwner('Mouse without Borders Helper')
+    } until ($replacement -gt 0 -or $clock.Elapsed.TotalSeconds -gt 25)
+    if ($replacement -eq 0 -or $replacement -eq $app.Id -or (Get-Process -Id $replacement).Path -ne $exe.FullName) {
+        throw 'The packaged app did not restart the clipboard helper.'
+    }
+    Write-Host "Verified clipboard helper recovery in $($clock.ElapsedMilliseconds) ms."
 } finally {
     if (!$app.HasExited) { $app.Kill($true); [void]$app.WaitForExit(5000) }
     Get-Process -Name MouseWithoutBorders -ErrorAction SilentlyContinue |

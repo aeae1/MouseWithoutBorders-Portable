@@ -21,7 +21,10 @@ internal sealed class LiteLink
     private readonly ProbeHistory timing = new(3200);
     internal ProbeHistory.Snapshot Timing(double now) => timing.Read(now);
     internal ProbeHistory.Snapshot UdpChecks(double now) => motion?.Checks(now);
-    private int remotePort, txEpoch, rxEpoch, buttons;
+    private int remotePort, txEpoch, buttons;
+    private readonly QueuePeaks peaks = new();
+    private long fallbacks, lastFallback = -60001;
+    private bool hadUdp;
     private volatile bool capable;
     private volatile int rtt = -1, jitter;
     private volatile LiteMotion motion;
@@ -29,6 +32,7 @@ internal sealed class LiteLink
     private DATA latest;
     internal bool Alive => Volatile.Read(ref stopped) == 0 && tcp.Status == SocketStatus.Connected;
     internal string Name => tcp.MachineName;
+    internal string ConnectedName { get; }
     internal ID Peer { get; }
     internal PacketWindow Received { get; }
     internal int Reconnects { get; }
@@ -38,7 +42,11 @@ internal sealed class LiteLink
     internal long Combined => queue.Combined;
     internal long UdpSent => Interlocked.Read(ref Received.UdpSent);
     internal long UdpReceived => Interlocked.Read(ref Received.UdpReceived);
-    internal bool UdpReady => motion?.Ready == true && Setting.Values.LiteUdp;
+    internal bool UdpReady => motion is { Ready: true } path && path.RemotePort == Volatile.Read(ref remotePort) && Setting.Values.LiteUdp;
+    private bool CanReceiveMotion => motion is { CanReceive: true } path && path.RemotePort == Volatile.Read(ref remotePort) && Setting.Values.LiteUdp;
+    internal int RecentPeak => peaks.Read(Environment.TickCount64);
+    internal long Fallbacks => Interlocked.Read(ref fallbacks);
+    internal bool RecentFallback => Environment.TickCount64 - Interlocked.Read(ref lastFallback) < ProbeHistory.Window;
     internal bool Lite => capable;
     internal volatile bool SentInput;
     private bool udpFailed, udpEnabled;
@@ -48,6 +56,7 @@ internal sealed class LiteLink
         this.owner = owner;
         this.tcp = tcp;
         Peer = (ID)tcp.MachineId;
+        ConnectedName = tcp.MachineName; // Socket cleanup can replace the name before Detach.
         Received = receivedWindow;
         Reconnects = reconnects;
     }
@@ -66,7 +75,12 @@ internal sealed class LiteLink
 
     internal void CancelInput(DATA cancel) => queue.CancelInput(cancel);
 
-    private void ReleaseRemote(DATA cancel)
+    internal void ReleaseInput()
+    {
+        if (Alive && !queue.QueueReleases()) Fail();
+    }
+
+    private void ReleaseRemote(DATA cancel, bool hide = true)
     {
         latest = null;
         void Write(DATA frame)
@@ -82,7 +96,7 @@ internal sealed class LiteLink
         outgoing.Release(k => Write(new DATA { Type = PackageType.Keyboard, Kd = k }),
                          m => Write(new DATA { Type = PackageType.Mouse, Md = m }));
         buttons = 0;
-        Write(new DATA { Type = PackageType.HideMouse });
+        if (hide) Write(new DATA { Type = PackageType.HideMouse });
     }
 
     internal void Stop()
@@ -149,7 +163,8 @@ internal sealed class LiteLink
         lock (Received.Gate)
         {
             if (!Alive || !Received.Accept(packet.Id, true)) return;
-            rxEpoch = packet.Id;
+            long now = Environment.TickCount64;
+            bool followed = Received.Motion.Checkpoint(tcp, packet, now, out var position);
             if (packet.Type is PackageType.Mouse or PackageType.Keyboard)
             {
                 if (packet.Des != Common.MachineID && packet.Des != ID.ALL) return;
@@ -157,7 +172,9 @@ internal sealed class LiteLink
                 Received.Held.Track(packet, tcp);
             }
             if (packet.Type is PackageType.HideMouse or PackageType.ByeBye) Release();
+            if (InputQueue.Move(packet)) Interlocked.Exchange(ref Received.LastMotionReceived, -now);
             Receiver.Deliver(packet, tcp);
+            if (followed && Alive) DeliverMotion(position);
         }
     }
 
@@ -165,11 +182,19 @@ internal sealed class LiteLink
     {
         lock (Received.Gate)
         {
-            if (!Alive || epoch != rxEpoch || !UdpReady || !InputQueue.Absolute(point)) return;
-            Interlocked.Increment(ref Received.UdpReceived);
-            LinkMetrics.Input(PackageType.Mouse);
-            Receiver.Deliver(new DATA { Type = PackageType.Mouse, Des = Common.MachineID, Src = Peer, Md = point }, tcp);
+            if (!Alive || !InputQueue.Absolute(point)) return;
+            if (!CanReceiveMotion) { Interlocked.Increment(ref Received.DisabledPositions); return; }
+            if (Received.Motion.Position(tcp, epoch, point, Environment.TickCount64)) DeliverMotion(point);
         }
+    }
+
+    private void DeliverMotion(MOUSEDATA point)
+    {
+        if (!CanReceiveMotion) { Interlocked.Increment(ref Received.DisabledPositions); return; }
+        Interlocked.Increment(ref Received.UdpReceived);
+        Interlocked.Exchange(ref Received.LastMotionReceived, Environment.TickCount64);
+        LinkMetrics.Input(PackageType.Mouse);
+        Receiver.Deliver(new DATA { Type = PackageType.Mouse, Des = Common.MachineID, Src = Peer, Md = point }, tcp);
     }
 
     private void Run()
@@ -183,7 +208,14 @@ internal sealed class LiteLink
                 if (now - Interlocked.Read(ref lastPing) >= (capable ? 450 : 2000))
                     Pulse(now);
                 motion?.Tick();
-                if (latest != null && (now - latestAt >= 32 || now - lastCheckpoint >= 120 || !UdpReady)) Checkpoint();
+                bool ready = UdpReady;
+                if (hadUdp && !ready && CanReceiveMotion)
+                {
+                    Interlocked.Increment(ref fallbacks);
+                    Interlocked.Exchange(ref lastFallback, now);
+                }
+                hadUdp = ready;
+                if (latest != null && (now - latestAt >= 32 || now - lastCheckpoint >= 120 || !ready)) Checkpoint();
                 if (!queue.Take(latest == null ? 100 : 25, out var item))
                 {
                     Interlocked.Exchange(ref maxDelay, 0);
@@ -191,8 +223,10 @@ internal sealed class LiteLink
                 }
                 now = Environment.TickCount64;
                 if (item.Reset) { ReleaseRemote(item.Packet); continue; }
+                if (item.Release) { Checkpoint(); ReleaseRemote(null, hide: false); continue; }
                 long age = now - item.Queued;
                 Interlocked.Exchange(ref maxDelay, age);
+                peaks.Record(now, (int)System.Math.Min(age, int.MaxValue));
                 if (age >= 1500 && item.Packet.Type is PackageType.Mouse or PackageType.Keyboard) { Fail(); break; }
                 if (item.Inline != null)
                 {
@@ -302,6 +336,7 @@ internal sealed class LiteLink
             latest = packet;
             latestAt = now;
             Interlocked.Increment(ref Received.UdpSent);
+            Interlocked.Exchange(ref Received.LastMotionSent, now);
             return;
         }
         // The last position precedes every click/key, even on total UDP loss.
@@ -324,5 +359,6 @@ internal sealed class LiteLink
                 outgoing.Track(packet);
         }
         owner.TcpSend(tcp, packet);
+        if (InputQueue.Move(packet)) Interlocked.Exchange(ref Received.LastMotionSent, -now);
     }
 }

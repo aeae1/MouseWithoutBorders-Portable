@@ -50,10 +50,10 @@ internal static partial class DurableTransfers
 
     // A UI snapshot computes all neighbors once; refresh cost remains linear in
     // the bounded journal rather than sorting it again for every visible arrow.
-    internal static Dictionary<string, (string Up, string Down)> QueueNeighbors(TransferJob[] jobs, bool roots)
+    internal static Dictionary<string, (string Up, string Down)> QueueNeighbors(TransferJob[] jobs, bool roots, bool ordered = false)
     {
         var result = new Dictionary<string, (string, string)>();
-        foreach (var scope in OrderedJobs(jobs).GroupBy(j => (j.Sending, Peer: j.Peer?.ToUpperInvariant())))
+        foreach (var scope in (ordered ? jobs : OrderedJobs(jobs)).GroupBy(j => (j.Sending, Peer: j.Peer?.ToUpperInvariant())))
         {
             var lists = roots
                 ? new[] { scope.GroupBy(QueueRoot).Where(g => g.Any(j => !j.Terminal)).Select(g => g.First()).ToArray() }

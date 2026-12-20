@@ -888,6 +888,9 @@ internal static class MachineStuff
 
     private static string[] mcMatrix;
 
+    internal static bool ValidTileName(string name) =>
+        name != null && !name.Contains(',') && !name.Any(char.IsControl);
+
     internal static string[] MachineMatrix
     {
         get
@@ -896,20 +899,11 @@ internal static class MachineStuff
             {
                 if (mcMatrix == null)
                 {
-                    string s = Setting.Values.MachineMatrixString;
-
-                    if (!string.IsNullOrEmpty(s))
+                    var saved = Setting.Values.MachineLayout;
+                    mcMatrix = Enumerable.Repeat(string.Empty, MAX_MACHINE).ToArray();
+                    if (saved.Length <= MAX_MACHINE && saved.All(ValidTileName))
                     {
-                        mcMatrix = s.Split(new char[] { ',' });
-
-                        if (mcMatrix == null || mcMatrix.Length != MAX_MACHINE)
-                        {
-                            mcMatrix = new string[MAX_MACHINE] { string.Empty, string.Empty, string.Empty, string.Empty };
-                        }
-                    }
-                    else
-                    {
-                        mcMatrix = new string[MAX_MACHINE] { string.Empty, string.Empty, string.Empty, string.Empty };
+                        Array.Copy(saved, mcMatrix, saved.Length);
                     }
                 }
 
@@ -928,7 +922,14 @@ internal static class MachineStuff
                 }
                 else
                 {
-                    Setting.Values.MachineMatrixString = string.Join(",", mcMatrix = value);
+                    if (value.Length != MAX_MACHINE || !value.All(ValidTileName))
+                    {
+                        Logger.Log("Ignored an invalid machine layout.");
+                        return;
+                    }
+
+                    Setting.Values.MachineLayout = value;
+                    mcMatrix = value;
                 }
             }
 
@@ -988,7 +989,7 @@ internal static class MachineStuff
         uint i = (uint)package.Src;
         string matrixIncludedMachine = package.MachineName;
 
-        if (i is > 0 and <= MAX_MACHINE)
+        if (i is > 0 and <= MAX_MACHINE && ValidTileName(matrixIncludedMachine))
         {
             Logger.LogDebug($"matrixIncludedMachine: [{i}]:[{matrixIncludedMachine}]");
 
@@ -1013,47 +1014,57 @@ internal static class MachineStuff
         }
     }
 
-    internal static void SwitchToMachine(string name)
+    internal static bool SwitchToMachine(string name, bool byShortcut = false)
     {
-        ID id = MachineStuff.MachinePool.ResolveID(name);
+        ID id = string.Equals(name, Common.MachineName, StringComparison.OrdinalIgnoreCase)
+            ? Common.MachineID : MachinePool.ResolveID(name);
+        if (!Event.CanSelect(id, Common.MachineID, EmergencyReturn.CanSwitch, Common.IsConnectedTo)) return false;
 
-        if (id != ID.NONE)
+        ID previous = Common.DesMachineID;
+        if (previous == id && NewDesMachineID == id) return true;
+        if (byShortcut) InitAndCleanup.ReleaseAllKeys();
+        if (previous != id) ReleasePreviousInput(previous);
+        NewDesMachineID = id;
+        Event.CompleteSwitch(previous, id, handoff: byShortcut);
+        SwitchLocation.X = Event.XY_BY_PIXEL + primaryScreenBounds.Left + ((primaryScreenBounds.Right - primaryScreenBounds.Left) / 2);
+        SwitchLocation.Y = Event.XY_BY_PIXEL + primaryScreenBounds.Top + ((primaryScreenBounds.Bottom - primaryScreenBounds.Top) / 2);
+        SwitchLocation.ResetCount();
+        Common.UpdateMultipleModeIconAndMenu();
+        Common.HideMouseCursor(false);
+        _ = Common.EvSwitch.Set();
+        return true;
+    }
+
+    private static void ReleasePreviousInput(ID previous)
+    {
+        if (previous == ID.NONE || previous == Common.MachineID) return;
+        var links = Common.Sk?.Hub.Active;
+        if (links == null) return;
+        foreach (var link in links)
         {
-            // Ask current machine to hide the Mouse cursor
-            if (desMachineID != Common.MachineID)
-            {
-                Common.SendPackage(desMachineID, PackageType.HideMouse);
-            }
-
-            NewDesMachineID = Common.DesMachineID = id;
-            SwitchLocation.X = Event.XY_BY_PIXEL + primaryScreenBounds.Left + ((primaryScreenBounds.Right - primaryScreenBounds.Left) / 2);
-            SwitchLocation.Y = Event.XY_BY_PIXEL + primaryScreenBounds.Top + ((primaryScreenBounds.Bottom - primaryScreenBounds.Top) / 2);
-            SwitchLocation.ResetCount();
-            Common.UpdateMultipleModeIconAndMenu();
-            Common.HideMouseCursor(false);
-            _ = Common.EvSwitch.Set();
+            // A peer removed from the matrix may still have keys down.
+            if (previous == ID.ALL || link.Peer == previous) link.ReleaseInput();
         }
     }
 
     internal static void SwitchToMultipleMode(bool multipleMode, bool centerScreen)
     {
+        ID next = multipleMode ? ID.ALL : Common.MachineID;
         if (multipleMode)
         {
             PowerToysTelemetry.Log.WriteEvent(new MouseWithoutBorders.Telemetry.MouseWithoutBordersMultipleModeEvent());
-            NewDesMachineID = Common.DesMachineID = ID.ALL;
-        }
-        else
-        {
-            NewDesMachineID = Common.DesMachineID = Common.MachineID;
         }
 
+        ID previous = Common.DesMachineID;
+        NewDesMachineID = Common.DesMachineID = next;
+        SwitchLocation.Count = 0;
+        if (previous != next) ReleasePreviousInput(previous);
         if (centerScreen)
         {
             Common.MoveMouseToCenter();
         }
 
         InitAndCleanup.ReleaseAllKeys();
-
         Common.UpdateMultipleModeIconAndMenu();
     }
 

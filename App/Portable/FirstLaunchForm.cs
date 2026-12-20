@@ -226,6 +226,23 @@ internal sealed class FirstLaunchForm : System.Windows.Forms.Form
         CancelButton = cancelButton;
         ActiveControl = installButton;
         UpdatePreferencesPathText();
+        installDirectoryTextBox.TextChanged += (_, _) => RefreshInstallChoices();
+        RefreshInstallChoices();
+    }
+
+    private void RefreshInstallChoices()
+    {
+        try
+        {
+            var choices = PortableApplication.InstallChoices(InstallDirectory);
+            startWithWindowsCheckBox.Checked = choices.Startup;
+            createDesktopShortcutCheckBox.Checked = choices.Desktop;
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or NotSupportedException
+            or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+        {
+            // The user may still be entering a path. Installation validates it again.
+        }
     }
 
     internal FirstLaunchChoice Choice { get; private set; }

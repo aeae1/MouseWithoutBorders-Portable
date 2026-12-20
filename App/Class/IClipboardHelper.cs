@@ -161,6 +161,7 @@ namespace MouseWithoutBorders
         public void SendDragFiles(string[] fileNames)
         {
             if (LocalSelection.Valid(fileNames)) DragDrop.DragDropFiles(fileNames);
+            else Common.ShowToolTip(LocalSelection.RejectionReason(fileNames), 5000, ToolTipIcon.Warning);
         }
 
         public void SendDragFile(string fileName)
@@ -183,8 +184,15 @@ namespace MouseWithoutBorders
         {
             try
             {
-                if (Clipboard.IsOurWrite(sequence) || !LocalSelection.Valid(paths)) return;
-                if (paths.Length == 1 && !Directory.Exists(paths[0])) SendClipboardData(paths[0], true);
+                if (Clipboard.IsOurWrite(sequence)) return;
+                if (!LocalSelection.Valid(paths))
+                {
+                    Clipboard.ClearOldOffer();
+                    if (Setting.Values.ShareClipboard && Setting.Values.TransferFile)
+                        Common.ShowToolTip(LocalSelection.RejectionReason(paths), 5000, ToolTipIcon.Warning);
+                    return;
+                }
+                if (paths.Length == 1 && !Directory.Exists(paths[0])) _ = Clipboard.CheckClipboardEx(paths[0], true);
                 else Clipboard.OfferFiles(paths);
             }
             catch (Exception e) { Common.ShowToolTip(e.Message, 5000, ToolTipIcon.Error); }

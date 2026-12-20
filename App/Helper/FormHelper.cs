@@ -10,7 +10,6 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.Globalization;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -434,13 +433,9 @@ namespace MouseWithoutBorders
                     Program.DotForm.SetPosition(m.WParam.ToInt32(), m.LParam.ToInt32());
                     Program.DotForm.TopMost = true;
                     Program.DotForm.Show();
-                    Application.DoEvents();
-
-                    // Simulate input to help bring to the foreground, as it doesn't seem to work in every case otherwise.
-                    NativeMethods.INPUT input = new NativeMethods.INPUT { type = (int)NativeMethods.InputType.INPUT_MOUSE, mi = { } };
-                    NativeMethods.INPUT[] inputs = new NativeMethods.INPUT[] { input };
-                    _ = NativeMethods.SendInput(1, inputs, Marshal.SizeOf(typeof(NativeMethods.INPUT)));
-                    m.Result = SetForeGround() ? new IntPtr(1) : IntPtr.Zero;
+                    // Request focus directly. Do not pump nested messages
+                    // or synthesize input when Windows refuses activation.
+                    m.Result = Program.DotForm.Visible && SetForeGround() ? new IntPtr(1) : IntPtr.Zero;
                     break;
 
                 case 0x408:

@@ -104,14 +104,16 @@ internal static class QueuedFileTransfer
     internal static string[] TakeDurableOffer(int id, DateTime? now = null)
     {
         CheckPolicy();
+        OfferData offer;
         lock (Sync)
         {
-            if (id <= 0 || !Offers.Remove(id, out var offer))
+            if (id <= 0 || !Offers.Remove(id, out offer))
                 throw new IOException("The selected files are no longer available for this drag. Select them and drag again.");
             if ((now ?? DateTime.UtcNow) - offer.Created > TimeSpan.FromMinutes(10))
                 throw new IOException("This file selection expired. Select the files and drag again.");
-            return offer.Files.Select(f => f.Path).ToArray();
         }
+        Clipboard.OfferConsumed(id);
+        return offer.Files.Select(f => f.Path).ToArray();
     }
 
     internal static void SendDurableOffer(int id, ID peer, string peerName)
@@ -124,6 +126,7 @@ internal static class QueuedFileTransfer
             if (!Offers.Remove(id, out offer) || DateTime.UtcNow - offer.Created > TimeSpan.FromMinutes(10))
             { Logger.Log($"Transfers: legacy start {id} rejected: selection missing or expired."); return; }
         }
+        Clipboard.OfferConsumed(id);
         DragDrop.OfferAccepted(id);
         _ = Task.Run(() =>
         {
@@ -140,6 +143,7 @@ internal static class QueuedFileTransfer
         {
             if (!Offers.Remove(id, out offer) || DateTime.UtcNow - offer.Created > TimeSpan.FromMinutes(10)) return;
         }
+        Clipboard.OfferConsumed(id);
         DragDrop.OfferAccepted(id);
         var ticket = Sends.Reserve();
         _ = Task.Run(() =>
@@ -149,7 +153,7 @@ internal static class QueuedFileTransfer
             {
                 foreach (var file in offer.Files)
                 {
-                    var session = new FileTransferSession(file.Path, file.Length, sending: true);
+                    var session = new FileTransferSession(file.Path, file.Length, sending: true) { Peer = peerName };
                     session.SetStatus("Queued");
                     sessions.Add(session);
                 }
@@ -208,12 +212,12 @@ internal static class QueuedFileTransfer
         });
     }
 
-    internal static void Receive(Socket socket, Stream output, Stream input) => ReceiveInto(socket, output, input,
+    internal static void Receive(Socket socket, Stream output, Stream input, string peerName = null) => ReceiveInto(socket, output, input,
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "MouseWithoutBorders"),
-        CheckReceivePolicy, FileTransferForm.ShowTransfers);
+        CheckReceivePolicy, FileTransferForm.ShowTransfers, peerName);
 
     internal static void ReceiveInto(Socket socket, Stream output, Stream input, string folder,
-        Action checkPolicy, Action<FileTransferSession[]> showTransfers)
+        Action checkPolicy, Action<FileTransferSession[]> showTransfers, string peerName = null)
     {
         var sessions = new List<FileTransferSession>();
         using var ticket = Receives.Reserve();
@@ -223,7 +227,7 @@ internal static class QueuedFileTransfer
             var headers = ReadManifest(input);
             foreach (var header in headers)
             {
-                var session = new FileTransferSession(header.Name, header.Length, sending: false, socket);
+                var session = new FileTransferSession(header.Name, header.Length, sending: false, socket) { Peer = peerName };
                 session.SetReceivingFolder(folder);
                 session.SetStatus("Queued");
                 sessions.Add(session);
@@ -284,7 +288,7 @@ internal static class QueuedFileTransfer
     {
         var envelope = ReadHeader(input);
         if (envelope.Name != ManifestName || envelope.Length < 1 || envelope.Length > MaxFiles)
-            throw new InvalidDataException("Unsupported file transfer. Update both PCs to the same release candidate.");
+            throw new InvalidDataException("Unsupported file transfer. Update both PCs to the same version.");
         var headers = new TransferHeader[(int)envelope.Length];
         for (int i = 0; i < headers.Length; i++)
         {

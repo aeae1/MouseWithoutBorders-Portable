@@ -120,6 +120,7 @@ internal static class InitAndCleanup
         CreateHelperThreads();
 
         SystemEvents.DisplaySettingsChanged += new EventHandler(WinAPI.SystemEvents_DisplaySettingsChanged);
+        NetworkChange.NetworkAddressChanged += (_, _) => SocketStuff.ClearBadIPs();
         NetworkChange.NetworkAvailabilityChanged += new NetworkAvailabilityChangedEventHandler(NetworkChange_NetworkAvailabilityChanged);
         SystemEvents.PowerModeChanged += new PowerModeChangedEventHandler(SystemEvents_PowerModeChanged);
         PleaseReopenSocket = 9;

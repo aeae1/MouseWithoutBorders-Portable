@@ -55,6 +55,7 @@ internal sealed class FileTransferSession : IDisposable
     }
 
     internal Task CleanupCompleted => completion.Task;
+    internal string Peer { get; init; }
     internal string Name { get; }
     internal long Length { get; }
     internal bool Sending { get; }
@@ -124,6 +125,31 @@ internal sealed class FileTransferSession : IDisposable
             finished = succeeded = true;
             clock.Stop();
             status = Sending && !confirmed ? "Sent — check the receiving PC for completion." : "Completed";
+        }
+    }
+
+    // Bytes on disk do not imply that Windows accepted the paste operation.
+    internal void FinishStaging(string savedPath, bool published)
+    {
+        lock (sync)
+        {
+            location = new TransferLocation(Path.GetDirectoryName(savedPath), savedPath, Staging: true);
+            clock.Stop();
+            finished = true;
+            succeeded = published;
+            status = published ? "Ready to paste" : "Saved · Copy again";
+        }
+    }
+
+    internal void MarkAsCopied()
+    {
+        lock (sync)
+        {
+            if (finished && location.Staging && location.Selection != null)
+            {
+                status = "Ready to paste";
+                succeeded = true;
+            }
         }
     }
 

@@ -20,12 +20,13 @@ internal static partial class DurableTransfers
     private static TransferJournal journal;
     private static System.Threading.Timer timer;
     private static bool stopping;
-    private static bool ticking;
+    private static bool ticking, wakeRequested;
+    private static string lastScheduledPeer;
     private static string journalOverride;
     private static string JournalPath => journalOverride ?? Path.Combine(AppContext.BaseDirectory, "MouseWithoutBorders.transfers.json");
     internal static void ConfigureForTests(string path, params TransferJob[] jobs)
     {
-        queuePeers.Clear(); recoveryError = "";
+        queuePeers.Clear(); recoveryError = ""; lastScheduledPeer = null; wakeRequested = false;
         journalOverride = path;
         journal = new TransferJournal(); journal.Jobs.AddRange(jobs); stopping = false;
     }
@@ -93,6 +94,7 @@ internal static partial class DurableTransfers
         }
         catch (Exception error) { preparation.Fail(error); throw; }
         var added = manifest.Jobs;
+        byte[] declaration;
         try
         {
             lock (Sync)
@@ -102,6 +104,8 @@ internal static partial class DurableTransfers
                 if (stopping || journal.Jobs.Count(j => !j.Terminal) + added.Length > TransferFolders.MaxEntries || journal.Jobs.Count + added.Length > 8192)
                     throw new IOException("Transfer list capacity reached. Clear finished entries, or finish/cancel unfinished items first.");
                 AppendQueue(added);
+                // Reject an oversize list before we create recoverable jobs.
+                declaration = EncodeDeclaration(offer, added, manifest.Groups);
                 foreach (var j in added) { j.Protocol = 2; j.Declaring = true; if (j.Skipped) j.State = "Skipped"; else if (j.NeedsSourceScan) j.State = "Error"; }
                 journal.Jobs.AddRange(added); journal.Groups.AddRange(manifest.Groups);
                 try { Save(); }
@@ -118,7 +122,7 @@ internal static partial class DurableTransfers
         try
         {
             preparation.Stage = "Waiting for the receiver to accept the file list";
-            Declare(peer, offer, added, token, create: true, manifest.Groups);
+            Declare(peer, declaration, token);
             lock (Sync)
             {
                 foreach (var job in added) { job.Declared = true; if (job.State == "Preparing") job.State = job.Skipped ? "Skipped" : "Waiting"; }
@@ -126,15 +130,76 @@ internal static partial class DurableTransfers
             }
             Logger.Log($"Transfers: queued {added.Length} items in {manifest.Groups.Length} folders for {peer}.");
         }
-        catch (Exception error) { FailMany(added, error); preparation.Fail(error); throw; }
-        finally { lock (Sync) { foreach (var job in added) job.Declaring = false; } }
+        catch (Exception error)
+        {
+            lock (Sync)
+            {
+                if (error is DeclarationRejectedException)
+                {
+                    // There is no receiver record to fail, resume, or cancel.
+                    // Leave one preparation error in the window, not N retries.
+                    var rejected = added.ToHashSet();
+                    journal.Jobs.RemoveAll(rejected.Contains);
+                    journal.Groups.RemoveAll(g => manifest.Groups.Contains(g));
+                    Save();
+                }
+                else if (!added.Any(j => j.Declared)) PauseUnconfirmed(added, error);
+            }
+            preparation.Fail(error);
+            throw;
+        }
+        finally
+        {
+            lock (Sync)
+            {
+                foreach (var job in added) job.Declaring = false;
+                WakeScheduler();
+            }
+        }
     }
 
-    private static void Declare(string peer, int offer, TransferJob[] jobs, CancellationToken token = default, bool create = false, TransferGroup[] groups = null)
+    internal static byte[] EncodeDeclaration(int offer, TransferJob[] jobs, TransferGroup[] groups) =>
+        TransferWire.Encode(new TransferMessage
+        {
+            Op = "Declare", Offer = offer, Files = jobs.Select(WireJob).ToArray(), Create = true,
+            Groups = groups.Select(g => new TransferGroup { Id = g.Id, Name = g.Name }).ToArray(),
+        });
+
+    internal sealed class DeclarationRejectedException : Exception
     {
-        var reply = Request(peer, new TransferMessage { Op = "Declare", Offer = offer, Files = jobs.Select(WireJob).ToArray(), Create = create,
-            Groups = groups?.Select(g => new TransferGroup { Id = g.Id, Name = g.Name }).ToArray() }, token);
+        internal DeclarationRejectedException(string message) : base(message) { }
+    }
+
+    private static void Declare(string peer, byte[] declaration, CancellationToken token) =>
+        ConfirmDeclaration(() => RequestEncoded(peer, declaration, token), token);
+
+    internal static void ConfirmDeclaration(Func<TransferMessage> request, CancellationToken token)
+    {
+        // An accepted manifest is idempotent. Retry a transport failure once
+        // with the original identities, never an explicit negative reply.
+        TransferMessage reply;
+        try { reply = request(); }
+        catch (Exception e) when ((e is IOException or SocketException) && !token.IsCancellationRequested)
+        {
+            if (token.WaitHandle.WaitOne(750)) token.ThrowIfCancellationRequested();
+            reply = request();
+        }
+        if (reply.Op == "Error") throw new DeclarationRejectedException(reply.Error ?? "The receiver rejected the file list.");
         RequireOk(reply);
+    }
+
+    // Caller holds Sync. Keep the whole offer so an explicit Resume can
+    // reconcile an uncertain acceptance without creating duplicate files.
+    internal static void PauseUnconfirmed(TransferJob[] jobs, Exception error)
+    {
+        foreach (var job in jobs.Where(j => !j.Terminal && !j.Declared))
+        {
+            job.State = "Paused";
+            job.PendingAction = null;
+            job.CommandRevision++;
+            job.Error = "File list not confirmed. Resume to check with the other PC. " + error.Message;
+        }
+        Save();
     }
 
     internal static void Change(TransferJob job, string action) => ChangeMany(new[] { job }, action);
@@ -150,6 +215,9 @@ internal static partial class DurableTransfers
             foreach (var job in changed)
             {
                 ApplyAction(job, action);
+                job.CommandRevision++;
+                job.RecoveryPause = false;
+                job.CommandRetryAfter = default;
                 job.PendingAction = job.Protocol == 2 ? action : null;
                 MarkGroupCleanup(job);
                 job.Attempt?.Cancel();
@@ -157,6 +225,7 @@ internal static partial class DurableTransfers
             if (changed.Length == 1) TransferEvent(changed[0], action);
             else Logger.Log($"Transfers: {action} requested for {changed.Length} items.");
             Save();
+            WakeScheduler();
         }
     }
 
@@ -174,10 +243,27 @@ internal static partial class DurableTransfers
         job.Updated = DateTime.UtcNow;
     }
 
-    internal static void ClearFinished()
+    internal static void ClearFinished() => HideFinished(dismiss: false);
+
+    private static void HideFinished(bool dismiss)
     {
-        lock (Sync) { foreach (var p in preparations.Where(p => p.Finished)) p.Hidden = true; if (journal == null) return; foreach (var job in journal.Jobs.Where(j => j.Terminal && !j.Declaring && !j.Running && !j.CommandRunning && !j.CleanupPending && j.PendingAction == null && !journal.Groups.Any(g => g.Id == j.GroupId && g.CleanupPending))) job.Hidden = true; Save(); }
-        // Hide rows but retain durable receipts so a lost acknowledgement cannot create a duplicate.
+        lock (Sync)
+        {
+            if (journal != null)
+            {
+                var changed = journal.Jobs.Where(j => !j.Hidden && j.Terminal && !j.Running && !j.CleanupPending
+                    && (dismiss || (!j.Declaring && !j.CommandRunning && j.PendingAction == null
+                        && !journal.Groups.Any(g => g.Id == j.GroupId && g.CleanupPending)))).ToArray();
+                foreach (var job in changed) job.Hidden = true;
+                try { Save(); }
+                catch
+                {
+                    foreach (var job in changed) job.Hidden = false;
+                    throw;
+                }
+            }
+            foreach (var p in preparations.Where(p => p.Finished)) p.Hidden = true;
+        }
     }
 
     internal static void Stop()
@@ -188,11 +274,28 @@ internal static partial class DurableTransfers
             stopping = true;
             foreach (var p in preparations.Where(p => !p.Finished)) CancelPreparation(p);
             foreach (var item in journal.Jobs) item.CommandCancellation?.Cancel();
-            foreach (var job in journal.Jobs.Where(j => !j.Terminal)) { job.State = "Paused"; job.PendingAction = job.Protocol == 2 && job.Declared ? "pause" : null; job.Updated = DateTime.UtcNow; job.Attempt?.Cancel(); }
+            foreach (var job in journal.Jobs.Where(j => !j.Terminal))
+            {
+                job.CommandRevision++;
+                job.RecoveryPause = job.Protocol == 2 && job.Declared;
+                job.State = "Paused";
+                job.PendingAction = job.RecoveryPause ? "pause" : null;
+                job.Updated = DateTime.UtcNow;
+                job.Attempt?.Cancel();
+            }
             Save();
         }
     }
     internal static void ResumeService() { lock (Sync) stopping = false; }
+
+    // Called under Sync. Coalesce worker completions and keep the half-second
+    // timer as a backstop for offline peers, retries, and maintenance.
+    private static void WakeScheduler()
+    {
+        if (timer == null || stopping || recoveryError.Length != 0) return;
+        if (ticking) wakeRequested = true;
+        else timer.Change(0, 500);
+    }
 
     private static void Tick()
     {
@@ -205,7 +308,7 @@ internal static partial class DurableTransfers
             {
                 if (stopping || recoveryError.Length != 0) return;
                 int free = Math.Max(0, 4 - journal.Jobs.Count(j => j.CommandRunning && j.CommandCancellation != null));
-                foreach (var job in journal.Jobs.Where(j => j.PendingAction != null && !j.Declaring && (!j.Running || j.PendingAction is "cancel" or "pause") && !j.CommandRunning && j.CommandRetryAfter <= DateTime.UtcNow).OrderBy(j => j.PendingAction == "cancel" ? 0 : j.PendingAction == "pause" ? 1 : 2).Take(free))
+                foreach (var job in ReadyCommands(journal.Jobs, free))
                 {
                     job.CommandRunning = true;
                     job.CommandCancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -214,9 +317,10 @@ internal static partial class DurableTransfers
             }
             lock (Sync)
             {
-                if (stopping) return;
-                foreach (var job in ReadyJobs(journal.Jobs))
+                if (stopping || recoveryError.Length != 0) return;
+                foreach (var job in ReadyJobs(journal.Jobs, lastScheduledPeer))
                 {
+                    lastScheduledPeer = job.Peer;
                     job.Running = true;
                     job.Attempt = new CancellationTokenSource();
                     _ = Task.Run(() => Send(job));
@@ -224,72 +328,124 @@ internal static partial class DurableTransfers
             }
         }
         catch (Exception error) { Logger.Log(error); }
-        finally { lock (Sync) ticking = false; }
+        finally
+        {
+            lock (Sync)
+            {
+                ticking = false;
+                if (wakeRequested) { wakeRequested = false; WakeScheduler(); }
+            }
+        }
+    }
+
+    internal static TransferJob[] ReadyCommands(IEnumerable<TransferJob> jobs, int free)
+    {
+        if (free <= 0) return Array.Empty<TransferJob>();
+        var now = DateTime.UtcNow;
+        var candidates = jobs.Where(j => j.PendingAction != null && !j.Declaring && (!j.Running || j.PendingAction is "cancel" or "pause")
+            && !j.CommandRunning && j.CommandRetryAfter <= now).OrderBy(j => j.PendingAction == "cancel" ? 0 : j.PendingAction == "pause" ? 1 : 2);
+        // A single Resume can represent thousands of jobs with the same lost
+        // declaration. Only one worker should ever re-declare that batch.
+        var reserved = jobs.Where(j => j.Sending && !j.Declared && j.CommandRunning)
+            .Select(j => (Peer: j.Peer?.ToUpperInvariant(), j.Offer)).ToHashSet();
+        return candidates.Where(j => !j.Sending || j.Declared || j.PendingAction == "cancel"
+            || reserved.Add((j.Peer?.ToUpperInvariant(), j.Offer))).Take(free).ToArray();
     }
 
     private static void SendCommand(TransferJob job)
     {
-        string command = job.PendingAction;
+        string command;
         var token = job.CommandCancellation.Token;
-        var batch = new List<TransferJob> { job };
+        var batch = new Dictionary<TransferJob, int>();
+        lock (Sync)
+        {
+            command = job.PendingAction;
+            batch.Add(job, job.CommandRevision);
+        }
         try
         {
             if (command == null) return;
             if (!Common.IsConnectedTo(MachineStuff.MachinePool.ResolveID(job.Peer))) throw new IOException("The other PC is disconnected.");
             if (job.Sending && command != "cancel") EnsureDeclared(job, token);
-            if (command != "fail") lock (Sync)
-            {
-                foreach (var other in journal.Jobs.Where(j => j != job && j.PendingAction == command && SamePeer(j.Peer, job.Peer)
-                    && !j.Declaring && (!j.Running || command is "cancel" or "pause") && !j.CommandRunning && j.CommandRetryAfter <= DateTime.UtcNow
-                    && (!j.Sending || j.Declared || command == "cancel")).Take(TransferFolders.MaxEntries - 1))
-                { other.CommandRunning = true; batch.Add(other); }
-            }
-            var reply = Request(job.Peer, new TransferMessage { Op = "Actions", Ids = batch.Select(j => j.Id).ToArray(), Action = command, Error = job.Error }, token);
-            RequireOk(reply);
-            if (reply.Results == null || reply.Results.Length != batch.Count || reply.Results.Any(r => r == null)
-                || reply.Results.Select(r => r.Id).Distinct().Count() != batch.Count || batch.Any(j => !reply.Results.Any(r => r.Id == j.Id)))
-                throw new InvalidDataException("The other PC returned an incomplete transfer acknowledgement.");
-            var results = reply.Results.ToDictionary(r => r.Id);
             lock (Sync)
             {
-                foreach (var item in batch)
+                if (job.CommandRevision != batch[job] || job.PendingAction != command) return;
+                if (command != "fail")
                 {
-                    var result = results[item.Id];
-                    if (result.Code != null && !(result.Code == "Unknown" && command == "cancel"))
-                    { item.Detail = "Waiting for the other PC: " + result.Error; continue; }
-                    if (result.State == "Completed") { MarkCompleted(item); }
-                    else if (result.State == "Cancelled" && !item.Terminal) { ApplyAction(item, "cancel"); MarkGroupCleanup(item); }
-                    if (item.PendingAction == command) item.PendingAction = null;
-                    item.Detail = "";
+                    foreach (var other in journal.Jobs.Where(j => j != job && j.PendingAction == command && SamePeer(j.Peer, job.Peer)
+                        && !j.Declaring && (!j.Running || command is "cancel" or "pause") && !j.CommandRunning && j.CommandRetryAfter <= DateTime.UtcNow
+                        && (!j.Sending || j.Declared || command == "cancel")).Take(TransferFolders.MaxEntries - 1))
+                    { other.CommandRunning = true; batch.Add(other, other.CommandRevision); }
                 }
+            }
+            var reply = Request(job.Peer, new TransferMessage { Op = "Actions", Ids = batch.Keys.Select(j => j.Id).ToArray(), Action = command, Error = job.Error }, token);
+            RequireOk(reply);
+            if (reply.Results == null || reply.Results.Length != batch.Count || reply.Results.Any(r => r?.Id == null)
+                || reply.Results.Select(r => r.Id).Distinct().Count() != batch.Count)
+                throw new InvalidDataException("The other PC returned an incomplete transfer acknowledgement.");
+            var results = reply.Results.ToDictionary(r => r.Id);
+            if (batch.Keys.Any(j => !results.ContainsKey(j.Id))) throw new InvalidDataException("Transfer acknowledgement contains unknown entries.");
+            lock (Sync)
+            {
+                foreach (var (item, revision) in batch)
+                    ConfirmAction(item, revision, command, results[item.Id]);
                 Save();
             }
         }
         catch (Exception error)
         {
             string detail = "Waiting for the other PC: " + error.Message;
-            if (batch.Any(item => item.Detail != detail)) TransferEvent(job, command + " synchronization pending: " + error.Message);
-            foreach (var item in batch) item.Detail = detail;
+            lock (Sync)
+            {
+                if (batch.Keys.Any(item => item.Detail != detail)) TransferEvent(job, command + " synchronization pending: " + error.Message);
+                foreach (var (item, revision) in batch)
+                    if (item.CommandRevision == revision) item.Detail = detail;
+            }
         }
         finally
         {
             lock (Sync)
             {
-                foreach (var item in batch) { item.CommandRetryAfter = DateTime.UtcNow.AddSeconds(2); item.CommandRunning = false; }
+                foreach (var (item, revision) in batch)
+                {
+                    item.CommandRetryAfter = item.CommandRevision == revision && item.PendingAction != null ? DateTime.UtcNow.AddSeconds(2) : default;
+                    item.CommandRunning = false;
+                }
                 job.CommandCancellation?.Dispose(); job.CommandCancellation = null;
+                WakeScheduler();
             }
         }
     }
 
-    internal static TransferJob[] ReadyJobs(IEnumerable<TransferJob> jobs)
+    internal static TransferJob[] ReadyJobs(IEnumerable<TransferJob> jobs, string lastPeer = null)
     {
-        var all = jobs.ToArray();
-        int slots = Math.Max(0, TransferPacing.Slots - all.Count(j => j.Sending && j.Running));
-        var ready = all.Where(j => j.Sending && !j.Running && !j.CommandRunning && j.State == "Waiting" && j.PendingAction == null && j.RetryAfter <= DateTime.UtcNow);
-        var normal = OrderedJobs(ready.Where(j => !j.Deferred)).OrderBy(j => j.RootOrder == 0 ? j.Order : j.RootOrder).ThenBy(j => j.Order).Take(slots).ToArray();
-        if (normal.Length > 0 || all.Any(j => j.Sending && (j.Running || (!j.Deferred && j.State == "Waiting")))) return normal;
-        // Explicitly deferred files wait for the other work, then run one at a time.
-        return ready.Where(j => j.Deferred).OrderBy(j => j.Order).Take(Math.Min(1, slots)).ToArray();
+        var all = jobs as IReadOnlyCollection<TransferJob> ?? jobs.ToArray();
+        int slots = TransferPacing.Slots - all.Count(j => j.Sending && j.Running);
+        if (slots <= 0) return Array.Empty<TransferJob>();
+        var now = DateTime.UtcNow;
+        var ready = all.Where(j => j.Sending && !j.Declaring && !j.Running && !j.CommandRunning
+            && j.State == "Waiting" && j.PendingAction == null && j.RetryAfter <= now).ToArray();
+        // Round robin across destinations. Never reorder within a peer's queue.
+        var peers = OrderedJobs(ready.Where(j => !j.Deferred))
+            .GroupBy(j => j.Peer, StringComparer.OrdinalIgnoreCase).ToArray();
+        if (peers.Length == 1) return peers[0].Take(slots).ToArray();
+        if (peers.Length > 1)
+        {
+            int start = Array.FindIndex(peers, g => SamePeer(g.Key, lastPeer)) + 1;
+            var selected = new List<TransferJob>(slots);
+            for (int depth = 0; depth < slots; depth++)
+            {
+                for (int i = 0; i < peers.Length; i++)
+                {
+                    var job = peers[(start + i) % peers.Length].ElementAtOrDefault(depth);
+                    if (job != null) selected.Add(job);
+                    if (selected.Count == slots) return selected.ToArray();
+                }
+            }
+            return selected.ToArray();
+        }
+        if (all.Any(j => j.Sending && (j.Running || (!j.Deferred && j.State == "Waiting")))) return Array.Empty<TransferJob>();
+        return ready.Where(j => j.Deferred).OrderBy(j => j.Order).Take(1).ToArray();
     }
 
     internal static void PrepareInstall()
@@ -346,6 +502,7 @@ internal static partial class DurableTransfers
                 if (job.State is "Transferring" or "Verifying" or "Preparing") job.State = "Paused";
                 job.Attempt?.Dispose(); job.Attempt = null;
                 try { if (!job.Terminal) Save(); } catch (Exception error) { Logger.Log(error); }
+                WakeScheduler();
             }
             if (job.State == "Cancelled" && !job.Sending) DeletePartial(job);
         }
@@ -398,15 +555,16 @@ internal static partial class DurableTransfers
         source.Position = offset; job.Bytes = offset; job.Detail = "";
         SetState(job, "Transferring");
         var clock = Stopwatch.StartNew(); long startedAt = offset;
-        byte[] buffer = new byte[TransferWire.Chunk];
+        using var payload = new TransferBuffer(job.Length - offset);
+        byte[] buffer = payload.Bytes;
         while (offset < job.Length)
         {
             CheckPolicy(true); token.ThrowIfCancellationRequested();
-            int size = (int)Math.Min(buffer.Length, job.Length - offset);
+            int size = (int)Math.Min(payload.Capacity, job.Length - offset);
             source.ReadExactly(buffer.AsSpan(0, size));
             TransferWire.Write(connection.Output, new TransferMessage { Op = "Chunk", Id = job.Id, Offset = offset,
                 Size = size, Hash = Convert.ToHexString(SHA256.HashData(buffer.AsSpan(0, size))) });
-            TransferPacing.Write(connection.Output, buffer.AsSpan(0, size), token); FileTransferEngine.WritePadding(connection.Output, size);
+            TransferPacing.Write(connection.Output, buffer.AsSpan(0, size), token, job.Peer); FileTransferEngine.WritePadding(connection.Output, size);
             reply = ReadReply(connection.Input);
             if (HandleState(job, reply)) return;
             RequireOk(reply);
@@ -469,10 +627,13 @@ internal static partial class DurableTransfers
         }
     }
 
-    private static TransferMessage Request(string peer, TransferMessage message, CancellationToken token = default)
+    private static TransferMessage Request(string peer, TransferMessage message, CancellationToken token = default) =>
+        RequestEncoded(peer, TransferWire.Encode(message), token);
+
+    private static TransferMessage RequestEncoded(string peer, byte[] payload, CancellationToken token)
     {
         using var connection = new Connection(peer, token);
-        TransferWire.Write(connection.Output, message);
+        TransferWire.WriteEncoded(connection.Output, payload);
         var reply = ReadReply(connection.Input);
         if (reply.Protocol != 2) throw new InvalidDataException("File transfer versions are incompatible. Update both PCs.");
         return reply;
@@ -630,12 +791,15 @@ internal static partial class DurableTransfers
             if (file.Length > job.Length) file.SetLength(0);
             long offset = file.Length;
             job.Detail = "Checking saved progress";
-            string prefix = Work(output, () => { file.Position = 0; return TransferJournal.HashStream(file, offset, token); }, token, job.Attempt);
+            string prefix = offset == 0 ? TransferJournal.HashStream(file, 0, token)
+                : Work(output, () => { file.Position = 0; return TransferJournal.HashStream(file, offset, token); }, token, job.Attempt);
             file.Position = offset;
             lock (Sync) { job.Bytes = offset; if (job.State == "Waiting") job.State = "Transferring"; Save(); }
             TransferWire.Write(output, new TransferMessage { Op = "Ok", Offset = offset, Hash = prefix, PrefixProgress = true });
             var clock = Stopwatch.StartNew(); long startedAt = offset;
-            byte[] buffer = new byte[(int)Math.Min(TransferWire.Chunk, Math.Max(1, job.Length))];
+            // A Reset can return to offset zero after a mismatched prefix.
+            using var payload = new TransferBuffer(job.Length);
+            byte[] buffer = payload.Bytes;
             while (true)
             {
                 var message = TransferWire.Read(input);

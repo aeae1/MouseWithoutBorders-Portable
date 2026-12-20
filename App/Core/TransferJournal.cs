@@ -1,6 +1,7 @@
 // Copyright (c) Mouse Without Borders Portable contributors
 // Licensed under the MIT license.
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -41,6 +42,8 @@ internal sealed class TransferJob
     public bool Hidden { get; set; }
     public bool Deferred { get; set; }
     [JsonIgnore] internal DateTime RetryAfter;
+    [JsonIgnore] internal bool RecoveryPause;
+    [JsonIgnore] internal int CommandRevision;
     [JsonIgnore] internal bool CommandRunning;
     [JsonIgnore] internal DateTime CommandRetryAfter;
     [JsonIgnore] internal CancellationTokenSource CommandCancellation;
@@ -103,10 +106,10 @@ internal sealed class TransferJournal
                 || group.Directories == null || group.Directories.Count > 4096 || group.Directories.Any(p => !TransferFolders.ValidRelative(p.Key) || string.IsNullOrEmpty(p.Value))
                 || (!group.Sending && !Path.IsPathFullyQualified(group.Folder ?? ""))) throw new InvalidDataException("Invalid recovered folder.");
         }
-        var ids = new HashSet<string>();
+        var ids = journal.Receipts.Select(r => r.Id).ToHashSet();
         foreach (var job in journal.Jobs)
         {
-            if ((!Guid.TryParseExact(job.Id, "N", out var parsedId) || parsedId.ToString("N") != job.Id) || !ids.Add(job.Id) || journal.Receipts.Any(r => r.Id == job.Id) || job.Length < 0 || job.Bytes < 0 || job.Bytes > job.Length
+            if ((!Guid.TryParseExact(job.Id, "N", out var parsedId) || parsedId.ToString("N") != job.Id) || !ids.Add(job.Id) || job.Length < 0 || job.Bytes < 0 || job.Bytes > job.Length
                 || job.Order < 0 || job.RootOrder < 0 || job.Order > DateTime.MaxValue.Ticks || job.RootOrder > DateTime.MaxValue.Ticks
                 || string.IsNullOrWhiteSpace(job.Peer) || !ValidName(job.Name)
                 || (!job.Sending && (!Path.IsPathFullyQualified(job.Folder ?? "") || (job.Destination != null
@@ -115,7 +118,13 @@ internal sealed class TransferJournal
             if (job.GroupId != null && (!groupIds.Contains(job.GroupId) || !TransferFolders.ValidRelative(job.RelativePath)))
                 throw new InvalidDataException("Invalid recovered folder entry.");
             job.Error ??= "";
-            if (!job.Terminal) { job.State = "Paused"; job.PendingAction = job.Protocol == 2 && job.Declared ? "pause" : null; job.Detail = "Recovered — resume when ready"; }
+            if (!job.Terminal)
+            {
+                job.State = "Paused";
+                job.RecoveryPause = job.Protocol == 2 && job.Declared;
+                job.PendingAction = job.RecoveryPause ? "pause" : null;
+                job.Detail = "Recovered — resume when ready";
+            }
         }
         foreach (var drop in journal.Drops)
             if (drop.Offer == 0 || string.IsNullOrWhiteSpace(drop.Peer) || !Path.IsPathFullyQualified(drop.Folder ?? ""))
@@ -147,19 +156,43 @@ internal sealed class TransferJournal
         catch (Exception) { return false; }
     }
 
+    private static readonly string EmptyHash = Convert.ToHexString(SHA256.HashData(Array.Empty<byte>()));
+
     internal static string HashStream(Stream source, long count, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
+        if (count < 0) throw new ArgumentOutOfRangeException(nameof(count));
+        if (count == 0) return EmptyHash;
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        byte[] buffer = new byte[1024 * 1024];
+        using var buffer = new TransferBuffer(count, 1024 * 1024);
         while (count > 0)
         {
             token.ThrowIfCancellationRequested();
-            int read = source.Read(buffer, 0, (int)Math.Min(buffer.Length, count));
+            int read = source.Read(buffer.Bytes, 0, (int)Math.Min(buffer.Capacity, count));
             if (read == 0) throw new EndOfStreamException("The file changed or is incomplete.");
-            hash.AppendData(buffer, 0, read);
+            hash.AppendData(buffer.Bytes, 0, read);
             count -= read;
         }
         token.ThrowIfCancellationRequested();
         return Convert.ToHexString(hash.GetHashAndReset());
+    }
+}
+
+// Do not expose the pool's rounded-up size to the chunk protocol. Clear any
+// file data before returning the array for another transfer.
+internal sealed class TransferBuffer : IDisposable
+{
+    internal readonly byte[] Bytes;
+    internal readonly int Capacity;
+
+    internal TransferBuffer(long remaining, int limit = TransferWire.Chunk)
+    {
+        Capacity = (int)Math.Min(remaining, limit);
+        Bytes = Capacity == 0 ? Array.Empty<byte>() : ArrayPool<byte>.Shared.Rent(Capacity);
+    }
+
+    public void Dispose()
+    {
+        if (Capacity > 0) ArrayPool<byte>.Shared.Return(Bytes, clearArray: true);
     }
 }

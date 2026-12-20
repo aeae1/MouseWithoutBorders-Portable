@@ -13,7 +13,9 @@ internal sealed class LiteHub
 {
     private readonly List<LiteLink> links = new();
     private volatile LiteLink[] active = Array.Empty<LiteLink>();
-    private readonly Dictionary<uint, int> connections = new();
+    // Keep paired reconnect counts across explicit hub rebuilds. Bound stale entries.
+    private static readonly Dictionary<uint, int> connections = new();
+    internal readonly PeerRetries Retries = new();
     private bool closed;
     internal LiteLink[] Active => active;
     internal bool Connected(ID id)
@@ -28,9 +30,18 @@ internal sealed class LiteHub
         {
             if (closed) { tcp.BackingSocket.Close(); return; }
             var previous = links.FirstOrDefault(x => x.Peer == (ID)tcp.MachineId && x.Alive);
-            connections.TryGetValue(tcp.MachineId, out var reconnects);
-            if (previous == null) connections[tcp.MachineId] = reconnects + 1;
-            var link = new LiteLink(owner, tcp, previous?.Received ?? new PacketWindow(), connections[tcp.MachineId] - 1);
+            int reconnects = previous?.Reconnects ?? 0;
+            if (previous == null)
+            {
+                lock (connections)
+                {
+                    if (!connections.TryGetValue(tcp.MachineId, out reconnects) && connections.Count >= 32)
+                        connections.Remove(connections.Keys.First());
+                    connections[tcp.MachineId] = reconnects + 1;
+                }
+            }
+            Retries.Forget(tcp.MachineName);
+            var link = new LiteLink(owner, tcp, previous?.Received ?? new PacketWindow(), reconnects);
             tcp.Link = link;
             links.Add(link);
             Refresh();
@@ -46,6 +57,8 @@ internal sealed class LiteHub
         {
             if (!links.Remove(link)) return;
             Refresh();
+            if (!closed && !Connected(link.Peer) && MachineStuff.InMachineMatrix(link.ConnectedName))
+                Retries.Lost(link.ConnectedName, Environment.TickCount64);
         }
         // An input release might have been queued on the lost connection.
         // Return control even when the standby is already usable.

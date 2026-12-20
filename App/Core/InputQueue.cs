@@ -9,7 +9,7 @@ namespace MouseWithoutBorders.Core;
 // in an input callback. A full reliable queue fails the session closed.
 internal sealed class InputQueue
 {
-    internal readonly record struct Entry(DATA Packet, long Queued, byte[] Inline = null, bool Reset = false);
+    internal readonly record struct Entry(DATA Packet, long Queued, byte[] Inline = null, bool Reset = false, bool Release = false);
     private readonly Entry[] entries;
     private int first, count;
     private bool stopped;
@@ -43,7 +43,14 @@ internal sealed class InputQueue
         return true;
     }
 
-    internal bool Push(DATA snapshot, byte[] inline = null)
+    // A normal switch must drain earlier keys and buttons first. Use a
+    // nonmergeable marker that the priority reset can still discard. This
+    // local marker is never transmitted as a packet.
+    internal bool QueueReleases() => Push(new DATA { Type = PackageType.HideMouse }, null, true);
+
+    internal bool Push(DATA snapshot, byte[] inline = null) => Push(snapshot, inline, false);
+
+    private bool Push(DATA snapshot, byte[] inline, bool release)
     {
         lock (entries)
         {
@@ -70,7 +77,7 @@ internal sealed class InputQueue
                 }
             }
             if (count == entries.Length) return false;
-            entries[index] = new(snapshot, now, inline);
+            entries[index] = new(snapshot, now, inline, Release: release);
             count++;
             if (count == 1) Monitor.Pulse(entries);
             return true;
@@ -143,6 +150,9 @@ internal sealed class PacketWindow
     internal readonly HeldInput Held = new();
     // Each PC can select a different primary socket for this peer.
     internal long UdpSent, UdpReceived;
+    internal readonly MotionOrder Motion = new();
+    // Positive stamps are UDP, negative stamps are TCP, zero means no movement yet.
+    internal long LastMotionSent, LastMotionReceived, DisabledPositions;
     internal readonly object Gate = new();
     private readonly HashSet<int> seen = new();
     private int newest;

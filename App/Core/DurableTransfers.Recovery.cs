@@ -16,6 +16,8 @@ internal static partial class DurableTransfers
         recoveryError = "Transfers paused: recovery information could not be saved. Check disk space and folder access, then Resume or Retry. " + error.Message;
         foreach (var job in journal.Jobs.Where(j => !j.Terminal))
         {
+            job.CommandRevision++;
+            job.RecoveryPause = false;
             job.State = "Paused";
             job.PendingAction = job.Declared && job.Protocol == 2 ? "pause" : null;
             job.Attempt?.Cancel();
@@ -53,13 +55,21 @@ internal static partial class DurableTransfers
 
     private static void CompactHistory()
     {
-        var finished = journal.Jobs.Where(j => j.Hidden && j.Terminal && !j.Declaring && !j.Running
-            && !j.CommandRunning && !j.CleanupPending && j.PendingAction == null
-            && !journal.Groups.Any(g => g.Id == j.GroupId && g.CleanupPending)).ToArray();
-        foreach (var job in finished)
+        // Hiding a row must not discard a directory's identity, a batch's real
+        // destination, or part of a manifest that may still need confirmation.
+        // Keep the batch intact until cleanup and the Explorer notification.
+        var recently = DateTime.UtcNow.AddMinutes(-2);
+        var pendingGroups = journal.Groups.Where(g => g.CleanupPending).Select(g => g.Id).ToHashSet();
+        var pending = journal.Jobs.Where(j => !j.Terminal || j.Declaring || j.Running || j.CleanupPending
+            || pendingGroups.Contains(j.GroupId) || (j.ReceivedHere && j.Updated >= recently))
+            .Select(j => (j.Sending, Peer: j.Peer.ToUpperInvariant(), j.Offer)).ToHashSet();
+        var finished = journal.Jobs.Where(j => j.Hidden && j.Terminal && !j.CommandRunning && j.PendingAction == null
+            && !pending.Contains((j.Sending, j.Peer.ToUpperInvariant(), j.Offer))).ToArray();
+        if (finished.Length > 0)
         {
-            journal.Receipts.Add(TransferReceipt.From(job));
-            journal.Jobs.Remove(job);
+            var remove = finished.ToHashSet();
+            journal.Receipts.AddRange(finished.Select(TransferReceipt.From));
+            journal.Jobs.RemoveAll(remove.Contains);
         }
         journal.Receipts.RemoveAll(r => DateTime.UtcNow - r.Updated > TimeSpan.FromDays(1));
         if (journal.Receipts.Count > 32768)

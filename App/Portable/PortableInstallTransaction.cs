@@ -24,6 +24,13 @@ internal sealed class PortableInstallTransaction : IDisposable
         files.Add((path, backup));
     }
 
+    internal void PauseTransfers()
+    {
+        // The very first checkpoint can fail after the scheduler has stopped.
+        OnRollback(DurableTransfers.ResumeService);
+        DurableTransfers.PrepareInstall();
+    }
+
     internal void OnRollback(Action action) => rollbackActions.Add(action);
     internal void Complete() => completed = true;
 

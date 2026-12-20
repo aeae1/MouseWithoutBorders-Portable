@@ -148,6 +148,12 @@ namespace MouseWithoutBorders
                     return false;
                 }
 
+                if (!MachineStuff.ValidTileName(machineName))
+                {
+                    ShowMachineNameError(machine, "Computer names cannot contain commas or control characters. Enter the Windows device name.");
+                    return false;
+                }
+
                 if (!configuredNames.Add(machineName))
                 {
                     string message = machineName.Equals(Common.MachineName, StringComparison.OrdinalIgnoreCase)

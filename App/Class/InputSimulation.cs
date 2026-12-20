@@ -13,7 +13,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.InteropServices;
-using System.Threading.Tasks;
 
 using Microsoft.PowerToys.Settings.UI.Library;
 using MouseWithoutBorders.Core;
@@ -193,7 +192,7 @@ namespace MouseWithoutBorders.Class
 
             if (Common.MainFormVisible && !DragDrop.IsDropping)
             {
-                Helper.MainFormDot();
+                Helper.PostMainFormDot();
             }
 
             return rv;
@@ -280,42 +279,6 @@ namespace MouseWithoutBorders.Class
             });
         }
 
-        internal static void MouseClickDotForm(int x, int y)
-        {
-            _ = Task.Factory.StartNew(
-                () =>
-            {
-                NativeMethods.INPUT input = default;
-                input.type = 0;
-                input.mi.dx = 0;
-                input.mi.dy = 0;
-                input.mi.mouseData = 0;
-
-                InputHook.SkipMouseUpDown = true;
-
-                try
-                {
-                    MoveMouse(x, y);
-
-                    input.mi.dwFlags = (int)NativeMethods.MOUSEEVENTF.LEFTDOWN;
-                    _ = SendInputEx(input);
-
-                    input.mi.dwFlags = (int)NativeMethods.MOUSEEVENTF.LEFTUP;
-                    _ = SendInputEx(input);
-
-                    Logger.LogDebug("MouseClick() called");
-                    Thread.Sleep(200);
-                }
-                finally
-                {
-                    InputHook.SkipMouseUpDown = false;
-                }
-            },
-                System.Threading.CancellationToken.None,
-                TaskCreationOptions.None,
-                TaskScheduler.Default);
-        }
-
         private static bool winDown;
         private static bool ctrlDown;
         private static bool altDown;
@@ -329,13 +292,23 @@ namespace MouseWithoutBorders.Class
             winDown = winDown && matchingHotkey.Win;
         }
 
+        // Older senders used generic modifier codes for the lock shortcut.
+        // Normalize for matching only. Leave the original injection flags intact.
+        internal static VK ShortcutKey(int code) => (VK)code switch
+        {
+            VK.CONTROL => VK.LCONTROL,
+            VK.MENU => VK.LMENU,
+            VK.SHIFT => VK.LSHIFT,
+            _ => (VK)code,
+        };
+
         private static void InputProcessKeyEx(int vkCode, int flags, out bool eatKey)
         {
             eatKey = false;
 
             if ((flags & (int)WM.LLKHF.UP) == (int)WM.LLKHF.UP)
             {
-                switch ((VK)vkCode)
+                switch (ShortcutKey(vkCode))
                 {
                     case VK.LWIN:
                     case VK.RWIN:
@@ -376,7 +349,7 @@ namespace MouseWithoutBorders.Class
                     }
                 }
 
-                switch ((VK)vkCode)
+                switch (ShortcutKey(vkCode))
                 {
                     case VK.LWIN:
                     case VK.RWIN:
@@ -428,7 +401,7 @@ namespace MouseWithoutBorders.Class
 
         internal static void ResetSystemKeyFlags()
         {
-            ctrlDown = winDown = altDown = false;
+            ctrlDown = winDown = altDown = shiftDown = false;
         }
     }
 }

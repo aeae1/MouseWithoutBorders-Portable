@@ -78,8 +78,6 @@ internal static class Event
                 // if they are, check that there is no application running in fullscreen mode before switching.
                 if (!p.IsEmpty && Common.IsEasyMouseSwitchAllowed())
                 {
-                    Clipboard.HasSwitchedMachineSinceLastCopy = true;
-
                     Logger.LogDebug(string.Format(
                         CultureInfo.CurrentCulture,
                         "***** Host Machine: newDesMachineIdEx set = [{0}]. Mouse is now at ({1},{2})",
@@ -165,7 +163,7 @@ internal static class Event
 
         string newDesMachineName = MachineStuff.NameFromID(newDesMachineID);
 
-        if (!Common.IsConnectedTo(newDesMachineID))
+        if (!CanSelect(newDesMachineID, Common.MachineID, EmergencyReturn.CanSwitch, Common.IsConnectedTo))
         {
             // Connection lost, cancel switching
             Logger.LogDebug("No active connection found for " + newDesMachineName);
@@ -174,6 +172,7 @@ internal static class Event
         }
         else
         {
+            ID previous = Common.DesMachineID;
             MachineStuff.newDesMachineID = newDesMachineID;
             MachineStuff.SwitchLocation.X = desMachineXY.X;
             MachineStuff.SwitchLocation.Y = desMachineXY.Y;
@@ -200,35 +199,46 @@ internal static class Event
                 DragDrop.DragDropStep11();
             }
 
-            // Change des machine
-            if (EmergencyReturn.CanSwitch && MachineStuff.desMachineID != newDesMachineID)
+            if (EmergencyReturn.CanSwitch && MachineStuff.NewDesMachineID == newDesMachineID)
             {
-                Logger.LogDebug("MouseEvent: Switching to new machine:" + newDesMachineName);
-
-                // Ask current machine to hide the Mouse cursor
-                if (newDesMachineID != ID.ALL && MachineStuff.desMachineID != Common.MachineID)
-                {
-                    Common.SendPackage(MachineStuff.desMachineID, PackageType.HideMouse);
-                }
-
-                Common.DesMachineID = newDesMachineID;
-
-                if (MachineStuff.desMachineID == Common.MachineID)
-                {
-                    if (!Clipboard.TryReceiveFiles(ID.NONE, Common.MachineID) && Clipboard.clipboardCopiedTime > 0 && Common.GetTick() - Clipboard.clipboardCopiedTime < Clipboard.BIG_CLIPBOARD_DATA_TIMEOUT)
-                    {
-                        Clipboard.clipboardCopiedTime = 0;
-                        Clipboard.GetRemoteClipboard("PrepareToSwitchToMachine");
-                    }
-                }
-                else
-                {
-                    // Ask the new active machine to get clipboard data (if the data is too big)
-                    Common.SendPackage(MachineStuff.desMachineID, PackageType.MachineSwitched);
-                }
-
-                _ = Interlocked.Increment(ref Common.switchCount);
+                CompleteSwitch(previous, newDesMachineID, handoff: true);
             }
+        }
+    }
+
+    internal static bool CanSelect(ID target, ID local, bool canSwitch, Func<ID, bool> connected) =>
+        target != ID.NONE && target != ID.ALL && (target == local || (canSwitch && connected(target)));
+
+    // Both edge switches and direct keyboard switches take the same path.
+    // Recovery (e.g. a departing peer) never prompts for a clipboard copy.
+    internal static void CompleteSwitch(ID previous, ID target, bool handoff)
+    {
+        if (previous != target && previous != Common.MachineID && previous != ID.NONE && previous != ID.ALL)
+        {
+            Common.SendPackage(previous, PackageType.HideMouse);
+        }
+
+        Common.DesMachineID = target;
+        if (!handoff || previous == target) return;
+        Clipboard.HasSwitchedMachineSinceLastCopy = true;
+        HandoffClipboard(target, Common.MachineID, ReceiveClipboard, static peer => Common.SendPackage(peer, PackageType.MachineSwitched));
+        _ = Interlocked.Increment(ref Common.switchCount);
+    }
+
+    internal static void HandoffClipboard(ID target, ID local, Action receive, Action<ID> notify)
+    {
+        if (target == ID.NONE || target == ID.ALL) return;
+        if (target == local) receive();
+        else notify(target);
+    }
+
+    private static void ReceiveClipboard()
+    {
+        if (!Clipboard.TryReceiveFiles(ID.NONE, Common.MachineID) && Clipboard.clipboardCopiedTime > 0 &&
+            Common.GetTick() - Clipboard.clipboardCopiedTime < Clipboard.BIG_CLIPBOARD_DATA_TIMEOUT)
+        {
+            Clipboard.clipboardCopiedTime = 0;
+            Clipboard.GetRemoteClipboard("PrepareToSwitchToMachine");
         }
     }
 

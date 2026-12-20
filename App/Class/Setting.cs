@@ -55,7 +55,20 @@ namespace MouseWithoutBorders.Class
         private MouseWithoutBordersSettings _settings;
 
         private string _lastDocument;
-        private string _pendingDocument;
+        private volatile string _pendingDocument;
+        private readonly Lock _writeLock = new();
+
+        // Hook and motion threads must never wait for preferences on a slow
+        // removable drive. Replace the entire read-only view after an edit.
+        private sealed record InputFlags(bool MatrixOneRow, bool WrapMouse, int EasyMouse,
+            bool BlockMouseAtScreenCorners, bool MoveMouseRelatively, bool KeyboardShortcutsEnabled,
+            bool DrawMouseCursor, bool DrawMouseEx, bool EmergencyReturnEnabled, bool LiteUdp);
+        private volatile InputFlags _input;
+        private void PublishInputFlags() => _input = new(_properties.MatrixOneRow, _properties.WrapMouse,
+            _properties.EasyMouse.Value, _properties.BlockMouseAtScreenCorners, _properties.MoveMouseRelatively,
+            _properties.KeyboardShortcutsEnabled, _properties.DrawMouseCursor, _properties.DrawMouseEx,
+            _properties.EmergencyReturnEnabled, _properties.LiteUdp);
+
         private bool _writerRunning;
         private bool _pauseInstantSaving;
 
@@ -85,6 +98,7 @@ namespace MouseWithoutBorders.Class
                 var previous = _properties;
                 _settings = settings;
                 _properties = settings.Properties;
+                PublishInputFlags();
                 _lastDocument = document;
                 if (previous != null)
                 {
@@ -168,9 +182,12 @@ namespace MouseWithoutBorders.Class
             lock (_loadingSettingsLock)
             {
                 string document = SnapshotDocument();
-                _settingsUtils.SaveSettings(document, "MouseWithoutBorders");
-                _lastDocument = document;
-                _pendingDocument = null;
+                lock (_writeLock)
+                {
+                    _settingsUtils.SaveSettings(document, "MouseWithoutBorders");
+                    _lastDocument = document;
+                    _pendingDocument = null;
+                }
             }
         }
 
@@ -180,16 +197,24 @@ namespace MouseWithoutBorders.Class
             {
                 try
                 {
-                    lock (_loadingSettingsLock)
+                    // Never acquire the settings lock while holding the writer
+                    // lock. A synchronous save may supersede a waiting snapshot.
+                    while (true)
                     {
-                        if (_pendingDocument != null)
+                        string document = _pendingDocument;
+                        lock (_writeLock)
                         {
-                            _settingsUtils.SaveSettings(_pendingDocument, "MouseWithoutBorders");
-                            _lastDocument = _pendingDocument;
-                            _pendingDocument = null;
+                            if (document != null && ReferenceEquals(document, _pendingDocument))
+                                _settingsUtils.SaveSettings(document, "MouseWithoutBorders");
                         }
-                        _writerRunning = false;
-                        return;
+                        lock (_loadingSettingsLock)
+                        {
+                            if (!ReferenceEquals(document, _pendingDocument)) continue;
+                            if (document != null) _lastDocument = document;
+                            _pendingDocument = null;
+                            _writerRunning = false;
+                            return;
+                        }
                     }
                 }
                 catch (Exception ex)
@@ -232,11 +257,18 @@ namespace MouseWithoutBorders.Class
 
         internal string MachineMatrixString
         {
+            get => string.Join(",", MachineLayout);
+            set => MachineLayout = value.Split(',');
+        }
+
+        // Keep the JSON array intact, even when a name is pasted from another app.
+        internal string[] MachineLayout
+        {
             get
             {
                 lock (_loadingSettingsLock)
                 {
-                    return string.Join(",", _properties.MachineMatrixString);
+                    return _properties.MachineMatrixString.ToArray();
                 }
             }
 
@@ -244,7 +276,9 @@ namespace MouseWithoutBorders.Class
             {
                 lock (_loadingSettingsLock)
                 {
-                    _properties.MachineMatrixString = new List<string>(value.Split(","));
+                    if (value.Length != MachineStuff.MAX_MACHINE || !value.All(MachineStuff.ValidTileName))
+                        throw new ArgumentException("Invalid computer layout.", nameof(value));
+                    _properties.MachineMatrixString = new List<string>(value);
                     if (!PauseInstantSaving)
                     {
                         SaveSettings();
@@ -344,19 +378,14 @@ namespace MouseWithoutBorders.Class
 
         internal bool MatrixOneRow
         {
-            get
-            {
-                lock (_loadingSettingsLock)
-                {
-                    return _properties.MatrixOneRow;
-                }
-            }
+            get => _input.MatrixOneRow;
 
             set
             {
                 lock (_loadingSettingsLock)
                 {
                     _properties.MatrixOneRow = value;
+                    PublishInputFlags();
                     if (!PauseInstantSaving)
                     {
                         SaveSettings();
@@ -367,19 +396,14 @@ namespace MouseWithoutBorders.Class
 
         internal bool MatrixCircle
         {
-            get
-            {
-                lock (_loadingSettingsLock)
-                {
-                    return _properties.WrapMouse;
-                }
-            }
+            get => _input.WrapMouse;
 
             set
             {
                 lock (_loadingSettingsLock)
                 {
                     _properties.WrapMouse = value;
+                    PublishInputFlags();
                     if (!PauseInstantSaving)
                     {
                         SaveSettings();
@@ -390,19 +414,14 @@ namespace MouseWithoutBorders.Class
 
         internal int EasyMouse
         {
-            get
-            {
-                lock (_loadingSettingsLock)
-                {
-                    return _properties.EasyMouse.Value;
-                }
-            }
+            get => _input.EasyMouse;
 
             set
             {
                 lock (_loadingSettingsLock)
                 {
                     _properties.EasyMouse.Value = value;
+                    PublishInputFlags();
                     if (!PauseInstantSaving)
                     {
                         // Easy Mouse can be enabled or disabled through a shortcut, so a save is required.
@@ -414,19 +433,14 @@ namespace MouseWithoutBorders.Class
 
         internal bool BlockMouseAtCorners
         {
-            get
-            {
-                lock (_loadingSettingsLock)
-                {
-                    return _properties.BlockMouseAtScreenCorners;
-                }
-            }
+            get => _input.BlockMouseAtScreenCorners;
 
             set
             {
                 lock (_loadingSettingsLock)
                 {
                     _properties.BlockMouseAtScreenCorners = value;
+                    PublishInputFlags();
                 }
             }
         }
@@ -612,19 +626,14 @@ namespace MouseWithoutBorders.Class
 
         internal bool MoveMouseRelatively
         {
-            get
-            {
-                lock (_loadingSettingsLock)
-                {
-                    return _properties.MoveMouseRelatively;
-                }
-            }
+            get => _input.MoveMouseRelatively;
 
             set
             {
                 lock (_loadingSettingsLock)
                 {
                     _properties.MoveMouseRelatively = value;
+                    PublishInputFlags();
                 }
             }
         }
@@ -763,19 +772,14 @@ namespace MouseWithoutBorders.Class
 
         internal bool KeyboardShortcutsEnabled
         {
-            get
-            {
-                lock (_loadingSettingsLock)
-                {
-                    return _properties.KeyboardShortcutsEnabled;
-                }
-            }
+            get => _input.KeyboardShortcutsEnabled;
 
             set
             {
                 lock (_loadingSettingsLock)
                 {
                     _properties.KeyboardShortcutsEnabled = value;
+                    PublishInputFlags();
                     if (!PauseInstantSaving)
                     {
                         SaveSettings();
@@ -909,19 +913,14 @@ namespace MouseWithoutBorders.Class
 
         internal bool DrawMouse
         {
-            get
-            {
-                lock (_loadingSettingsLock)
-                {
-                    return _properties.DrawMouseCursor;
-                }
-            }
+            get => _input.DrawMouseCursor;
 
             set
             {
                 lock (_loadingSettingsLock)
                 {
                     _properties.DrawMouseCursor = value;
+                    PublishInputFlags();
                 }
             }
         }
@@ -929,19 +928,14 @@ namespace MouseWithoutBorders.Class
         [CmdConfigureIgnore]
         internal bool DrawMouseEx
         {
-            get
-            {
-                lock (_loadingSettingsLock)
-                {
-                    return _properties.DrawMouseEx;
-                }
-            }
+            get => _input.DrawMouseEx;
 
             set
             {
                 lock (_loadingSettingsLock)
                 {
                     _properties.DrawMouseEx = value;
+                    PublishInputFlags();
                 }
             }
         }
@@ -970,7 +964,7 @@ namespace MouseWithoutBorders.Class
 
         internal bool EmergencyReturnEnabled
         {
-            get { lock (_loadingSettingsLock) return _properties.EmergencyReturnEnabled; }
+            get => _input.EmergencyReturnEnabled;
         }
 
         internal void SetEmergencyReturnEnabled(bool enabled)
@@ -981,12 +975,13 @@ namespace MouseWithoutBorders.Class
                 _properties.EmergencyReturnEnabled = enabled;
                 try { SaveSettingsSynchronously(); }
                 catch { _properties.EmergencyReturnEnabled = previous; throw; }
+                PublishInputFlags();
             }
         }
 
         internal bool LiteUdp
         {
-            get { lock (_loadingSettingsLock) return _properties.LiteUdp; }
+            get => _input.LiteUdp;
         }
 
         internal void SetLiteUdp(bool enabled)
@@ -997,6 +992,7 @@ namespace MouseWithoutBorders.Class
                 _properties.LiteUdp = enabled;
                 try { SaveSettingsSynchronously(); }
                 catch { _properties.LiteUdp = previous; throw; }
+                PublishInputFlags();
             }
         }
 

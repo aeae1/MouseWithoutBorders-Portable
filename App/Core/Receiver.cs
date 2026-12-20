@@ -184,7 +184,7 @@ internal static class Receiver
                 }
 
                 DragDrop.DragDropStep01(package.Md.dwFlags);
-                DragDrop.DragDropStep09(package.Md.dwFlags);
+                DragDrop.DragDropStep09(package.Md.dwFlags, lastXY);
                 break;
 
             case PackageType.NextMachine:
@@ -339,7 +339,7 @@ internal static class Receiver
 
                             if (Clipboard.ShakeHand(ref remoteMachine, client.Client, out Stream enStream, out Stream deStream, ref clientPushData, ref package.PostAction))
                             {
-                                SocketStuff.SendClipboardData(client.Client, enStream);
+                                SocketStuff.SendClipboardData(client.Client, enStream, remoteMachine);
                             }
                         }
                         catch (Exception e)

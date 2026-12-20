@@ -782,6 +782,31 @@ namespace MouseWithoutBorders.Class
             t.Start();
         }
 
+        internal void RetryLostPeers()
+        {
+            if (InvalidKeyFound || !ReferenceEquals(Common.Sk, this)) return;
+            foreach (string name in Hub.Retries.Due(Environment.TickCount64))
+            {
+                if (!MachineStuff.InMachineMatrix(name) || string.Equals(name, Common.MachineName, StringComparison.OrdinalIgnoreCase) ||
+                    Hub.Active.Any(l => l.Alive && string.Equals(l.Name, name, StringComparison.OrdinalIgnoreCase)))
+                {
+                    Hub.Retries.Forget(name);
+                    continue;
+                }
+
+                lock (TcpSocketsLock)
+                {
+                    // A prior DNS lookup, connect, or handshake can outlive a retry interval.
+                    if (TcpSockets == null || TcpSockets.Any(s => s.IsClient &&
+                        string.Equals(s.MachineName, name, StringComparison.OrdinalIgnoreCase) &&
+                        (s.Status == SocketStatus.Connected || (s.Status is SocketStatus.Resolving or SocketStatus.Connecting or SocketStatus.Handshaking
+                            && Common.GetTick() - s.BirthTime < CONNECT_TIMEOUT)))) continue;
+                }
+
+                StartNewTcpClient(name);
+            }
+        }
+
         internal void UpdateTCPClients()
         {
             if (InvalidKeyFound)
@@ -824,49 +849,33 @@ namespace MouseWithoutBorders.Class
             }
         }
 
-        private static readonly Dictionary<string, List<IPAddress>> BadIPs = new();
-        private static readonly Lock BadIPsLock = new();
-
-        private static bool IsBadIP(string machineName, IPAddress ip)
+        // Reverse lookup is optional. A failed resolver must not blacklist a
+        // PC for the lifetime of the application, or across interface changes.
+        private static readonly Dictionary<(string Name, IPAddress Address), long> BadIPs = new();
+        internal static bool IsBadIP(string machineName, IPAddress ip, long now)
         {
-            lock (BadIPsLock)
+            var key = (machineName.ToUpperInvariant(), ip);
+            lock (BadIPs)
             {
-                return BadIPs.ContainsKey(machineName) && BadIPs.TryGetValue(machineName, out List<IPAddress> ips) && ips.Contains(ip);
+                if (!BadIPs.TryGetValue(key, out long expiry)) return false;
+                if (now < expiry) return true;
+                BadIPs.Remove(key);
+                return false;
             }
         }
 
-        private static void AddBadIP(string machineName, IPAddress ip)
+        internal static void AddBadIP(string machineName, IPAddress ip, long now)
         {
-            if (!IsBadIP(machineName, ip))
+            lock (BadIPs)
             {
-                lock (BadIPsLock)
-                {
-                    List<IPAddress> ips;
-
-                    if (BadIPs.ContainsKey(machineName))
-                    {
-                        _ = BadIPs.TryGetValue(machineName, out ips);
-                    }
-                    else
-                    {
-                        ips = new List<IPAddress>();
-                        BadIPs.Add(machineName, ips);
-                    }
-
-                    ips.Add(ip);
-                }
+                if (BadIPs.Count >= 128) BadIPs.Clear();
+                BadIPs[(machineName.ToUpperInvariant(), ip)] = now + 15000;
             }
         }
 
         internal static void ClearBadIPs()
         {
-            lock (BadIPsLock)
-            {
-                if (BadIPs.Count > 0)
-                {
-                    BadIPs.Clear();
-                }
-            }
+            lock (BadIPs) BadIPs.Clear();
         }
 
         internal void StartNewTcpClient(string machineName)
@@ -913,16 +922,12 @@ namespace MouseWithoutBorders.Class
 
                     if (validatedAddresses.Count > 0)
                     {
-                        useName2IP = true;
-
                         Logger.LogDebug("Using both user-defined Name-to-IP mappings and DNS result for " + machineName);
 
                         Common.ShowToolTip("Using both user-defined Name-to-IP mappings and DNS result for " + machineName, 3000, ToolTipIcon.Info, false);
 
-                        if (!CheckForSameSubNet(validatedAddresses, machineName))
-                        {
-                            return;
-                        }
+                        FilterSubnets(validatedAddresses, machineName);
+                        useName2IP = validatedAddresses.Count > 0;
 
                         foreach (IPAddress vip in validatedAddresses)
                         {
@@ -985,7 +990,7 @@ namespace MouseWithoutBorders.Class
                     {
                         foreach (IPAddress ip in validAddresses)
                         {
-                            if (IsBadIP(machineName, ip))
+                            if (IsBadIP(machineName, ip, Environment.TickCount64))
                             {
                                 Logger.Log($"Skip bad IP address: {ip}");
                                 continue;
@@ -1003,18 +1008,18 @@ namespace MouseWithoutBorders.Class
                                 else
                                 {
                                     Logger.Log($"DNS information of machine not matched: {machineName} => {ip} => {hn}.");
-                                    AddBadIP(machineName, ip);
+                                    AddBadIP(machineName, ip, Environment.TickCount64);
                                 }
                             }
                             catch (SocketException se)
                             {
                                 Logger.Log($"{nameof(StartNewTcpClient)}: DNS information of machine not matched: {machineName} => {ip} => {se.Message}.");
-                                AddBadIP(machineName, ip);
+                                AddBadIP(machineName, ip, Environment.TickCount64);
                             }
                             catch (ArgumentException ae)
                             {
                                 Logger.Log($"{nameof(StartNewTcpClient)}: DNS information of machine not matched: {machineName} => {ip} => {ae.Message}.");
-                                AddBadIP(machineName, ip);
+                                AddBadIP(machineName, ip, Environment.TickCount64);
                             }
                         }
                     }
@@ -1022,10 +1027,7 @@ namespace MouseWithoutBorders.Class
 
                 if (validatedAddresses.Count > 0)
                 {
-                    if (!CheckForSameSubNet(validatedAddresses, machineName))
-                    {
-                        return;
-                    }
+                    FilterSubnets(validatedAddresses, machineName);
 
                     foreach (IPAddress ip in validatedAddresses)
                     {
@@ -1050,67 +1052,34 @@ namespace MouseWithoutBorders.Class
             t.Start();
         }
 
-        private bool CheckForSameSubNet(List<IPAddress> validatedAddresses, string machineName)
+        internal static bool OnPrefix(IPAddress remote, IPAddress local, int bits)
         {
-            if (!Setting.Values.SameSubNetOnly)
-            {
-                return true;
-            }
-
-            // Only support if IPv4 addresses found in both.
-            IEnumerable<IPAddress> remoteIPv4Addresses = validatedAddresses.Where(addr => addr?.AddressFamily == AddressFamily.InterNetwork);
-
-            if (!remoteIPv4Addresses.Any())
-            {
-                Logger.Log($"No IPv4 resolved from the remote machine: {machineName}.");
-                return true;
-            }
-
-            List<IPAddress> localIPv4Addresses = GetMyIPv4Addresses().ToList();
-
-            if (localIPv4Addresses.Count == 0)
-            {
-                Logger.Log($"No IPv4 resolved from the local machine: {Common.MachineName}");
-                return true;
-            }
-
-            foreach (IPAddress remote in remoteIPv4Addresses)
-            {
-                foreach (IPAddress local in localIPv4Addresses)
-                {
-                    byte[] myIPAddressBytes = local.GetAddressBytes();
-                    byte[] yourIPAddressBytes = remote.GetAddressBytes();
-
-                    // Same WAN?
-                    if (myIPAddressBytes[0] == yourIPAddressBytes[0] && myIPAddressBytes[1] == yourIPAddressBytes[1])
-                    {
-                        return true;
-                    }
-                }
-            }
-
-            Logger.Log($"Skip machine not in the same network: {machineName}.");
-
-            return false;
+            if (remote.IsIPv4MappedToIPv6) remote = remote.MapToIPv4();
+            if (remote.AddressFamily != local.AddressFamily || bits <= 0) return false;
+            if (remote.IsIPv6LinkLocal && remote.ScopeId != 0 && remote.ScopeId != local.ScopeId) return false;
+            var a = remote.GetAddressBytes();
+            var b = local.GetAddressBytes();
+            if (bits > a.Length * 8 || !a.AsSpan(0, bits / 8).SequenceEqual(b.AsSpan(0, bits / 8))) return false;
+            int partial = bits % 8;
+            return partial == 0 || ((a[bits / 8] ^ b[bits / 8]) >> (8 - partial)) == 0;
         }
 
-        private IEnumerable<IPAddress> GetMyIPv4Addresses()
+        private static void FilterSubnets(List<IPAddress> addresses, string machineName)
         {
+            if (!Setting.Values.SameSubNetOnly) return;
             try
             {
-                IEnumerable<IPAddress> ip4addresses = NetworkInterface.GetAllNetworkInterfaces()?
-                    .Where(networkInterface =>
-                        (networkInterface.NetworkInterfaceType == NetworkInterfaceType.Ethernet || networkInterface.NetworkInterfaceType == NetworkInterfaceType.Wireless80211)
-                        && networkInterface.OperationalStatus == OperationalStatus.Up)
-                        .SelectMany(ni => ni?.GetIPProperties()?.UnicastAddresses.Select(uni => uni?.Address))
-                        .Where(addr => addr?.AddressFamily == AddressFamily.InterNetwork);
-
-                return ip4addresses;
+                var prefixes = NetworkInterface.GetAllNetworkInterfaces()
+                    .Where(n => n.NetworkInterfaceType != NetworkInterfaceType.Loopback && n.OperationalStatus == OperationalStatus.Up)
+                    .SelectMany(n => n.GetIPProperties().UnicastAddresses)
+                    .Select(u => (u.Address, u.PrefixLength)).ToArray();
+                addresses.RemoveAll(remote => !prefixes.Any(p => OnPrefix(remote, p.Address, p.PrefixLength)));
+                if (addresses.Count == 0) Logger.Log($"No on-link addresses found for {machineName}.");
             }
-            catch (Exception e)
+            catch (Exception error) when (error is NetworkInformationException or NotSupportedException or SocketException)
             {
-                Logger.Log(e);
-                return Enumerable.Empty<IPAddress>();
+                addresses.Clear();
+                Logger.Log(error);
             }
         }
 
@@ -1353,7 +1322,8 @@ namespace MouseWithoutBorders.Class
                              * In this case, we should give ONE try to reconnect.
                              */
 
-                            if (InitAndCleanup.ReopenSocketDueToReadError)
+                            // Authenticated links schedule their own targeted retry in Detach.
+                            if (currentTcp.Link == null && InitAndCleanup.ReopenSocketDueToReadError)
                             {
                                 InitAndCleanup.PleaseReopenSocket = InitAndCleanup.REOPEN_WHEN_WSAECONNRESET;
                                 InitAndCleanup.ReopenSocketDueToReadError = false;
@@ -1551,7 +1521,7 @@ namespace MouseWithoutBorders.Class
                 catch (Exception e)
                 {
                     UpdateTcpSockets(currentTcp, SocketStatus.Error);
-                    FlagReopenSocketIfNeeded(e);
+                    if (currentTcp.Link == null) FlagReopenSocketIfNeeded(e);
                     currentSocket.Close();
                     Logger.Log(e);
                     break;
@@ -1659,7 +1629,7 @@ namespace MouseWithoutBorders.Class
                 }
                 else if (clientPushData && postAction == ClipboardPostAction.QueuedFiles)
                 {
-                    QueuedFileTransfer.Receive(s, enStream, deStream);
+                    QueuedFileTransfer.Receive(s, enStream, deStream, remoteEndPoint);
                 }
                 else if (clientPushData)
                 {
@@ -1667,7 +1637,7 @@ namespace MouseWithoutBorders.Class
                 }
                 else
                 {
-                    SendClipboardData(s, enStream);
+                    SendClipboardData(s, enStream, remoteEndPoint);
                 }
             }
             catch (Exception e)
@@ -1677,7 +1647,7 @@ namespace MouseWithoutBorders.Class
             finally { s.Close(); }
         }
 
-        internal static void SendClipboardData(Socket s, Stream ecStream)
+        internal static void SendClipboardData(Socket s, Stream ecStream, string peer)
         {
             if (!Setting.Values.ShareClipboard || (Common.RunWithNoAdminRight && Setting.Values.OneWayClipboardMode))
             {
@@ -1690,7 +1660,7 @@ namespace MouseWithoutBorders.Class
             if (fileName != null)
             {
                 if (!Setting.Values.TransferFile) { s.Close(); return; }
-                try { _ = SendFile(s, ecStream, fileName); }
+                try { _ = SendFile(s, ecStream, fileName, peer); }
                 finally { s.Close(); }
             }
             else if (Clipboard.Published is { } copy)
@@ -1713,25 +1683,31 @@ namespace MouseWithoutBorders.Class
             }
         }
 
-        private static bool SendFileEx(Socket s, Stream ecStream, string fileName)
+        private static bool SendFileEx(Socket s, Stream ecStream, string fileName, string peer)
         {
             FileTransferSession transfer = null;
             try
             {
                 using var source = new FileStream(fileName, FileMode.Open, FileAccess.Read, FileShare.Read,
                     FileTransferEngine.ChunkSize, FileOptions.SequentialScan);
-                transfer = new FileTransferSession(fileName, source.Length, sending: true, s);
+                transfer = new FileTransferSession(fileName, source.Length, sending: true, s) { Peer = peer };
                 FileTransferForm.ShowTransfer(transfer);
                 s.SendTimeout = 30000;
                 s.SendBufferSize = FileTransferEngine.ChunkSize;
-                byte[] header = new TransferHeader(source.Length, fileName).Encode();
+                byte[] header = TransferHeader.EncodeFile(source.Length, fileName);
                 ecStream.Write(header, 0, header.Length);
-                FileTransferEngine.CopyExactly(source, ecStream, source.Length, transfer.Token, transfer.Report,
+                long reported = 0;
+                FileTransferEngine.CopyExactly(source, ecStream, source.Length, transfer.Token, total =>
+                    {
+                        LinkMetrics.Transfer((int)(total - reported));
+                        reported = total;
+                        transfer.Report(total);
+                    },
                     (bytes, token) =>
                     {
                         if (!Setting.Values.ShareClipboard || !Setting.Values.TransferFile)
                             throw new OperationCanceledException("File sharing was turned off.");
-                        token.ThrowIfCancellationRequested();
+                        TransferPacing.WaitForBudget(peer, bytes, token);
                     });
                 // Preserve MWB's framing, using a 64-bit file length rather than an overflowing int.
                 FileTransferEngine.WritePadding(ecStream, source.Length);
@@ -1752,7 +1728,7 @@ namespace MouseWithoutBorders.Class
             }
         }
 
-        private static bool SendFile(Socket s, Stream ecStream, string fileName)
+        private static bool SendFile(Socket s, Stream ecStream, string fileName, string peer)
         {
             bool r = false;
 
@@ -1760,12 +1736,12 @@ namespace MouseWithoutBorders.Class
             {
                 if (fileName.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) + @"\" + Common.BinaryName + @"\ScreenCaptures\", StringComparison.CurrentCultureIgnoreCase))
                 {
-                    r = SendFileEx(s, ecStream, fileName);
+                    r = SendFileEx(s, ecStream, fileName, peer);
                 }
             }
             else
             {
-                _ = Launch.ImpersonateLoggedOnUserAndDoSomething(() => { r = SendFileEx(s, ecStream, fileName); });
+                _ = Launch.ImpersonateLoggedOnUserAndDoSomething(() => { r = SendFileEx(s, ecStream, fileName, peer); });
             }
 
             return r;

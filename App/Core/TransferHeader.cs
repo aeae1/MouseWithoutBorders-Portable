@@ -38,6 +38,15 @@ internal readonly record struct TransferHeader(long Length, string Name)
         return new TransferHeader(length, name);
     }
 
+    // Older receivers take the last component. A file prefix also keeps
+    // files literally named "text" and "image" distinct from clipboard data.
+    internal static byte[] EncodeFile(long length, string path)
+    {
+        if (path.Length + 1 + length.ToString(CultureInfo.InvariantCulture).Length > Size / 2)
+            path = @"file\" + Path.GetFileName(path);
+        return new TransferHeader(length, path).Encode();
+    }
+
     internal byte[] Encode()
     {
         string value = Length.ToString(CultureInfo.InvariantCulture) + "*" + Name;

@@ -85,7 +85,7 @@ namespace MouseWithoutBorders.Class
         // mask the next physical event on either hook.
         internal static readonly IntPtr InjectionTag = new(Random.Shared.Next(1, int.MaxValue));
 
-        internal static bool SkipMouseUpDown { get; set; }
+        internal static bool IsOwnInput(IntPtr extraInfo) => extraInfo == InjectionTag;
 
         internal static bool CtrlDown { get; private set; }
 
@@ -225,7 +225,7 @@ namespace MouseWithoutBorders.Class
             try
             {
                 mouseHookStruct = LParamToMouseLLHookStruct(lParam);
-                if (mouseHookStruct.DwExtraInfo == InjectionTag)
+                if (IsOwnInput(mouseHookStruct.DwExtraInfo))
                     return NativeMethods.CallNextHookEx(hMouseHook, nCode, wParam, lParam);
                 {
                     Event.RealInputEventCount++;
@@ -235,18 +235,12 @@ namespace MouseWithoutBorders.Class
                         local = true;
                         if (Common.MainFormVisible && !DragDrop.IsDropping)
                         {
-                            Helper.MainFormDot();
+                            Helper.PostMainFormDot();
                         }
                     }
 
                     if (nCode >= 0 && MouseEvent != null)
                     {
-                        if ((wParam == WM.WM_LBUTTONUP || wParam == WM.WM_LBUTTONDOWN) && SkipMouseUpDown)
-                        {
-                            rv = NativeMethods.CallNextHookEx(hMouseHook, nCode, wParam, lParam);
-                            return rv;
-                        }
-
                         // A cancel click must not reach Explorer or the remote mouse stream.
                         if (DragDrop.HandleCancelMouse(wParam)) return 1;
 
@@ -318,7 +312,7 @@ namespace MouseWithoutBorders.Class
                         MouseEvent(hookCallbackMouseData, dx, dy);
 
                         DragDrop.DragDropStep01(wParam);
-                        DragDrop.DragDropStep09(wParam);
+                        DragDrop.DragDropStep09(wParam, new System.Drawing.Point(mouseHookStruct.Pt.x, mouseHookStruct.Pt.y));
                     }
 
                     if (local)
@@ -337,14 +331,19 @@ namespace MouseWithoutBorders.Class
         }
 
         private readonly ReturnShortcut returnShortcut = new();
+        private readonly ShortcutLatch shortcuts = new();
 
         private int KeyboardHookProc(int nCode, int wParam, IntPtr lParam)
         {
             if (nCode < 0) return NativeMethods.CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
             Event.InputEventCount++;
             keyboardHookStruct = LParamToKeyboardHookStruct(lParam);
-            if (keyboardHookStruct.DwExtraInfo == InjectionTag)
+            if (IsOwnInput(keyboardHookStruct.DwExtraInfo))
                 return NativeMethods.CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
+            // A handled trigger belongs to this hook through its physical up,
+            // even if the destination or shortcut preference has changed.
+            if (shortcuts.Consume(keyboardHookStruct.VkCode, (keyboardHookStruct.Flags & (int)WM.LLKHF.UP) != 0))
+                return 1;
             // The recovery chord is deliberately independent of the optional
             // shortcut menu. Ignore injected input and consume repeats through up.
             if (keyboardHookStruct.VkCode == (int)VK.HOME &&
@@ -364,6 +363,7 @@ namespace MouseWithoutBorders.Class
             {
                 if (!ProcessKeyEx(keyboardHookStruct.VkCode, keyboardHookStruct.Flags, hookCallbackKeybdData))
                 {
+                    shortcuts.Capture(keyboardHookStruct.VkCode);
                     return 1;
                 }
 
@@ -478,43 +478,29 @@ namespace MouseWithoutBorders.Class
 
         private static long lastHotKeyLockMachine;
 
-        private void ResetModifiersState(HotkeySettings matchingHotkey)
+        // A held letter must not toggle All PCs repeatedly or act as
+        // the second tap of the lock shortcut. Only hook callbacks use this.
+        internal sealed class ShortcutLatch
         {
-            CtrlDown = CtrlDown && matchingHotkey.Ctrl;
-            altDown = altDown && matchingHotkey.Alt;
-            shiftDown = shiftDown && matchingHotkey.Shift;
-            winDown = winDown && matchingHotkey.Win;
+            private readonly HashSet<int> captured = new();
+            internal void Capture(int key) => captured.Add(key);
+            internal bool Consume(int key, bool up) => up ? captured.Remove(key) : captured.Contains(key);
         }
 
-        private List<short> GetVkCodesList(HotkeySettings hotkey)
+        // Older receivers only recognize sided modifier codes. Send the
+        // trigger last and release in reverse order while still broadcasting.
+        internal static IEnumerable<KEYBDDATA> LockChord(HotkeySettings hotkey)
         {
-            var list = new List<short>();
-            if (hotkey.Alt)
-            {
-                list.Add((short)VK.MENU);
-            }
-
-            if (hotkey.Shift)
-            {
-                list.Add((short)VK.SHIFT);
-            }
-
-            if (hotkey.Win)
-            {
-                list.Add((short)VK.LWIN);
-            }
-
-            if (hotkey.Ctrl)
-            {
-                list.Add((short)VK.CONTROL);
-            }
-
-            if (hotkey.Code != 0)
-            {
-                list.Add((short)hotkey.Code);
-            }
-
-            return list;
+            var keys = new List<int>(5);
+            if (hotkey.Ctrl) keys.Add((int)VK.LCONTROL);
+            if (hotkey.Alt) keys.Add((int)VK.LMENU);
+            if (hotkey.Shift) keys.Add((int)VK.LSHIFT);
+            if (hotkey.Win) keys.Add((int)VK.LWIN);
+            keys.Add(hotkey.Code);
+            foreach (int code in keys)
+                yield return new KEYBDDATA { wVk = code };
+            for (int i = keys.Count - 1; i >= 0; --i)
+                yield return new KEYBDDATA { wVk = keys[i], dwFlags = (int)WM.LLKHF.UP };
         }
 
         private bool ProcessHotKeys(int vkCode, KEYBDDATA hookCallbackKeybdData)
@@ -528,6 +514,7 @@ namespace MouseWithoutBorders.Class
             {
                 ResetLastSwitchKeys();
                 MachineStuff.SwitchToMultipleMode(Common.DesMachineID != ID.ALL, true);
+                return false;
             }
 
             if (Common.HotkeyMatched(vkCode, winDown, CtrlDown, altDown, shiftDown, Setting.Values.HotKeyToggleEasyMouse))
@@ -550,36 +537,25 @@ namespace MouseWithoutBorders.Class
                 if (!Common.RunOnLogonDesktop
                     && !Common.RunOnScrSaverDesktop)
                 {
-                    if (Common.GetTick() - lastHotKeyLockMachine < 500)
+                    long now = Common.GetTick();
+                    if (lastHotKeyLockMachine != 0 && now - lastHotKeyLockMachine < 500)
                     {
+                        lastHotKeyLockMachine = 0;
                         MachineStuff.SwitchToMultipleMode(true, true);
-
-                        var codes = GetVkCodesList(Setting.Values.HotKeyLockMachine);
-
-                        foreach (var code in codes)
-                        {
-                            hookCallbackKeybdData.wVk = code;
-                            KeyboardEvent(hookCallbackKeybdData);
-                        }
-
-                        hookCallbackKeybdData.dwFlags |= (int)WM.LLKHF.UP;
-
-                        foreach (var code in codes)
-                        {
-                            hookCallbackKeybdData.wVk = code;
-                            KeyboardEvent(hookCallbackKeybdData);
-                        }
-
+                        foreach (var key in LockChord(Setting.Values.HotKeyLockMachine))
+                            KeyboardEvent(key);
                         MachineStuff.SwitchToMultipleMode(false, true);
-
                         _ = NativeMethods.LockWorkStation();
                     }
                     else
                     {
+                        // Preserve the single-tap action for the current peer.
+                        // Its matching physical key-up will be consumed locally.
+                        lastHotKeyLockMachine = now;
+                        KeyboardEvent(hookCallbackKeybdData);
+                        hookCallbackKeybdData.dwFlags |= (int)WM.LLKHF.UP;
                         KeyboardEvent(hookCallbackKeybdData);
                     }
-
-                    lastHotKeyLockMachine = Common.GetTick();
 
                     return false;
                 }
@@ -617,16 +593,10 @@ namespace MouseWithoutBorders.Class
                     // Issue #26597
                     return true;
                 }
-                else if (vkCode == Setting.Values.HotKeySwitchMachine ||
-                     vkCode == Setting.Values.HotKeySwitchMachine + 1 ||
-                     vkCode == Setting.Values.HotKeySwitchMachine + 2 ||
-                     vkCode == Setting.Values.HotKeySwitchMachine + 3)
-                {
-                    if (Switch2(vkCode - Setting.Values.HotKeySwitchMachine))
-                    {
-                        return false;
-                    }
-                }
+                int first = Setting.Values.HotKeySwitchMachine;
+                if (first != 0 && vkCode >= first && vkCode < first + MachineStuff.MAX_MACHINE &&
+                    Switch2(vkCode - first))
+                    return false;
             }
 
             return true;
@@ -634,36 +604,25 @@ namespace MouseWithoutBorders.Class
 
         private static bool Switch2(int index)
         {
-            if (MachineStuff.MachineMatrix != null && MachineStuff.MachineMatrix.Length > index)
+            var matrix = MachineStuff.MachineMatrix;
+            if (matrix == null || index < 0 || index >= matrix.Length) return false;
+            string name = matrix[index]?.Trim();
+            if (string.IsNullOrEmpty(name)) return false;
+
+            ID previous = Common.DesMachineID;
+            bool selected = MachineStuff.SwitchToMachine(name, byShortcut: true);
+            if (!Common.RunOnLogonDesktop && !Common.RunOnScrSaverDesktop)
             {
-                string mcName = MachineStuff.MachineMatrix[index].Trim();
-                if (!string.IsNullOrEmpty(mcName))
-                {
-                    // Common.DoSomethingInUIThread(delegate()
-                    {
-                        InitAndCleanup.ReleaseAllKeys();
-                    }
-
-                    // );
-                    MachineStuff.SwitchToMachine(mcName);
-
-                    if (!Common.RunOnLogonDesktop && !Common.RunOnScrSaverDesktop)
-                    {
-                        Common.ShowToolTip(
-                            string.Format(
-                                CultureInfo.CurrentCulture,
-                                "Control has been switched to {0} by the hotkey Ctrl+Alt+{1}{2}",
-                                mcName,
-                                Setting.Values.HotKeySwitchMachine == (int)VK.F1 ? "F" : string.Empty,
-                                index + 1),
-                            3000);
-                    }
-
-                    return true;
-                }
+                string message = selected
+                    ? (previous == Common.DesMachineID ? $"Already controlling {name}." : $"Switched to {name}.")
+                    : (EmergencyReturn.CanSwitch ? $"Cannot switch to {name}. The PC is not connected."
+                        : "Just returned to this PC. Try switching again in a moment.");
+                Common.ShowToolTip(message, 3000);
             }
 
-            return false;
+            // Consume even an unavailable PC's shortcut. Passing it to
+            // the current application may trigger a different action there.
+            return true;
         }
 
         internal void ResetLastSwitchKeys()

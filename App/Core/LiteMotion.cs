@@ -72,7 +72,8 @@ internal sealed class LiteMotion : IDisposable
     private long lastProbe = -5000;
     private volatile bool stopped, connected;
     private int enabled;
-    internal bool Ready => !stopped && connected && Volatile.Read(ref enabled) != 0 && Environment.TickCount64 - Interlocked.Read(ref lastEcho) < 950;
+    internal bool CanReceive => !stopped && connected && Volatile.Read(ref enabled) != 0;
+    internal bool Ready => CanReceive && Environment.TickCount64 - Interlocked.Read(ref lastEcho) < 950;
     internal int Port { get; }
     internal int RemotePort { get; private set; }
     internal LiteMotion(Socket tcp, byte[] outbound, byte[] inbound, Action<int, MOUSEDATA> deliver)
@@ -156,7 +157,9 @@ internal sealed class LiteMotion : IDisposable
                     if (probes.Reply(epoch, ProbeHistory.Clock, out _))
                         Interlocked.Exchange(ref lastEcho, Environment.TickCount64);
                 }
-                else if (Ready) deliver(epoch, point);
+                // An authenticated position does not depend on replies to our
+                // own probes. Only the sender needs proof of its outbound path.
+                else if (CanReceive) deliver(epoch, point);
             }
         }
         catch (Exception e) when (stopped || e is SocketException or ObjectDisposedException) { }

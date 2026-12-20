@@ -42,7 +42,10 @@ internal static class DiagnosticLog
         report.AppendLine($"Process architecture: {RuntimeInformation.ProcessArchitecture}");
         report.AppendLine($".NET runtime: {RuntimeInformation.FrameworkDescription}");
         report.AppendLine($"Process started: {process.StartTime:yyyy-MM-dd HH:mm:ss zzz}");
-        report.AppendLine($"Memory: {process.PrivateMemorySize64 / 1024 / 1024:N0} MB private");
+        report.AppendLine($"Memory: {process.PrivateMemorySize64 / 1024 / 1024:N0} MB private, {process.HandleCount} handles, CPU {process.TotalProcessorTime}");
+#if PORTABLE_SINGLE_FILE
+        report.AppendLine(PortableClipboardProcess.Resources());
+#endif
         report.AppendLine($"Security key: {Encryption.MyKey?.Length ?? 0} characters / checksum {Logger.GetChecksum(Encryption.MyKey ?? string.Empty)}");
         report.AppendLine();
         report.AppendLine("CURRENT CONFIGURATION AND CONNECTIONS");

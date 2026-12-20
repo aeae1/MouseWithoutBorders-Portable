@@ -122,7 +122,9 @@ internal static class PortableApplication
         }
     }
 
-    internal static bool IsStartWithWindowsEnabled()
+    internal static bool IsStartWithWindowsEnabled() => IsStartWithWindowsEnabled(CurrentExecutablePath);
+
+    private static bool IsStartWithWindowsEnabled(string executablePath)
     {
         try
         {
@@ -133,13 +135,24 @@ internal static class PortableApplication
                 return false;
             }
 
-            return command.Trim().Trim('"').Equals(CurrentExecutablePath, StringComparison.OrdinalIgnoreCase);
+            return command.Trim().Trim('"').Equals(executablePath, StringComparison.OrdinalIgnoreCase);
         }
         catch (Exception)
         {
             // A locked-down Windows account should still be able to run the app.
             return false;
         }
+    }
+
+    internal static (bool Startup, bool Desktop) InstallChoices(string directory) =>
+        InstallChoices(directory, IsStartWithWindowsEnabled, exe => ShortcutTargets(GetDesktopShortcutPath(), exe));
+
+    internal static (bool Startup, bool Desktop) InstallChoices(string directory, Func<string, bool> startup, Func<string, bool> desktop)
+    {
+        if (string.IsNullOrWhiteSpace(directory)) return (false, true);
+        var target = Path.Combine(Path.GetFullPath(Environment.ExpandEnvironmentVariables(directory)), "MouseWithoutBorders.exe");
+        if (!File.Exists(target)) return (false, true);
+        return (startup(target), desktop(target));
     }
 
     internal static void SetStartWithWindows(bool enabled)
@@ -188,21 +201,34 @@ internal static class PortableApplication
 
     internal static void BeginUninstall(bool deletePreferences)
     {
-        RemoveStartupEntryIfOwnedBy(CurrentExecutablePath);
-        RemoveStartMenuShortcut();
-        RemoveDesktopShortcut();
-
         var executablePath = CurrentExecutablePath;
         var settingsPath = CurrentSettingsPath;
-        var installDirectory = Path.GetDirectoryName(executablePath)!;
-        var processId = Environment.ProcessId;
+        string script = UninstallScript(executablePath, settingsPath, GetStartMenuShortcutPath(), GetDesktopShortcutPath(),
+            Environment.ProcessId, deletePreferences);
+        StartCleanup(script);
+    }
 
+    internal static string UninstallScript(string executablePath, string settingsPath, string startMenu, string desktop,
+        int processId, bool deletePreferences)
+    {
+        var installDirectory = Path.GetDirectoryName(executablePath)!;
         var script = new StringBuilder();
         script.Append("$ErrorActionPreference='SilentlyContinue';");
         script.Append("Get-Process -Id ").Append(processId).Append(" -ErrorAction SilentlyContinue | Wait-Process -Timeout 30;");
         script.Append("if (Get-Process -Id ").Append(processId).Append(" -ErrorAction SilentlyContinue) { exit 1 };");
         script.Append("Start-Sleep -Milliseconds 300;");
         script.Append("Remove-Item -LiteralPath '").Append(EscapePowerShellLiteral(executablePath)).Append("' -Force -ErrorAction Stop;");
+        // Only touch integration after a successful exit and EXE removal. Both
+        // entries may now belong to another installation, so check each target again.
+        script.Append("$exe='").Append(EscapePowerShellLiteral(executablePath)).Append("';");
+        script.Append(@"$run='HKCU:\").Append(StartupRegistryPath).Append("';");
+        script.Append("$name='").Append(StartupValueName).Append("';");
+        script.Append("$command=Get-ItemPropertyValue -LiteralPath $run -Name $name;");
+        script.Append("if ($command -and $command.Trim().Trim([char]34) -eq $exe) { Remove-ItemProperty -LiteralPath $run -Name $name };");
+        script.Append("$shell=New-Object -ComObject WScript.Shell;");
+        script.Append("foreach ($path in @('").Append(EscapePowerShellLiteral(startMenu)).Append("','")
+            .Append(EscapePowerShellLiteral(desktop)).Append("')) { ")
+            .Append("if ((Test-Path -LiteralPath $path -PathType Leaf) -and ($shell.CreateShortcut($path).TargetPath -eq $exe)) { Remove-Item -LiteralPath $path -Force } };");
         if (deletePreferences)
         {
             script.Append("Remove-Item -LiteralPath '").Append(EscapePowerShellLiteral(settingsPath)).Append("' -Force;");
@@ -213,14 +239,19 @@ internal static class PortableApplication
             .Append(EscapePowerShellLiteral(installDirectory)).Append("' -Force | Select-Object -First 1)) { Remove-Item -LiteralPath '")
             .Append(EscapePowerShellLiteral(installDirectory)).Append("' -Force }");
 
-        var encodedCommand = Convert.ToBase64String(Encoding.Unicode.GetBytes(script.ToString()));
+        return script.ToString();
+    }
+
+    private static void StartCleanup(string script)
+    {
+        var encodedCommand = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
         var powerShellPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.System),
             "WindowsPowerShell",
             "v1.0",
             "powershell.exe");
 
-        var cleanupProcess = Process.Start(new ProcessStartInfo
+        using var cleanupProcess = Process.Start(new ProcessStartInfo
         {
             FileName = powerShellPath,
             Arguments = "-NoProfile -NonInteractive -EncodedCommand " + encodedCommand,
@@ -268,11 +299,10 @@ internal static class PortableApplication
         // its files, so its final preferences/recovery save is included.
         using var runningCopy = isCurrentLocation ? null : PortableInstallLifecycle.StopInstalledCopy(installedExecutablePath);
         if (File.Exists(installedSettingsPath)) _ = PortableSettingsStore.Read(installedSettingsPath);
-        if (preserveCurrentPreferences && !isCurrentLocation) DurableTransfers.PrepareInstall();
         using var transaction = new PortableInstallTransaction();
         if (preserveCurrentPreferences && !isCurrentLocation)
         {
-            transaction.OnRollback(DurableTransfers.ResumeService);
+            transaction.PauseTransfers();
             transaction.TrackFile(Path.Combine(installDirectory, "MouseWithoutBorders.transfers.json"));
             transaction.TrackFile(Path.Combine(installDirectory, "MouseWithoutBorders.transfers.json.bak"));
             DurableTransfers.CopyRecoveryTo(installDirectory);
@@ -479,12 +509,14 @@ internal static class PortableApplication
         }
     }
 
-    private static void RemoveStartMenuShortcut() => RemoveShortcutIfOwnedBy(GetStartMenuShortcutPath(), CurrentExecutablePath);
-    private static void RemoveDesktopShortcut() => RemoveShortcutIfOwnedBy(GetDesktopShortcutPath(), CurrentExecutablePath);
-
     internal static void RemoveShortcutIfOwnedBy(string shortcutPath, string executablePath)
     {
-        if (!File.Exists(shortcutPath)) return;
+        if (ShortcutTargets(shortcutPath, executablePath)) File.Delete(shortcutPath);
+    }
+
+    internal static bool ShortcutTargets(string shortcutPath, string executablePath)
+    {
+        if (!File.Exists(shortcutPath)) return false;
         var shellType = Type.GetTypeFromProgID("WScript.Shell") ?? throw new NotSupportedException("Windows shortcut support is unavailable.");
         object shell = null;
         object shortcut = null;
@@ -493,11 +525,8 @@ internal static class PortableApplication
             shell = Activator.CreateInstance(shellType)!;
             shortcut = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { shortcutPath });
             string target = shortcut.GetType().InvokeMember("TargetPath", BindingFlags.GetProperty, null, shortcut, null) as string;
-            if (!string.IsNullOrWhiteSpace(target)
-                && Path.GetFullPath(target).Equals(Path.GetFullPath(executablePath), StringComparison.OrdinalIgnoreCase))
-            {
-                File.Delete(shortcutPath);
-            }
+            return !string.IsNullOrWhiteSpace(target)
+                && Path.GetFullPath(target).Equals(Path.GetFullPath(executablePath), StringComparison.OrdinalIgnoreCase);
         }
         finally
         {

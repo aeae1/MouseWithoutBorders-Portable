@@ -329,7 +329,7 @@ namespace MouseWithoutBorders.Class
         }
 
         [DllImport("user32.dll")]
-        internal static extern bool GetCursorInfo(out CURSORINFO ci);
+        internal static extern bool GetCursorInfo(ref CURSORINFO ci);
 
 #if CUSTOMIZE_LOGON_SCREEN
         [DllImport("kernel32", SetLastError = true)]

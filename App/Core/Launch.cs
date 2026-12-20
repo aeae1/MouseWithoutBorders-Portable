@@ -139,7 +139,7 @@ internal static class Launch
 
     // As user who runs explorer.exe
     {
-        if (!Program.User.Contains("system", StringComparison.InvariantCultureIgnoreCase))
+        if (Common.RunWithNoAdminRight)
         {
             ProcessStartInfo s = new(commandLine, arg);
             s.WindowStyle = wShowWindow != 0 ? ProcessWindowStyle.Normal : ProcessWindowStyle.Hidden;

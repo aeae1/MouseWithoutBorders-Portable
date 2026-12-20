@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -31,9 +30,6 @@ namespace MouseWithoutBorders.Core;
 
 internal static class Logger
 {
-    // keep a count of unique lines of text that get logged
-    private static readonly ConcurrentDictionary<string, int> LogCounter = new();
-
     // implements a simple ring buffer to store recent log entries in memory
     private const int MAX_LOG = 10000;
     private static readonly string[] AllLogs = new string[MAX_LOG];
@@ -43,7 +39,7 @@ internal static class Logger
     // used for throttling the number of exceptions that get logged
     // so that high-volume exceptions don't flood the logs
     private const int MaxLogExceptionPerHour = 1000;
-    private static int lastHour;
+    private static long lastHour;
     private static int exceptionCount;
 
     // track some application statistics
@@ -52,7 +48,6 @@ internal static class Logger
 
     internal static void TelemetryLogTrace(string log, SeverityLevel severityLevel, bool flush = false)
     {
-        var logCount = Logger.LogCounter.AddOrUpdate(log, 1, (key, value) => value + 1);
         Logger.Log(log);
     }
 
@@ -80,27 +75,23 @@ internal static class Logger
 
     internal static void Log(Exception e, [CallerMemberName] string memberName = "", [CallerFilePath] string sourceFilePath = "", [CallerLineNumber] int sourceLineNumber = 0)
     {
-        if (e is not KnownException)
+        if (e is KnownException) return;
+
+        lock (AllLogsLock)
         {
-            var exText = e.ToString();
-
-            Logger.Log($"!Exception!: {exText}", memberName, sourceFilePath, sourceLineNumber);
-
-            if (DateTime.UtcNow.Hour != lastHour)
+            long hour = DateTime.UtcNow.Ticks / TimeSpan.TicksPerHour;
+            if (hour != lastHour)
             {
-                lastHour = DateTime.UtcNow.Hour;
+                lastHour = hour;
                 exceptionCount = 0;
             }
 
-            if (exceptionCount < MaxLogExceptionPerHour)
-            {
-                exceptionCount++;
-            }
-            else if (exceptionCount != short.MaxValue)
-            {
-                exceptionCount = short.MaxValue;
-            }
+            if (exceptionCount >= MaxLogExceptionPerHour) return;
+            exceptionCount++;
         }
+
+        // Exception messages can contain braces, especially in file names.
+        Log($"!Exception!: {e}", clearLog: false, memberName, sourceFilePath, sourceLineNumber);
     }
 
     [Conditional("DEBUG")]

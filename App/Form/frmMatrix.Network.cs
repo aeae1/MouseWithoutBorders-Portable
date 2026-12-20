@@ -5,6 +5,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Windows.Forms;
+using Interlocked = System.Threading.Interlocked;
 using MouseWithoutBorders.Class;
 using MouseWithoutBorders.Core;
 
@@ -38,12 +39,16 @@ internal partial class FrmMatrix
         var plot = new LatencyPlot { Name = "latencyHistory", AutoSize = true, TabStop = false };
         var percentiles = new Label { AutoSize = true, Name = "latencySummary", UseMnemonic = false };
         var loss = new Label { AutoSize = true, Name = "udpLoss", UseMnemonic = false };
+        var motion = new Label { AutoSize = true, Name = "motionDetails", UseMnemonic = false };
         content.Add(rates);
         content.Add(Actions(selector, state));
         content.Add(details);
         content.Add(plot);
         content.Add(percentiles);
         content.Add(loss);
+        content.Add(motion);
+        toolTip.SetToolTip(details, "Queue peak covers the last minute. Reconnects count new sessions with this PC since startup.");
+        toolTip.SetToolTip(motion, "Most recent movement in each direction. TCP also sends periodic position updates. Fallbacks count lost UDP readiness on this connection. Skipped positions arrived out of order, too late or after UDP was disabled.");
         toolTip.SetToolTip(plot, "TCP round trips over the last 60 seconds. Gaps indicate missing samples. Lower is better.");
         toolTip.SetToolTip(percentiles, "P95 is the time within which 95% of measured replies arrived. Small samples can make P99 equal to the maximum.");
         toolTip.SetToolTip(loss, "Estimated from unanswered UDP round trips after 750 ms. Congestion, filtering and late replies count as misses. Pending probes are excluded.");
@@ -59,7 +64,7 @@ internal partial class FrmMatrix
             if (link == null)
             {
                 state.Text = "Waiting for a paired computer";
-                details.Text = percentiles.Text = loss.Text = "";
+                details.Text = percentiles.Text = loss.Text = motion.Text = "";
                 plot.UpdateHistory(null, "Round-trip history will appear when a compatible PC connects.");
                 return;
             }
@@ -67,14 +72,23 @@ internal partial class FrmMatrix
             var rtt = link.Timing(now);
             bool ready = link.UdpReady;
             string mode = ready ? (Setting.Values.MoveMouseRelatively ? "TCP (relative mouse)" : "UDP ready") : "TCP";
-            string status = !link.Lite ? "Connected" : link.Delay > 70 || link.Rtt > 150 ? "Slow"
-                : link.Rtt > 50 || link.Jitter > 15 ? "Variable" : "Good";
+            var checks = link.UdpChecks(now);
+            int peak = Math.Max(link.Delay, link.RecentPeak);
+            string status = !link.Lite ? "Connected" : ConnectionQuality(link.Delay, link.Rtt, link.Jitter, peak,
+                rtt.Percentile(99), checks?.Loss, link.RecentFallback);
             state.Text = status + "    " + mode + (rtt.Matched == 0 ? "" :
                 $"    {rtt.Samples[^1].Elapsed:N1} ms round trip    {link.Jitter} ms jitter");
-            details.Text = $"Queue {link.Delay} ms     {link.Combined:N0} moves combined     Reconnects {link.Reconnects:N0}";
+            details.Text = $"Queue {link.Delay} ms  (peak {peak} ms)     {link.Combined:N0} moves combined     Reconnects {link.Reconnects:N0}";
             plot.UpdateHistory(rtt, "This PC has not reported timing data. Portable 1.1.1 uses TCP.");
             percentiles.Text = rtt.Matched == 0 ? "No round-trip samples yet" : Summary(rtt);
-            var checks = link.UdpChecks(now);
+            var peer = link.Received;
+            long tick = Environment.TickCount64;
+            string sent = LastMovement(Interlocked.Read(ref peer.LastMotionSent), tick);
+            string received = LastMovement(Interlocked.Read(ref peer.LastMotionReceived), tick);
+            long disabled = Interlocked.Read(ref peer.DisabledPositions);
+            motion.Text = $"Last move sent  {sent}     Received  {received}     TCP fallbacks {link.Fallbacks:N0}";
+            if (peer.Motion.Skipped + disabled + peer.Motion.Recovered > 0)
+                motion.Text += $"\nUDP positions   {peer.Motion.Skipped:N0} late or superseded   {disabled:N0} disabled   {peer.Motion.Recovered:N0} recovered";
             string note = !Setting.Values.LiteUdp ? "UDP off" : checks?.Loss is double pct
                 ? $"Estimated UDP probe loss {pct:N1}%  ({checks.Missed}/{checks.Total})"
                 : "UDP probe loss unavailable";
@@ -94,7 +108,7 @@ internal partial class FrmMatrix
             var links = Common.Sk?.Hub.Active ?? Array.Empty<LiteLink>();
             long newMouse = LinkMetrics.Mouse, newBytes = LinkMetrics.Bytes;
             double seconds = Math.Max(0.001, clock.Elapsed.TotalSeconds);
-            rates.Text = $"{(newMouse - mouse) / seconds:N0} mouse events/s     {(newBytes - bytes) / seconds / 1048576:N2} MiB/s file traffic     " +
+            rates.Text = $"All PCs    {(newMouse - mouse) / seconds:N0} mouse events/s     {(newBytes - bytes) / seconds / 1048576:N2} MiB/s file traffic     " +
                 (LinkMetrics.Busy ? "Input priority" : "Normal transfer speed");
             clock.Restart(); mouse = newMouse; bytes = newBytes;
             var choices = links.Where(l => l.Alive).Select(l => new PeerChoice(l.Peer, l.Name)).ToArray();
@@ -124,6 +138,18 @@ internal partial class FrmMatrix
         HostStack(tab, content);
         tabControlSetting.TabPages.Add(tab);
     }
+
+    internal static string LastMovement(long stamp, long now)
+    {
+        if (stamp == 0) return "none";
+        long elapsed = Math.Max(0, now - Math.Abs(stamp));
+        string age = elapsed < 1000 ? "now" : elapsed < 60000 ? $"{elapsed / 1000} s ago" : $"{elapsed / 60000} min ago";
+        return (stamp > 0 ? "UDP " : "TCP ") + age;
+    }
+
+    internal static string ConnectionQuality(int delay, int rtt, int jitter, int peak, double? p99, double? loss, bool fallback) =>
+        delay > 70 || rtt > 150 ? "Slow"
+        : rtt > 50 || jitter > 15 || peak > 70 || p99 is > 100 || loss is >= 5 || fallback ? "Variable" : "Good";
 
     internal static string Summary(ProbeHistory.Snapshot rtt) =>
         $"Median {rtt.Percentile(50):N1} ms     P95 {rtt.Percentile(95):N1} ms     P99 {rtt.Percentile(99):N1} ms     {rtt.Matched} replies";

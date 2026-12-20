@@ -16,6 +16,13 @@ internal partial class FrmScreen
     {
         MainMenu.Items.Clear();
         MainMenu.Items.Add(menuMachineMatrix);
+        var stopAll = new ToolStripMenuItem("Stop controlling all PCs") { Visible = false };
+        MainMenu.Opening += (_, _) => stopAll.Visible = Common.DesMachineID == ID.ALL;
+        stopAll.Click += (_, _) =>
+        {
+            if (Common.DesMachineID == ID.ALL) MachineStuff.SwitchToMultipleMode(false, true);
+        };
+        MainMenu.Items.Add(stopAll);
         var transfers = new ToolStripMenuItem("File Transfers");
         transfers.Click += (_, _) => TransferCenter.Review();
         MainMenu.Items.Add(transfers);

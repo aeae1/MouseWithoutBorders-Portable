@@ -38,7 +38,7 @@ internal static class TransferFolders
             token.ThrowIfCancellationRequested();
             if (jobs.Count >= MaxEntries) throw new InvalidOperationException($"A drag can contain at most {MaxEntries} files and folders. Send smaller groups.");
             string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(source));
-            if (!TransferJournal.ValidName(name) || (group != null && !ValidRelative(relative))) throw new IOException("A selected name or folder path cannot be transferred safely.");
+            if (!TransferJournal.ValidName(name) || (group != null && !ValidRelative(relative))) throw new InvalidDataException("A selected name is invalid or a relative path exceeds 1,024 characters or 64 levels. Shorten the path or select a subfolder.");
             bool unsupported = false;
             var job = new TransferJob { Sending = true, Peer = peer, Offer = offer, Source = source, Name = name,
                 GroupId = group?.Id, RelativePath = group == null ? null : relative, State = "Preparing" };
@@ -206,7 +206,7 @@ internal static class SafeTransferFile
         {
             var info = Info(handle);
             if ((info.Attributes & 0x410) != 0 || (writing && info.Links != 1)) throw new IOException("Transfer refused a linked or non-regular file.");
-            return new FileStream(handle, writing ? FileAccess.ReadWrite : FileAccess.Read, 1024 * 1024);
+            return new FileStream(handle, writing ? FileAccess.ReadWrite : FileAccess.Read, 1); // Reads and writes already use a bounded transfer buffer.
         }
         catch { handle.Dispose(); throw; }
     }

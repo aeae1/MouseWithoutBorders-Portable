@@ -33,15 +33,30 @@ internal static partial class DurableTransfers
     private static void EnsureDeclared(TransferJob job, CancellationToken token)
     {
         if (job.Protocol != 2) throw new InvalidDataException("This unfinished transfer belongs to an older release. Cancel it and drag the items again.");
-        if (job.Declared) return;
         TransferJob[] jobs; TransferGroup[] groups;
         lock (Sync)
         {
+            if (job.Declared) return;
             jobs = journal.Jobs.Where(j => j.Sending && j.Offer == job.Offer && SamePeer(j.Peer, job.Peer)).ToArray();
-            groups = journal.Groups.Where(g => g.Sending && jobs.Any(j => j.GroupId == g.Id)).ToArray();
+            if (jobs.Any(j => j.Declaring)) throw new IOException("Waiting for the receiver to confirm the file list.");
+            var groupIds = jobs.Select(j => j.GroupId).ToHashSet();
+            groups = journal.Groups.Where(g => g.Sending && groupIds.Contains(g.Id)).ToArray();
+            foreach (var item in jobs) item.Declaring = true;
         }
-        Declare(job.Peer, job.Offer, jobs, token, create: true, groups);
-        lock (Sync) { foreach (var item in jobs) item.Declared = true; Save(); }
+        try
+        {
+            Declare(job.Peer, EncodeDeclaration(job.Offer, jobs, groups), token);
+            lock (Sync) { foreach (var item in jobs) item.Declared = true; Save(); }
+        }
+        catch (Exception error)
+        {
+            lock (Sync) PauseUnconfirmed(jobs, error);
+            throw;
+        }
+        finally
+        {
+            lock (Sync) foreach (var item in jobs) item.Declaring = false;
+        }
     }
 
     // Idempotent declarations never re-create forgotten jobs: only a fresh, unconsumed
@@ -57,6 +72,8 @@ internal static partial class DurableTransfers
             var groups = message.Groups ?? Array.Empty<TransferGroup>();
             if (groups.Length > 256 || groups.Any(g => g == null || !TransferJournal.ValidId(g.Id) || !TransferJournal.ValidName(g.Name))
                 || groups.Select(g => g.Id).Distinct().Count() != groups.Length) throw new InvalidDataException("Invalid folder list.");
+            var receipts = journal.Receipts.ToDictionary(r => r.Id);
+            var known = journal.Jobs.ToDictionary(j => j.Id);
             foreach (var f in files)
             {
                 if (f == null || !TransferJournal.ValidId(f.Id) || !ids.Add(f.Id) || !TransferJournal.ValidName(f.Name) || f.Length < 0
@@ -64,18 +81,18 @@ internal static partial class DurableTransfers
                     || (f.NeedsSourceScan && (f.IsDirectory || f.Skipped)) || (f.IsDirectory && f.Length != 0) || (f.GroupId == null && (f.RelativePath != null || f.IsDirectory))
                     || (f.GroupId != null && (!TransferJournal.ValidId(f.GroupId) || !TransferFolders.ValidRelative(f.RelativePath))))
                     throw new InvalidDataException("Invalid transfer entry.");
-                var receipt = journal.Receipts.FirstOrDefault(r => r.Id == f.Id);
+                receipts.TryGetValue(f.Id, out var receipt);
                 if (receipt != null && (receipt.Sending || !SamePeer(receipt.Peer, peer) || receipt.Signature != TransferReceipt.Identity(f)))
                     throw new InvalidDataException("Transfer receipt identity mismatch.");
-                var existing = journal.Jobs.FirstOrDefault(j => j.Id == f.Id);
+                known.TryGetValue(f.Id, out var existing);
                 if (existing != null && (existing.Sending || !SamePeer(existing.Peer, peer) || existing.Name != f.Name || existing.Length != f.Length
                     || existing.GroupId != f.GroupId || existing.RelativePath != f.RelativePath || existing.IsDirectory != f.IsDirectory))
                     throw new InvalidDataException("Transfer identity mismatch.");
                 if (f.GroupId != null && !paths.Add(f.GroupId + "/" + f.RelativePath)) throw new InvalidDataException("Duplicate receiving path.");
             }
-            var added = files.Where(f => !journal.Jobs.Any(j => j.Id == f.Id) && !journal.Receipts.Any(r => r.Id == f.Id)).ToArray();
-            if (added.Length == 0) return false;
-            if (added.Length != files.Length) throw new InvalidDataException("A new transfer cannot reuse records from another transfer. No receiving items were changed.");
+            int added = files.Count(f => !known.ContainsKey(f.Id) && !receipts.ContainsKey(f.Id));
+            if (added == 0) return false;
+            if (added != files.Length) throw new InvalidDataException("A new transfer cannot reuse records from another transfer. No receiving items were changed.");
             var drop = journal.Drops.LastOrDefault(d => d.Offer == message.Offer && SamePeer(d.Peer, peer));
             if (!message.Create || drop == null || drop.Accepted)
                 throw new InvalidDataException("This transfer record is no longer available. Check received files before dragging again; nothing was overwritten.");
@@ -86,10 +103,11 @@ internal static partial class DurableTransfers
                 if (journal.Groups.Any(g => g.Id == group.Id)) throw new InvalidDataException("Folder identity already in use.");
                 var members = files.Where(f => f.GroupId == group.Id).ToArray();
                 if (members.Length == 0 || !members.Any(f => f.RelativePath == "" && f.IsDirectory && f.Name == group.Name)) throw new InvalidDataException("Missing folder root.");
+                var folders = members.Where(m => m.IsDirectory).Select(m => m.RelativePath).ToHashSet(StringComparer.Ordinal);
                 foreach (var f in members)
                 {
                     if (f.RelativePath == "") continue;
-                    if (Path.GetFileName(f.RelativePath) != f.Name || !members.Any(p => p.IsDirectory && p.RelativePath == (Path.GetDirectoryName(f.RelativePath) ?? "")))
+                    if (Path.GetFileName(f.RelativePath) != f.Name || !folders.Contains(Path.GetDirectoryName(f.RelativePath) ?? ""))
                         throw new InvalidDataException("Missing parent folder.");
                 }
             }
@@ -145,7 +163,11 @@ internal static partial class DurableTransfers
             string relative = job.IsDirectory ? job.RelativePath : Path.GetDirectoryName(job.RelativePath) ?? "";
             var lease = TransferFolders.EnsureDirectory(group, relative, Save);
             if (job.IsDirectory) job.Destination = job.RelativePath == "" ? group.Folder : Path.Combine(group.Folder, job.RelativePath);
-            try { Save(); return lease; } catch { lease.Dispose(); throw; }
+            // EnsureDirectory already checkpointed every new directory identity.
+            // A directory job checkpoints Destination with its completion below.
+            // File jobs checkpoint the verified parent before accepting any bytes.
+            else job.FolderIdentity = lease.Identity;
+            return lease;
         }
     }
 
@@ -182,10 +204,7 @@ internal static partial class DurableTransfers
     }
     internal static TransferGroup[] Groups { get { lock (Sync) return journal?.Groups.ToArray() ?? Array.Empty<TransferGroup>(); } }
     internal static bool IsStopping { get { lock (Sync) return stopping; } }
-    internal static void DismissVisible()
-    {
-        lock (Sync) { foreach (var p in preparations.Where(p => p.Finished)) p.Hidden = true; if (journal == null) return; foreach (var j in journal.Jobs.Where(j => j.Terminal && !j.Running && !j.CleanupPending)) j.Hidden = true; Save(); }
-    }
+    internal static void DismissVisible() => HideFinished(dismiss: true);
 
     internal static void RunMaintenanceForTests() => Maintenance();
     private static void Maintenance()
