@@ -18,6 +18,26 @@ public sealed class InputSwitchTests
     }
 
     [TestMethod]
+    public void ImmediateButtonOrWheelAfterASwitchUsesTheNewCursorPosition()
+    {
+        foreach (int action in new[] { WM.WM_LBUTTONDOWN, WM.WM_LBUTTONUP, WM.WM_MOUSEWHEEL, WM.WM_XBUTTONDOWN })
+        {
+            var click = new DATA { Type = PackageType.Mouse, Des = (ID)7,
+                Md = new MOUSEDATA { X = 8, Y = 46550, dwFlags = action, WheelDelta = 1 } };
+            var move = Event.InitialPosition(click);
+            Assert.IsNotNull(move);
+            Assert.AreEqual(click.Des, move.Des);
+            Assert.AreEqual(8, move.Md.X);
+            Assert.AreEqual(46550, move.Md.Y);
+            Assert.AreEqual(0, move.Md.WheelDelta);
+            Assert.AreEqual(WM.WM_MOUSEMOVE, move.Md.dwFlags);
+            Assert.AreEqual(action, click.Md.dwFlags);
+            Assert.AreEqual(1, click.Md.WheelDelta);
+            Assert.IsNull(Event.InitialPosition(move));
+        }
+    }
+
+    [TestMethod]
     public void HandledShortcutConsumesItsRepeatsAndReleaseButNotAnUnrelatedLetter()
     {
         var latch = new InputHook.ShortcutLatch();

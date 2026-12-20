@@ -353,6 +353,13 @@ internal static class Helper
 #endif
     }
 
+    internal static IntPtr HelperWindow =>
+#if PORTABLE_SINGLE_FILE
+        PortableClipboardProcess.Window;
+#else
+        (IntPtr)NativeMethods.FindWindow(null, HELPER_FORM_TEXT);
+#endif
+
     internal static int SendMessageToHelper(int msg, IntPtr wparam, IntPtr lparam, bool wait = true, bool log = true)
     {
 #if PORTABLE_SINGLE_FILE
@@ -426,12 +433,19 @@ internal static class Helper
 
         SocketStuff sk = Common.Sk;
 
-        if (sk?.TcpSockets != null)
+        if (sk != null)
         {
-            foreach (TcpSk tcp in sk.TcpSockets)
+            if (System.Threading.Monitor.TryEnter(sk.TcpSocketsLock))
             {
-                log += $"{Common.MachineName}{(tcp.IsClient ? "=>" : "<=")}{tcp.MachineName}({tcp.MachineId}):{tcp.Status}\r\n";
+                try
+                {
+                    if (sk.TcpSockets != null)
+                        foreach (TcpSk tcp in sk.TcpSockets)
+                            log += $"{Common.MachineName}{(tcp.IsClient ? "=>" : "<=")}{tcp.MachineName}({tcp.MachineId}):{tcp.Status}\r\n";
+                }
+                finally { System.Threading.Monitor.Exit(sk.TcpSocketsLock); }
             }
+            else log += "Connection details busy. Refresh to try again.\r\n";
         }
 
         int response = SendMessageToHelper(0x400, IntPtr.Zero, IntPtr.Zero);

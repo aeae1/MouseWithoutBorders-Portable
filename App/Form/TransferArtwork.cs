@@ -12,44 +12,28 @@ using System.Windows.Forms;
 
 namespace MouseWithoutBorders;
 
-// Original vector artwork matching the selected glossy desktop swatch. Drawing
-// in logical coordinates keeps the tiny buttons sharp at each Windows DPI.
+// Draw the same line weight at each desktop scale.
 internal sealed class TransferArrowButton : Button
 {
     internal bool Up { get; }
     internal TransferArrowButton(bool up)
     {
         Up = up; AccessibleName = up ? "Move up" : "Move down";
-        UseVisualStyleBackColor = true; DoubleBuffered = true;
+        DoubleBuffered = true;
     }
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-        var g = e.Graphics; var saved = g.Save();
-        try
-        {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            float size = Math.Min(Width - 8, Height - 8);
-            g.TranslateTransform((Width - size) / 2, (Height - size) / 2);
-            g.ScaleTransform(size / 24, size / 24);
-            if (!Up) { g.TranslateTransform(24, 24); g.RotateTransform(180); }
-            using var path = new GraphicsPath();
-            path.AddPolygon(new[] { new PointF(12, 2), new PointF(22, 12), new PointF(16, 12), new PointF(16, 22), new PointF(8, 22), new PointF(8, 12), new PointF(2, 12) });
-            bool contrast = SystemInformation.HighContrast;
-            Color top = !Enabled ? SystemColors.ControlLight : contrast ? SystemColors.ControlText : Color.FromArgb(181, 243, 116);
-            Color bottom = !Enabled ? SystemColors.ControlDark : contrast ? SystemColors.ControlText : Color.FromArgb(20, 131, 50);
-            using var fill = new LinearGradientBrush(new Rectangle(0, 0, 24, 24), top, bottom, 90);
-            g.FillPath(fill, path);
-            using var outline = new Pen(!Enabled ? SystemColors.GrayText : contrast ? SystemColors.ControlText : Color.FromArgb(28, 80, 35), 1.2f);
-            g.DrawPath(outline, path);
-            if (Enabled && !contrast)
-            {
-                using var shine = new Pen(Color.FromArgb(220, 255, 255, 225), 1.2f);
-                g.DrawLines(shine, new[] { new PointF(5, 11), new PointF(12, 4), new PointF(19, 11) });
-                g.DrawLine(shine, 10, 13, 10, 20);
-            }
-        }
-        finally { g.Restore(saved); }
+        if (Width < 8 || Height < 8) return;
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TranslateTransform(Width / 2f, Height / 2f);
+        if (!Up) g.RotateTransform(180);
+        float scale = Math.Min(Width, Height) / 28f;
+        g.ScaleTransform(scale, scale);
+        using var pen = new Pen(Enabled ? ForeColor : SystemColors.GrayText, 1.5f);
+        g.DrawLine(pen, 0, -7, 0, 7);
+        g.DrawLines(pen, new Point[] { new(-6, -1), new(0, -7), new(6, -1) });
     }
 }
 

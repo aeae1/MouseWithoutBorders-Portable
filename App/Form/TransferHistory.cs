@@ -46,9 +46,10 @@ internal static class TransferPrompts
             "Mouse Without Borders", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
             MessageBoxDefaultButton.Button2) == DialogResult.Yes;
 
-    internal static bool Clear(Control owner, Func<bool> confirm) =>
-        confirm?.Invoke() ?? MessageBox.Show(owner,
-            "Clear all finished transfers from the list?\n\nYour files and any active transfers will be left alone.",
-            "Mouse Without Borders", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
-            MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+    internal static bool Clear(Control owner, Func<bool> confirm)
+    {
+        if (confirm != null) return confirm();
+        using var dialog = new ClearTransfersDialog();
+        return dialog.ShowDialog(owner) == DialogResult.OK;
+    }
 }

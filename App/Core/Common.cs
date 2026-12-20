@@ -676,7 +676,7 @@ internal static class Common
                 Logger.LogDebug("PrepareScreenCapture: SNAPSHOT simulated.");
 
                 _ = NativeMethods.MoveWindow(
-                    (IntPtr)NativeMethods.FindWindow(null, Helper.HELPER_FORM_TEXT),
+                    Helper.HelperWindow,
                     MachineStuff.DesktopBounds.Left,
                     MachineStuff.DesktopBounds.Top,
                     MachineStuff.DesktopBounds.Right - MachineStuff.DesktopBounds.Left,

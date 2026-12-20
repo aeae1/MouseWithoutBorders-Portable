@@ -49,7 +49,7 @@ internal sealed class LiteHub
         }
     }
 
-    private void Refresh() => active = links.Where(l => l.Alive).DistinctBy(l => l.Peer).ToArray();
+    private void Refresh() => active = closed ? Array.Empty<LiteLink>() : links.Where(l => l.Alive).DistinctBy(l => l.Peer).ToArray();
 
     internal void Detach(LiteLink link)
     {

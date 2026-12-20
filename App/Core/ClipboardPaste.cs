@@ -16,7 +16,6 @@ internal static partial class Clipboard
 
     private static bool CopySavedFile(string path, uint expected)
     {
-        IntPtr data = IntPtr.Zero;
         try
         {
             var form = Common.MainForm;
@@ -25,7 +24,20 @@ internal static partial class Clipboard
             var owner = background
                 ? form.InvokeAsync<IntPtr>(() => form.Handle).WaitAsync(TimeSpan.FromSeconds(1)).GetAwaiter().GetResult()
                 : form.Handle;
+            if (!PublishFile(owner, path, expected, background)) return false;
+            ClearOldOffer();
+            ClipboardCache.AfterPublish();
+            return true;
+        }
+        catch (Exception error) { Logger.Log("Clipboard publication failed: " + error.Message); return false; }
+    }
 
+    internal static bool PublishFile(IntPtr owner, string path, uint expected, bool background)
+    {
+        if (owner == IntPtr.Zero || !Path.IsPathFullyQualified(path) || !File.Exists(path)) return false;
+        IntPtr data = IntPtr.Zero;
+        try
+        {
             // CF_HDROP (15). A 20-byte DROPFILES header followed by a double-
             // terminated Unicode file list. Windows owns the block after success.
             byte[] names = Encoding.Unicode.GetBytes(path + "\0\0");
@@ -55,12 +67,9 @@ internal static partial class Clipboard
                     RecordWrite();
                 }
                 finally { CloseClipboard(); }
-                ClearOldOffer();
-                ClipboardCache.AfterPublish();
                 return true;
             }
         }
-        catch (Exception error) { Logger.Log("Clipboard publication failed: " + error.Message); }
         finally { if (data != IntPtr.Zero) GlobalFree(data); }
         return false;
     }

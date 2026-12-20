@@ -859,7 +859,7 @@ namespace MouseWithoutBorders
                         InputSimulation.MouseUp(); // A file is being dragged
                     }
 
-                    IntPtr h = (IntPtr)NativeMethods.FindWindow(null, Helper.HELPER_FORM_TEXT);
+                    IntPtr h = Helper.HelperWindow;
 
                     if (h.ToInt32() > 0)
                     {

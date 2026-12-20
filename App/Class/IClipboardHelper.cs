@@ -161,7 +161,7 @@ namespace MouseWithoutBorders
         public void SendDragFiles(string[] fileNames)
         {
             if (LocalSelection.Valid(fileNames)) DragDrop.DragDropFiles(fileNames);
-            else Common.ShowToolTip(LocalSelection.RejectionReason(fileNames), 5000, ToolTipIcon.Warning);
+            else DragDrop.RejectSelection(LocalSelection.RejectionReason(fileNames));
         }
 
         public void SendDragFile(string fileName)

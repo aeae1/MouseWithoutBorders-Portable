@@ -61,7 +61,7 @@ internal static class Event
 #pragma warning restore SA1307
 
     [SuppressMessage("Microsoft.Maintainability", "CA1502:AvoidExcessiveComplexity", Justification = "Dotnet port with style preservation")]
-    internal static void MouseEvent(MOUSEDATA e, int dx, int dy)
+    internal static void MouseEvent(MOUSEDATA e, int dx, int dy, bool firstRemoteEvent)
     {
         try
         {
@@ -111,8 +111,9 @@ internal static class Event
                     MousePackage.Md.Y = (e.Y - MachineStuff.primaryScreenBounds.Top) * 65535 / Common.screenHeight;
                 }
 
+                if (firstRemoteEvent && InitialPosition(MousePackage) is { } position)
+                    Common.SkSend(position, null, false);
                 Common.SkSend(MousePackage, null, false);
-
 
                 NativeMethods.GetCursorPos(ref actualLastPos);
 
@@ -141,6 +142,18 @@ internal static class Event
         {
             Logger.Log(ex);
         }
+    }
+
+    // Windows applies a button or wheel event at the current cursor, ignoring
+    // its coordinates. If it beats the first move, put the switch position
+    // ahead of it in the same peer queue and let TCP checkpoint it normally.
+    internal static DATA InitialPosition(DATA first)
+    {
+        if (InputQueue.Move(first) || !InputQueue.Absolute(first.Md)) return null;
+        var move = first.Snapshot();
+        move.Md.dwFlags = WM.WM_MOUSEMOVE;
+        move.Md.WheelDelta = 0;
+        return move;
     }
 
     internal static bool IsSwitchingByMouseEnabled()

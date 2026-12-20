@@ -278,7 +278,8 @@ public sealed class Rc8SettingsTests
                         chart.UpdateHistory(history, "");
                         summary.Text = FrmMatrix.Summary(history);
                         Descendants(network).Single(c => c.Name == "udpLoss").Text = "Estimated UDP probe loss 0.5%  (1/200)     UDP moves  3,270 sent, 152 received";
-                        Descendants(network).Single(c => c.Name == "networkDetails").Text = "Queue 2 ms     174 moves combined     Reconnects 1";
+                        Descendants(network).Single(c => c.Name == "networkDetails").Text = "Queue 2 ms  (peak 8 ms)     174 moves combined     Reconnects 1";
+                        Descendants(network).Single(c => c.Name == "motionDetails").Text = "Last move sent  UDP now     Received  TCP 2 s ago     TCP fallbacks 0";
                         Descendants(network).Single(c => c.Name == "connectionStatus").Text = "Good    UDP ready    2.9 ms round trip    1 ms jitter";
                     }
                     network.PerformLayout();
@@ -466,7 +467,8 @@ public sealed class Rc8SettingsTests
                     Descendants(network).Single(c => c.Name == "latencySummary").Text = FrmMatrix.Summary(history);
                     Descendants(network).Single(c => c.Name == "connectionStatus").Text = "Good    UDP ready    2.9 ms round trip    1 ms jitter";
                     Descendants(network).Single(c => c.Name == "udpLoss").Text = "Estimated UDP probe loss 0.5%  (1/200)     UDP moves  3,270 sent, 152 received";
-                    Descendants(network).Single(c => c.Name == "networkDetails").Text = "Queue 2 ms     174 moves combined     Reconnects 1";
+                    Descendants(network).Single(c => c.Name == "networkDetails").Text = "Queue 2 ms  (peak 8 ms)     174 moves combined     Reconnects 1";
+                    Descendants(network).Single(c => c.Name == "motionDetails").Text = "Last move sent  UDP now     Received  TCP 2 s ago     TCP fallbacks 0";
                     network.PerformLayout();
                     Inspect(network, mini, "connected");
                 }
@@ -475,7 +477,7 @@ public sealed class Rc8SettingsTests
                 using var viewer = TransferCenter.ShowClipboard(new[] { session });
                 Application.DoEvents();
                 var handle = viewer.Handle;
-                var files = Descendants(viewer).OfType<ListView>().Single();
+                var files = Descendants(viewer).Single(c => c.Name == "transferName");
                 var progress = Descendants(viewer).OfType<ProgressBar>().Single();
                 bool wasTopMost = form.TopMost;
                 transfers.PerformClick(); Application.DoEvents();
@@ -494,10 +496,10 @@ public sealed class Rc8SettingsTests
                 transfers.PerformClick(); Application.DoEvents();
                 Assert.AreSame(viewer, Application.OpenForms.OfType<TransferCenter>().Single());
                 Assert.AreEqual(handle, viewer.Handle);
-                Assert.AreSame(files, Descendants(viewer).OfType<ListView>().Single());
+                Assert.AreSame(files, Descendants(viewer).Single(c => c.Name == "transferName"));
                 Assert.AreSame(progress, Descendants(viewer).OfType<ProgressBar>().Single());
                 Assert.AreEqual(1000, progress.Value);
-                Assert.AreEqual("FromClipboard.txt", files.Items[0].Text);
+                Assert.AreEqual("FromClipboard.txt", files.Text);
                 Assert.IsTrue(viewer.Visible && form.Visible && form.Enabled);
                 viewer.Close();
                 form.Close();

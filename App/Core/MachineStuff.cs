@@ -1035,7 +1035,7 @@ internal static class MachineStuff
         return true;
     }
 
-    private static void ReleasePreviousInput(ID previous)
+    internal static void ReleasePreviousInput(ID previous)
     {
         if (previous == ID.NONE || previous == Common.MachineID) return;
         var links = Common.Sk?.Hub.Active;

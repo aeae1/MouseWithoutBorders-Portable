@@ -782,13 +782,16 @@ namespace MouseWithoutBorders.Class
             t.Start();
         }
 
+        private bool StillMissing(string name) => ReferenceEquals(Common.Sk, this) && !InvalidKeyFound &&
+            MachineStuff.InMachineMatrix(name) && !string.Equals(name, Common.MachineName, StringComparison.OrdinalIgnoreCase) &&
+            !Hub.Active.Any(l => l.Alive && string.Equals(l.Name, name, StringComparison.OrdinalIgnoreCase));
+
         internal void RetryLostPeers()
         {
             if (InvalidKeyFound || !ReferenceEquals(Common.Sk, this)) return;
             foreach (string name in Hub.Retries.Due(Environment.TickCount64))
             {
-                if (!MachineStuff.InMachineMatrix(name) || string.Equals(name, Common.MachineName, StringComparison.OrdinalIgnoreCase) ||
-                    Hub.Active.Any(l => l.Alive && string.Equals(l.Name, name, StringComparison.OrdinalIgnoreCase)))
+                if (!StillMissing(name))
                 {
                     Hub.Retries.Forget(name);
                     continue;
@@ -803,7 +806,7 @@ namespace MouseWithoutBorders.Class
                             && Common.GetTick() - s.BirthTime < CONNECT_TIMEOUT)))) continue;
                 }
 
-                StartNewTcpClient(name);
+                StartNewTcpClient(name, recovering: true);
             }
         }
 
@@ -878,7 +881,7 @@ namespace MouseWithoutBorders.Class
             lock (BadIPs) BadIPs.Clear();
         }
 
-        internal void StartNewTcpClient(string machineName)
+        internal void StartNewTcpClient(string machineName, bool recovering = false)
         {
             void ClientThread(object obj)
             {
@@ -893,7 +896,8 @@ namespace MouseWithoutBorders.Class
                 string validAddressesSt = string.Empty;
 
                 // Add a dummy socket to show the status.
-                Socket dummySocket = new(AddressFamily.Unspecified, SocketType.Stream, ProtocolType.Tcp);
+                if (recovering && !StillMissing(machineName)) return;
+                using Socket dummySocket = new(AddressFamily.Unspecified, SocketType.Stream, ProtocolType.Tcp);
                 TcpSk dummyTcp = AddTcpSocket(true, dummySocket, SocketStatus.Resolving, machineName);
 
                 Logger.LogDebug("Connecting to: " + machineName);
@@ -931,7 +935,7 @@ namespace MouseWithoutBorders.Class
 
                         foreach (IPAddress vip in validatedAddresses)
                         {
-                            StartNewTcpClientThread(machineName, vip);
+                            StartNewTcpClientThread(machineName, vip, recovering);
                         }
 
                         validatedAddresses.Clear();
@@ -1031,7 +1035,7 @@ namespace MouseWithoutBorders.Class
 
                     foreach (IPAddress ip in validatedAddresses)
                     {
-                        StartNewTcpClientThread(machineName, ip);
+                        StartNewTcpClientThread(machineName, ip, recovering);
                     }
                 }
                 else
@@ -1083,7 +1087,7 @@ namespace MouseWithoutBorders.Class
             }
         }
 
-        private void StartNewTcpClientThread(string machineName, IPAddress ip)
+        private void StartNewTcpClientThread(string machineName, IPAddress ip, bool recovering)
         {
             void NewTcpClient()
             {
@@ -1095,6 +1099,7 @@ namespace MouseWithoutBorders.Class
 
                 try
                 {
+                    if (recovering && !StillMissing(machineName)) return;
                     tcpClient = new TcpClient(AddressFamily.InterNetworkV6);
                     tcpClient.Client.DualMode = true;
 
@@ -1123,6 +1128,11 @@ namespace MouseWithoutBorders.Class
 
                     do
                     {
+                        if (recovering && !StillMissing(machineName))
+                        {
+                            UpdateTcpSockets(tcp, SocketStatus.NA);
+                            return;
+                        }
                         try
                         {
                             tcpClient.Connect(ip, TcpPort + 1);
@@ -1163,7 +1173,12 @@ namespace MouseWithoutBorders.Class
 
                     Logger.LogDebug($"=====> Connected: {tcpClient.Client.LocalEndPoint} => {machineName}: {ip}");
 
-                    // Sending/Receiving packages
+                    // A reverse connection may have authenticated while Connect blocked.
+                    if (recovering && !StillMissing(machineName))
+                    {
+                        UpdateTcpSockets(tcp, SocketStatus.NA);
+                        return;
+                    }
                     MainTCPRoutine(tcp, machineName, true);
                 }
                 catch (ObjectDisposedException e)
@@ -1188,6 +1203,7 @@ namespace MouseWithoutBorders.Class
                 {
                     Logger.Log(e);
                 }
+                finally { tcpClient?.Dispose(); }
             }
 
             Thread t = new(NewTcpClient, "TCP Client Thread " + machineName + " " + ip.ToString());
@@ -1529,7 +1545,8 @@ namespace MouseWithoutBorders.Class
             }
 
             currentTcp.Link?.Stop();
-            if (remoteID != ID.NONE)
+            // A healthy standby may already be serving this peer.
+            if (remoteID != ID.NONE && !Hub.Connected(remoteID) && ReferenceEquals(Common.Sk, this))
             {
                 _ = MachineStuff.RemoveDeadMachines(remoteID);
             }

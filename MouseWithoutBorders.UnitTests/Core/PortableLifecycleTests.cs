@@ -44,7 +44,10 @@ public sealed class PortableLifecycleTests
             using var window = new System.Windows.Forms.Form();
             handle = window.Handle;
             ready.Set();
-            finish.Wait(TimeSpan.FromSeconds(10));
+            // Avoid pumping cross-thread messages during a managed STA wait.
+            var limit = Stopwatch.StartNew();
+            while (!finish.IsSet && limit.Elapsed < TimeSpan.FromSeconds(10))
+                System.Threading.Thread.Sleep(25);
         }) { IsBackground = true };
         worker.SetApartmentState(ApartmentState.STA);
         worker.Start();
@@ -119,7 +122,7 @@ public sealed class PortableLifecycleTests
         using var folder = new TemporaryFolder();
         string file = Path.Combine(folder.Path, "prefs.json");
         PortableApplication.SaveInitialSettings(file, PortableApplication.AppModePortable);
-        var settings = new Settings(new SettingsUtils(file), watchChanges: false) { PauseInstantSaving = true };
+        var settings = new MouseWithoutBorders.Class.Settings(new SettingsUtils(file), watchChanges: false) { PauseInstantSaving = true };
         string[] original = { "PC-1", "PC-2", "", "" };
         settings.MachineLayout = original;
         Assert.ThrowsException<ArgumentException>(() => settings.MachineLayout = new[] { "PC-1", "PC,2", "", "" });
@@ -136,7 +139,7 @@ public sealed class PortableLifecycleTests
         var tooMany = paths.Append(paths[0]).ToArray();
         Assert.IsFalse(LocalSelection.Valid(tooMany));
         StringAssert.Contains(LocalSelection.RejectionReason(tooMany), "256");
-        StringAssert.Contains(LocalSelection.RejectionReason(tooMany), "4,096");
+        StringAssert.Contains(LocalSelection.RejectionReason(tooMany), TransferFolders.MaxEntries.ToString("N0"));
     }
 
     private sealed class TemporaryFolder : IDisposable

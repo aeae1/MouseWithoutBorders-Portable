@@ -131,15 +131,23 @@ internal static partial class Clipboard
         var answer = MessageBox.Show($"Receive {copy.Count} copied item(s) from {peer}? Folders include their contents.\n\nSave to\n{folder}",
             "Mouse Without Borders", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
         if (answer != DialogResult.Yes) return;
-        var destination = TransferReceivePreferences.PrepareFallback(configured, desktop);
         if (!Valid() || MachineStuff.MachinePool.ResolveID(peer) != copy.Source)
         {
             Common.ShowToolTip("That selection expired or was replaced. Copy the files again if needed.", 4500);
             return;
         }
         var preparation = DurableTransfers.BeginPreparation(copy.Offer, peer, false);
-        try { DurableTransfers.RequestPreparedOffer(preparation, destination); }
-        catch (Exception e) { preparation.Fail(e); throw; }
+        // Release the prompt slot immediately. A slow manifest handshake
+        // must not let another pending selection time out behind it.
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var destination = TransferReceivePreferences.PrepareFallback(configured, desktop);
+                DurableTransfers.RequestPreparedOffer(preparation, destination);
+            }
+            catch (Exception e) { preparation.Fail(e); Common.ShowToolTip(e.Message, 5000, ToolTipIcon.Error); }
+        });
     }
 
     // Run on a background worker. A large copy cannot monopolize the input socket.

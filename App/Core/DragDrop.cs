@@ -128,7 +128,7 @@ internal static partial class DragDrop
     {
         if (!IsDropping)
         {
-            IntPtr h = (IntPtr)NativeMethods.FindWindow(null, Helper.HELPER_FORM_TEXT);
+            IntPtr h = Helper.HelperWindow;
             if (h != IntPtr.Zero)
             {
                 _ = Interlocked.Exchange(ref dragDropStep05ExCalledByIpc, 0);
@@ -152,7 +152,7 @@ internal static partial class DragDrop
                     _ = NativeMethods.GetCursorPos(ref p);
                     Logger.LogDebug("DragDropStep04: Moving Mouse Without Borders Helper to (" + p.X.ToString(CultureInfo.CurrentCulture) + ", " + p.Y.ToString(CultureInfo.CurrentCulture) + ")");
                     _ = NativeMethods.SetWindowPos(h, NativeMethods.HWND_TOPMOST, p.X - 100 + i, p.Y - 100 + i, 200, 200, 0);
-                    _ = NativeMethods.SendMessage(h, 0x000F, IntPtr.Zero, IntPtr.Zero); // WM_PAINT
+                    _ = NativeMethods.PostMessage(h, 0x000F, IntPtr.Zero, IntPtr.Zero); // WM_PAINT
                     Thread.Sleep(20);
                     Application.DoEvents();
 
@@ -182,6 +182,14 @@ internal static partial class DragDrop
         if (offeredFiles == id) IsDragging = false;
     }
 
+    internal static void RejectSelection(string reason)
+    {
+        // The helper already hid its drop target. Stop probing the same
+        // selection without cancelling a different offer or a live drag.
+        Interlocked.Exchange(ref dragDropStep05ExCalledByIpc, 1);
+        Common.ShowToolTip(reason, 5000, ToolTipIcon.Warning);
+    }
+
     internal static void DragDropFiles(string[] paths)
     {
         try
@@ -198,7 +206,7 @@ internal static partial class DragDrop
         catch (Exception error)
         {
             Logger.Log(error);
-            Common.ShowToolTip(error.Message, 5000, ToolTipIcon.Warning);
+            RejectSelection(error.Message);
         }
     }
 

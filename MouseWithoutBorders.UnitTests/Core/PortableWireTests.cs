@@ -263,6 +263,17 @@ public sealed class PortableWireTests
                 Directory.Delete(folder, true);
             }
 
+            // A long parent path is shortened to a file-prefixed leaf.
+            // Even a leaf named "image" must remain a file on both old readers.
+            var oldHeader = Old("Core.TransferHeader");
+            var longHeader = TransferHeader.EncodeFile(27, @"D:\" + new string('a', 520) + @"\image");
+            var oldFile = oldHeader.GetMethod("Parse", hidden)!.Invoke(null, new object[] { longHeader })!;
+            var encoded = (byte[])oldHeader.GetMethod("Encode", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(oldFile, null)!;
+            var file = TransferHeader.Parse(encoded);
+            Assert.AreEqual(27L, file.Length);
+            Assert.AreEqual(@"file\image", file.Name);
+            Assert.IsFalse(file.IsClipboard);
+
             // Portable ignores unknown optional fields. Older replies also
             // cannot accidentally enable the sender's resume keepalives.
             using var buffer = new MemoryStream();

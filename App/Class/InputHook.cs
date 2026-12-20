@@ -29,7 +29,7 @@ namespace MouseWithoutBorders.Class
 {
     internal class InputHook
     {
-        internal delegate void MouseEvHandler(MOUSEDATA e, int dx, int dy);
+        internal delegate void MouseEvHandler(MOUSEDATA e, int dx, int dy, bool firstRemoteEvent);
 
         internal delegate void KeybdEvHandler(KEYBDDATA e);
 
@@ -72,10 +72,7 @@ namespace MouseWithoutBorders.Class
         private static NativeMethods.HookProc mouseHookProcedure;
         private static NativeMethods.HookProc keyboardHookProcedure;
 
-        private static MouseLLHookStruct mouseHookStruct;
-        private static KeyboardHookStruct keyboardHookStruct;
         private static MOUSEDATA hookCallbackMouseData;
-        private static KEYBDDATA hookCallbackKeybdData;
 
         private static bool winDown;
         private static bool altDown;
@@ -219,12 +216,12 @@ namespace MouseWithoutBorders.Class
         {
             if (nCode < 0) return NativeMethods.CallNextHookEx(hMouseHook, nCode, wParam, lParam);
             int rv = 1, dx = 0, dy = 0;
-            bool local = false;
+            bool local = false, firstRemoteEvent = false;
             Event.InputEventCount++;
 
             try
             {
-                mouseHookStruct = LParamToMouseLLHookStruct(lParam);
+                var mouseHookStruct = LParamToMouseLLHookStruct(lParam);
                 if (IsOwnInput(mouseHookStruct.DwExtraInfo))
                     return NativeMethods.CallNextHookEx(hMouseHook, nCode, wParam, lParam);
                 {
@@ -263,6 +260,7 @@ namespace MouseWithoutBorders.Class
                         {
                             if (MachineStuff.SwitchLocation.Count > 0 && MachineStuff.NewDesMachineID != Common.MachineID && MachineStuff.NewDesMachineID != ID.ALL)
                             {
+                                firstRemoteEvent = true;
                                 MachineStuff.SwitchLocation.Count--;
 
                                 if (MachineStuff.SwitchLocation.X > Event.XY_BY_PIXEL - 100000 || MachineStuff.SwitchLocation.Y > Event.XY_BY_PIXEL - 100000)
@@ -309,7 +307,7 @@ namespace MouseWithoutBorders.Class
                             }
                         }
 
-                        MouseEvent(hookCallbackMouseData, dx, dy);
+                        MouseEvent(hookCallbackMouseData, dx, dy, firstRemoteEvent);
 
                         DragDrop.DragDropStep01(wParam);
                         DragDrop.DragDropStep09(wParam, new System.Drawing.Point(mouseHookStruct.Pt.x, mouseHookStruct.Pt.y));
@@ -337,7 +335,7 @@ namespace MouseWithoutBorders.Class
         {
             if (nCode < 0) return NativeMethods.CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
             Event.InputEventCount++;
-            keyboardHookStruct = LParamToKeyboardHookStruct(lParam);
+            var keyboardHookStruct = LParamToKeyboardHookStruct(lParam);
             if (IsOwnInput(keyboardHookStruct.DwExtraInfo))
                 return NativeMethods.CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
             // A handled trigger belongs to this hook through its physical up,
@@ -356,6 +354,7 @@ namespace MouseWithoutBorders.Class
                 return 1;
             }
             Event.RealInputEventCount++;
+            KEYBDDATA hookCallbackKeybdData;
             hookCallbackKeybdData.dwFlags = keyboardHookStruct.Flags;
             hookCallbackKeybdData.wVk = (short)keyboardHookStruct.VkCode;
 

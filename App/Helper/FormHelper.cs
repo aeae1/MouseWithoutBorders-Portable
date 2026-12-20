@@ -652,7 +652,7 @@ namespace MouseWithoutBorders
                             {
                                 SendLog("ArgNull!Exception!: " + argException.Message);
                             }
-                            catch (ExternalException internalException)
+                            catch (System.Runtime.InteropServices.ExternalException internalException)
                             {
                                 SendLog("Internal!Exception!: " + internalException.Message);
                             }

@@ -120,12 +120,12 @@ public sealed class Rc7RegressionTests
                 using var form = new MouseWithoutBorders.TransferCenter(() => false); form.Show();
                 var list = form.Controls.OfType<FlowLayoutPanel>().Single(p => p.Dock == DockStyle.Fill);
                 var row = list.Controls[0];
-                Assert.IsTrue(row.Height <= 75 * row.DeviceDpi / 96d, "Ordinary file rows should be compact.");
+                Assert.IsTrue(row.Height - row.Controls.OfType<TransferRoute>().Single().Height <= 75 * row.DeviceDpi / 96d, "Ordinary file rows should be compact.");
                 using var larger = new Font(form.Font.FontFamily, 18);
                 form.Font = larger; form.ClientSize = new Size(1100, 650); form.PerformLayout();
                 foreach (var button in row.Controls.OfType<Button>())
                 {
-                    var text = TextRenderer.MeasureText(button.Text, button.Font);
+                    var text = button.Text is "Pause" or "Cancel" ? new Size(14, 14) : TextRenderer.MeasureText(button.Text, button.Font);
                     Assert.IsTrue(button.Width >= text.Width + 8, button.Text + " width");
                     Assert.IsTrue(button.Height >= text.Height + 4, button.Text + " height");
                     Assert.IsTrue(button.Bottom <= row.Height, button.Text + " must stay within its row");

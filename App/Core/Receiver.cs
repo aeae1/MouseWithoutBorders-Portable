@@ -113,9 +113,17 @@ internal static class Receiver
 
                 if (package.Des == Common.MachineID || package.Des == ID.ALL)
                 {
-                    if (MachineStuff.desMachineID != Common.MachineID)
+                    ID previous = MachineStuff.desMachineID;
+                    if (previous != Common.MachineID)
                     {
                         MachineStuff.NewDesMachineID = Common.DesMachineID = Common.MachineID;
+                        if (previous == ID.ALL)
+                        {
+                            // A peer taking control also ends local broadcast.
+                            // Only enqueue releases here, never wait on the UI.
+                            MachineStuff.ReleasePreviousInput(previous);
+                            Common.UpdateMultipleModeIconAndMenu();
+                        }
                     }
 
                     // NOTE(@yuyoyuppe): disabled to drop elevation requirement
