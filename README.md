@@ -80,7 +80,7 @@ Right-click the green tray icon for **Settings**, **File Transfers**, **About**,
 Drag a file or folder across the screen edge and drop it into an open File Explorer folder. Drop it elsewhere to use the receiving PC’s default folder, initially `Desktop\MouseWithoutBorders`. The original stays where it was.
 
 <p align="center">
-  <a href="docs/images/file-transfers.png"><img src="docs/images/file-transfers.png" width="760" alt="File Transfers showing outgoing and incoming folders, progress, and Open and Clear actions on completed files"></a>
+  <a href="docs/images/file-transfers.png"><img src="docs/images/file-transfers.png" width="760" alt="File Transfers showing outgoing and incoming folders, progress, Open and Clear actions on completed files, and Undo clear"></a>
   <br><sub>Blue shows where you’re sending from. Green shows where incoming files are saved.</sub>
 </p>
 

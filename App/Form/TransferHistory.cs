@@ -16,10 +16,13 @@ internal sealed class TransferHistory
     internal Dictionary<string, TransferGroup> Groups { get; private set; } = new();
     internal string PreparationText { get; private set; } = "";
     private readonly Dictionary<string, int> restored = new();
+    private readonly HashSet<string> newlyRestored = new();
+    private bool restoredErrors;
 
     internal void Remember(TransferJob[] finished, TransferHistory previous = null)
     {
         restored.Clear();
+        EndShowing();
         PreparationText = "";
         Jobs = finished.Select(j => new TransferJob
         {
@@ -40,6 +43,7 @@ internal sealed class TransferHistory
         Jobs = Array.Empty<TransferJob>();
         Groups.Clear();
         restored.Clear();
+        EndShowing();
         PreparationText = "";
         TransferExplorer.ForgetLastFolder();
     }
@@ -80,7 +84,8 @@ internal sealed class TransferHistory
 
     internal void Remove(TransferJob[] displayed, HashSet<string> removed, string previousErrors)
     {
-        if (PreparationText == previousErrors) PreparationText = "";
+        if (PreparationText == previousErrors) { PreparationText = ""; restoredErrors = false; }
+        newlyRestored.ExceptWith(removed);
         Jobs = Jobs.Where(j => !removed.Contains(j.Id)).ToArray();
         var ids = Jobs.Select(j => j.GroupId).ToHashSet();
         foreach (var id in Groups.Keys.Where(id => !ids.Contains(id)).ToArray()) Groups.Remove(id);
@@ -99,6 +104,7 @@ internal sealed class TransferHistory
     {
         var merged = Merge(displayed, additions);
         var ids = additions.Select(p => p.Job.Id).ToHashSet();
+        newlyRestored.UnionWith(ids);
         var groups = additions.Select(a => a.Job.GroupId).ToHashSet();
         foreach (var pair in copy.Groups)
             if (groups.Contains(pair.Key)) Groups.TryAdd(pair.Key, pair.Value);
@@ -107,7 +113,33 @@ internal sealed class TransferHistory
         Jobs = merged.Where(j => jobs.Contains(j.Id)).ToArray();
         for (int i = 0; i < merged.Length; i++)
             if (ids.Contains(merged[i].Id) || restored.ContainsKey(merged[i].Id)) restored[merged[i].Id] = i;
-        if (errors.Length > 0) PreparationText = string.IsNullOrEmpty(PreparationText) ? errors : PreparationText + "\n" + errors;
+        if (errors.Length > 0)
+        {
+            restoredErrors = true;
+            PreparationText = string.IsNullOrEmpty(PreparationText) ? errors : PreparationText + "\n" + errors;
+        }
+    }
+
+    // Newly restored rows belong to this showing's finished list. Retain
+    // them through its dismissal, without pinning them to every later batch.
+    internal IReadOnlySet<string> MergeRestored(TransferHistory snapshot)
+    {
+        if (restoredErrors) snapshot.PreparationText = PreparationText;
+        if (newlyRestored.Count == 0) return newlyRestored;
+        var seen = snapshot.Jobs.Select(j => j.Id).ToHashSet();
+        var extras = Jobs.Where(j => newlyRestored.Contains(j.Id) && seen.Add(j.Id)).ToArray();
+        snapshot.Jobs = snapshot.Jobs.Concat(extras).ToArray();
+        foreach (var row in extras)
+            if (row.GroupId != null && Groups.TryGetValue(row.GroupId, out var group))
+                snapshot.Groups.TryAdd(row.GroupId, group);
+        foreach (var id in newlyRestored) snapshot.restored[id] = restored[id];
+        return newlyRestored;
+    }
+
+    internal void EndShowing()
+    {
+        newlyRestored.Clear();
+        restoredErrors = false;
     }
 }
 

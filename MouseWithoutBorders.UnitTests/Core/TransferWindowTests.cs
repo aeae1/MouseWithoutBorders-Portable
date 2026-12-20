@@ -255,6 +255,11 @@ public sealed class TransferWindowTests
                 window.Font = larger; Pump();
                 Preview(window, "undo-footer");
                 CheckUndoFooter(window, paged: true);
+                ItemButton(FileRow(window, jobs.Last().Name), "clearTransferItem").PerformClick(); Pump();
+                Assert.IsFalse(ActionButton(window, "Next").Visible);
+                ActionButton(window, "Undo clear").PerformClick(); Pump();
+                Assert.IsTrue(FileRow(window, jobs.Last().Name).Visible);
+                Assert.IsTrue(ActionButton(window, "Previous").Enabled);
             }
             finally { DurableTransfers.ResetAfterTests(); dir.Delete(true); }
         });
@@ -710,6 +715,52 @@ public sealed class TransferWindowTests
                 Assert.IsFalse(undo.Visible);
                 Assert.AreEqual(3, prompts, "Undo itself does not confirm or clear anything.");
                 CollectionAssert.AreEqual(afterClear, File.ReadAllBytes(journal));
+            }
+            finally { DurableTransfers.ResetAfterTests(); dir.Delete(true); }
+        });
+    }
+
+    [TestMethod]
+    public async Task ClearAndCancelApplyOnlyToTheOriginalSelection()
+    {
+        await OnSta(() =>
+        {
+            var dir = Directory.CreateTempSubdirectory("MWB-prompt-scope");
+            try
+            {
+                string file = Path.Combine(dir.FullName, "test.json");
+                TransferJob Job(string name, string state) => new() { Peer = "PC", Name = name, Sending = true, State = state };
+                var done = Job("Old.txt", "Completed");
+                var finishing = Job("Latest.txt", "Paused");
+                var first = Job("First.txt", "Paused");
+                var later = Job("Later.txt", "Paused");
+                DurableTransfers.ConfigureForTests(file, done, finishing, first);
+                using var session = new FileTransferSession("Another.txt", 80, true);
+                bool DuringClear() { finishing.State = "Completed"; return true; }
+                bool DuringCancel()
+                {
+                    DurableTransfers.ConfigureForTests(file, done, finishing, first, later);
+                    TransferCenter.ShowClipboard(new[] { session });
+                    return true;
+                }
+                using var window = new TransferCenter(DuringCancel, () => false, DuringClear);
+                window.Show(); Pump();
+                ActionButton(window, "Clear finished").PerformClick(); Pump();
+                Assert.IsTrue(done.Hidden);
+                Assert.IsFalse(finishing.Hidden);
+                ActionButton(window, "Undo clear").PerformClick(); Pump();
+                ActionButton(window, "Cancel all").PerformClick(); Pump();
+                Assert.AreEqual("Cancelled", first.State);
+                Assert.AreEqual("Paused", later.State);
+                Assert.IsFalse(session.Token.IsCancellationRequested);
+                session.Report(80); session.Complete(true); session.Dispose();
+                later.State = "Completed"; Pump();
+                window.Close(); Pump();
+                Assert.AreSame(window, TransferCenter.Review()); Pump();
+                var restored = AllControls(window).Where(c => c.Name == "transferName").Select(c => c.Text).ToArray();
+                CollectionAssert.Contains(restored, done.Name);
+                CollectionAssert.Contains(restored, finishing.Name);
+                Assert.AreEqual(restored.Length, restored.Distinct().Count());
             }
             finally { DurableTransfers.ResetAfterTests(); dir.Delete(true); }
         });

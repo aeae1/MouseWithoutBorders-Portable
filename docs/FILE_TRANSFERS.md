@@ -113,7 +113,7 @@ You can hide File Transfers and reopen it from Settings or the tray without losi
 
 ## Closing and cleanup
 
-**Clear** removes one finished file or folder group immediately, including entries in the list reopened from Settings. **Clear finished** asks before removing the entries that were finished when the prompt opened. Choose **Cancel** or press Escape to keep the list. **Cancel all** asks separately before stopping unfinished work. Transfers that arrive while either prompt is open stay out of that action.
+**Clear** removes one finished file or folder group immediately, including entries in the list reopened from Settings. **Clear finished** asks before removing the entries that were finished when the prompt opened. Choose **Cancel** or press Escape to keep the list. **Cancel all** asks separately before stopping unfinished work. Neither action affects transfers that arrive while you decide.
 
 <p align="center"><img src="images/transfers-confirm.png" alt="Clear finished transfers? Cancel and Clear finished are centered below an explanation of what is removed."></p>
 

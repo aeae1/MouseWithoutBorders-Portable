@@ -15,9 +15,13 @@ internal static class TransferDialogs
     [ThreadStatic] private static int depth;
     internal static bool Active => depth != 0;
 
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowEnabled(IntPtr window);
+
+    // A native modal box disables its owner without setting Control.Enabled.
     internal static bool Usable(Window window) =>
         window is { IsHandleCreated: true, IsDisposed: false, Disposing: false } && !window.InvokeRequired &&
-        window.Visible && window.Enabled && window.WindowState != FormWindowState.Minimized;
+        window.Visible && window.Enabled && window.WindowState != FormWindowState.Minimized && IsWindowEnabled(window.Handle);
 
     internal static DialogResult Show(Func<Window, DialogResult> display)
     {
@@ -61,7 +65,9 @@ internal static class TransferDialogs
             bool done = await ui.InvokeAsync(() =>
             {
                 if (ui.IsDisposed || ui.Disposing || !current()) return true;
-                if (Active || TransferCenter.ConfirmationActive || Window.ActiveForm?.Modal == true) return false;
+                if (Active || TransferCenter.ConfirmationActive || Window.ActiveForm?.Modal == true ||
+                    (Common.MatrixForm is { Visible: true, IsHandleCreated: true } settings && !IsWindowEnabled(settings.Handle)))
+                    return false;
                 prompt();
                 return true;
             }).ConfigureAwait(false);

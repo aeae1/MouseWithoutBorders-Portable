@@ -88,8 +88,9 @@ internal sealed class TransferUndo
         return true;
     }
 
-    internal bool Restore(TransferHistory history, ClipboardTransfers clipboard)
+    internal bool Restore(TransferHistory history, ClipboardTransfers clipboard, out string firstRoot)
     {
+        firstRoot = null;
         if (!CanUndo) return false;
         var batch = stack.Last.Value;
         var live = DurableTransfers.OrderedJobs(DurableTransfers.Jobs.Where(j => !j.Hidden));
@@ -101,6 +102,7 @@ internal sealed class TransferUndo
         var added = rows.Select(p => p.Job.Id).ToHashSet();
         foreach (var entry in batch.Clipboard)
             if (added.Contains(entry.Row.Id)) clipboard.Restore(entry);
+        if (rows.Length > 0) firstRoot = DurableTransfers.QueueRoot(rows[0].Job);
         if (batch.LastFolder != null && rows.Length > 0) TransferExplorer.RestoreLastFolder(batch.LastFolder);
         stack.RemoveLast();
         storedRows -= batch.Rows.Length;

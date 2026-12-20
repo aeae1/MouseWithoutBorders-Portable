@@ -43,6 +43,7 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
     private bool CanUndoClear => clearHistory.CanUndo;
     private bool closingCancelled;
     private int page;
+    private string revealRoot;
     private readonly TransferIconCache icons = new();
     private readonly Stopwatch titleClock = new();
     private readonly Label preparation = new() { Dock = DockStyle.Top, AutoSize = true, UseMnemonic = false, Padding = new Padding(10, 8, 10, 8) };
@@ -247,9 +248,18 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
         if (ModalBusy) return;
         TransferAction(() =>
         {
-            if (!clearHistory.Restore(history, clipboard)) return;
+            if (!clearHistory.Restore(history, clipboard, out revealRoot)) return;
             reviewing = true;
-            HistoryChanged();
+            try
+            {
+                HistoryChanged();
+                if (revealRoot != null)
+                {
+                    if (rows.TryGetValue(revealRoot, out var row)) list.ScrollControlIntoView(row);
+                    else if (groups.TryGetValue(revealRoot, out var group)) list.ScrollControlIntoView(group);
+                }
+            }
+            finally { revealRoot = null; }
         });
     }
 
@@ -288,9 +298,10 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
         }
         if (finished.Length > 0 || clipboard.HasNew)
         {
+            clipboard.Remember(history.MergeRestored(snapshot));
             history = snapshot;
-            clipboard.Remember();
         }
+        else history.EndShowing();
         timer.Stop();
         countdown.EndShowing();
         reviewing = closingCancelled = TopMost = false;
@@ -426,6 +437,13 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
         }).GroupBy(r => (r.First.Sending, Peer: r.First.Peer?.ToUpperInvariant(), r.Location.Staging))
             .SelectMany(route => route).ToArray();
 
+        // Clearing the last row on a page moves to the previous page. An
+        // undo needs to show the restored entry even if its folder folded.
+        if (revealRoot != null)
+        {
+            int target = Array.FindIndex(roots, root => root.Key == revealRoot);
+            if (target >= 0) page = target / 50;
+        }
         page = Math.Clamp(page, 0, Math.Max(0, (roots.Length - 1) / 50));
         previous.Visible = next.Visible = roots.Length > 50;
         previous.Enabled = page > 0; next.Enabled = (page + 1) * 50 < roots.Length;
@@ -461,6 +479,7 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
                     bool complete = target.Available && items.All(item => item.State is "Completed" or "Ready to paste"
                         && !item.CleanupPending && !item.Running);
                     if (!complete) folded.Remove(first.Key);
+                    else if (revealRoot != null && run.Any(root => root.Key == revealRoot)) folded[first.Key] = false;
                     bool collapsed = complete && folded.GetValueOrDefault(first.Key, active);
                     string summary = "";
                     if (collapsed)

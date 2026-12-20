@@ -134,9 +134,10 @@ internal sealed class ClipboardTransfers
         retained.Clear();
     }
 
-    internal void Remember()
+    internal void Remember(IReadOnlySet<string> keep = null)
     {
-        foreach (var id in retained) Entries.Remove(id);
+        foreach (var id in retained)
+            if (keep?.Contains(id) != true) Entries.Remove(id);
         retained.Clear();
         retained.UnionWith(Entries.Keys);
     }
