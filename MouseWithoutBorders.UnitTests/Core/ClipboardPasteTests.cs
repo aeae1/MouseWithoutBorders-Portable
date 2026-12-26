@@ -1,6 +1,7 @@
 // Licensed under the MIT license.
 using System.Windows.Forms;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using MouseWithoutBorders.Class;
 using MouseWithoutBorders.Core;
 
 namespace MouseWithoutBorders.UnitTests.Core;
@@ -103,6 +104,52 @@ public sealed class ClipboardPasteTests
     };
 
     [TestMethod]
+    public void OnlyTheFirstPhysicalPressCanStartAPasteAndOnlyItsReleaseEndsIt()
+    {
+        var latch = new FilePaste.TriggerLatch();
+        foreach (int key in new[] { (int)'V', (int)VK.INSERT })
+        {
+            Assert.IsFalse(latch.Consume(key, 0, out bool first));
+            Assert.IsTrue(first);
+            for (int i = 0; i < 10; ++i)
+            {
+                Assert.IsFalse(latch.Consume(key, 0, out first));
+                Assert.IsFalse(first, "A repeat must not take a key the application already received");
+            }
+            Assert.IsFalse(latch.Consume(key, (int)WM.LLKHF.UP, out _));
+            Assert.IsFalse(latch.Consume(key, 0, out first));
+            Assert.IsTrue(first);
+            latch.Capture(key);
+            Assert.IsFalse(latch.Consume((int)VK.LCONTROL, (int)WM.LLKHF.UP, out _));
+            Assert.IsFalse(latch.Consume(key, (int)(WM.LLKHF.INJECTED | WM.LLKHF.UP), out _));
+            Assert.IsTrue(latch.Consume(key, 0, out first));
+            Assert.IsFalse(first);
+            Assert.IsTrue(latch.Consume(key, (int)WM.LLKHF.UP, out _));
+            Assert.IsFalse(latch.Consume(key, (int)WM.LLKHF.UP, out _));
+        }
+    }
+
+    [TestMethod]
+    public void DisablingEitherPreferenceImmediatelyStopsPasteCapture()
+    {
+        var settings = Setting.Values;
+        if (settings.ShareClipboardIsGpoConfigured || settings.TransferFileIsGpoConfigured)
+            Assert.Inconclusive("Clipboard sharing or transfers are disabled by policy.");
+        bool share = settings.ShareClipboard, files = settings.TransferFile;
+        try
+        {
+            settings.ShareClipboard = settings.TransferFile = true;
+            Assert.IsTrue(settings.FilePasteEnabled);
+            settings.TransferFile = false;
+            Assert.IsFalse(settings.FilePasteEnabled);
+            settings.TransferFile = true;
+            settings.ShareClipboard = false;
+            Assert.IsFalse(settings.FilePasteEnabled);
+        }
+        finally { settings.ShareClipboard = share; settings.TransferFile = files; }
+    }
+
+    [TestMethod]
     public void RemotePasteConsumesOnlyTheTriggerAndReleasesItsModifiers()
     {
         var held = new HeldInput();
@@ -110,10 +157,14 @@ public sealed class ClipboardPasteTests
         bool Handle(ID from) { Assert.AreEqual(Source, from); ++attempts; return true; }
         held.Track(Key((int)VK.LCONTROL));
         Assert.IsFalse(held.ConsumePaste(Key('V', destination: ID.ALL), Source, Handle));
+        Assert.IsFalse(held.ConsumePaste(Key('V', true, ID.ALL), Source, Handle));
         Assert.IsFalse(held.ConsumePaste(Key('V'), (ID)19, Handle));
         Assert.IsFalse(held.ConsumePaste(Key('C'), Source, Handle));
         Assert.IsFalse(held.ConsumePaste(Key('V'), Source, _ => false), "No pending selection");
+        Assert.IsFalse(held.ConsumePaste(Key('V'), Source, Handle), "The application owns this press");
+        Assert.IsFalse(held.ConsumePaste(Key('V', true), Source, Handle));
         Assert.IsTrue(held.ConsumePaste(Key('V'), Source, Handle));
+        Assert.IsFalse(held.ConsumePaste(Key('V', true), (ID)19, Handle));
         Assert.IsTrue(held.ConsumePaste(Key('V'), Source, Handle));
         Assert.IsFalse(held.ConsumePaste(Key((int)VK.LCONTROL, true), Source, Handle));
         held.Track(Key((int)VK.LCONTROL, true));

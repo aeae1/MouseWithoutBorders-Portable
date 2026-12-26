@@ -43,6 +43,14 @@ public sealed class TrayConnectionTests
         {
             using var idle = TrayConnection.Draw(size, false, dark);
             using var active = TrayConnection.Draw(size, true, dark);
+            var previews = Environment.GetEnvironmentVariable("MWB_SETTINGS_PREVIEWS");
+            if (!string.IsNullOrEmpty(previews))
+            {
+                Directory.CreateDirectory(previews);
+                string theme = dark ? "dark" : "light";
+                idle.Save(Path.Combine(previews, $"tray-{theme}-{size}-idle.png"), System.Drawing.Imaging.ImageFormat.Png);
+                active.Save(Path.Combine(previews, $"tray-{theme}-{size}-live.png"), System.Drawing.Imaging.ImageFormat.Png);
+            }
             int lime = 0;
             for (int y = 0; y < size; ++y)
             for (int x = 0; x < size; ++x)

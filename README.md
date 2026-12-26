@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest/download/MouseWithoutBorders.exe"><strong>Download MouseWithoutBorders.exe for Windows x64</strong></a><br>
-  Version 1.2.3 · One EXE · .NET 10 included<br>
+  One EXE · .NET 10 included<br>
   <a href="#getting-started">Setup</a> ·
   <a href="#everyday-use">Everyday use</a> ·
   <a href="#updating">Updating</a> ·
@@ -60,7 +60,7 @@ The default install folder is `%LOCALAPPDATA%\Programs\Mouse Without Borders`. O
 
 ### Connect your PCs
 
-1. **Open Machine Setup.** On each PC, right-click the green icon near the Windows clock and choose **Settings**.
+1. **Open Machine Setup.** On each PC, right-click the Mouse Without Borders icon near the Windows clock and choose **Settings**.
 2. **Share one security key.** On the first PC, click **New Key**, then **Show text**. Enter that same key on the other PCs, matching uppercase and lowercase. Keep it private.
 3. **Add the other computers.** On each PC, check an empty tile and enter the other PC’s Windows device name. Look at the tile marked **This computer** on that PC to find its name.
 4. **Match your desk.** Drag the tiles into the same order on each PC. If your laptop sits to the right of your desktop, put its tile on the right. Click **Apply** on each PC.
@@ -73,11 +73,21 @@ Once you see **Connected**, move the pointer through the shared edge. Move it ba
 - **Copy and paste.** Copy text or an image with **Ctrl+C**, move to the other PC, and press **Ctrl+V**.
 - **Jump back home.** If you’d like a shortcut, enable **Return to this PC** in **Settings → Other Options**. Press **Ctrl+Alt+Home** on that keyboard to bring control back.
 
-Right-click the green tray icon for **Settings**, **File Transfers**, **About**, or **Exit**. After you receive files, **Open last received folder** takes you straight to them.
+### Check which PCs are connected
+
+[What’s new in 1.2.4](docs/RELEASE_1.2.4.md)
+
+Look for the two arrows by the Windows clock. **Solid green** means no other PC is connected. **Lime with a green edge** means at least one is connected. Hover to see which PCs are online. If the last connection drops, the color waits three seconds before changing so a quick reconnect won’t make it flicker.
+
+MWB runs quietly by default. Open **Settings → Network** to see the last 50 connection events, including retries for offline PCs. To get occasional Windows alerts, turn on **Show background notifications** under **Other Options**.
+
+Right-click the tray icon for **Settings**, **File Transfers**, **About**, or **Exit**. After you receive files, **Open last received folder** takes you straight to them.
 
 ### File transfers
 
 Drag a file or folder across the screen edge and drop it into an open File Explorer folder. Drop it elsewhere to use the receiving PC’s default folder, initially `Desktop\MouseWithoutBorders`. The original stays where it was.
+
+Prefer the keyboard? Copy a folder or several files, switch PCs and press **Ctrl+V** in an Explorer file list or on the desktop within 30 seconds. Review the receiving folder and choose **Receive**. To pick a specific folder in Explorer, drag the selection there instead.
 
 <p align="center">
   <a href="docs/images/file-transfers.png"><img src="docs/images/file-transfers.png" width="760" alt="File Transfers showing outgoing and incoming folders, progress, Open and Clear actions on completed files, and Undo clear"></a>
@@ -88,7 +98,7 @@ Choose **Open** to view a finished file or **Open folder** to find it in Explore
 
 **Clear** removes a finished file or folder from the list. **Clear finished** tidies up the whole list after you confirm. Click **Undo clear** once for each action you want to reverse, even if you cleared the whole list. Your files stay on disk.
 
-Click anywhere during the countdown to keep the window open, or choose **File Transfers** in Settings to bring it back.
+Click anywhere during the countdown to keep the window open, or choose **File Transfers** in Settings to bring it back. If you restart MWB with unfinished transfers, open that same window and choose **Resume** when you’re ready.
 
 Pick a different receiving folder in **Settings → Other Options**. See the [file transfer guide](docs/FILE_TRANSFERS.md) for pausing, resuming, and recovering interrupted copies.
 

@@ -2,7 +2,11 @@
 
 The `main` branch contains a portable Windows build of Mouse Without Borders derived from the actively maintained PowerToys-era source. The `STANDALONE` build symbol remains an internal compatibility identifier; the user-facing product name is **Mouse Without Borders — Portable**.
 
-## Current stable release
+## 1.2.4
+
+[Portable 1.2.4](RELEASE_1.2.4.md) adds a two-color tray icon, quiet operation, recent connection history and paste-time confirmation for folders and multiple files.
+
+## 1.2.3
 
 **[Portable 1.2.3](RELEASE_1.2.3.md)** adds **Undo clear** to File Transfers and fixes hidden confirmation dialogs. Settings no longer stays above other apps. The Windows x64 EXE includes .NET 10 and the clipboard helper.
 

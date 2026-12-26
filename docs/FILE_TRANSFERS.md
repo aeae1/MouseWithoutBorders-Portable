@@ -1,11 +1,11 @@
-# File transfers in Portable 1.2.3
+# File transfers in Portable 1.2.4
 
-Use 1.2.3 on both PCs for all features. Turn on **Share Clipboard** and **Allow file transfers** under **Settings → Other Options** on each PC. Choose **File Transfers** in the tray or on any Settings tab to restore the window.
+Use 1.2.4 on both PCs for all features. Turn on **Share Clipboard** and **Allow file transfers** under **Settings → Other Options** on each PC. Choose **File Transfers** in the tray or on any Settings tab to restore the window.
 
 | How you start | What happens |
 | --- | --- |
 | Drag files or folders across an edge | Drop over an Explorer folder or use the receiving PC’s default folder. The selection joins the queue. |
-| Copy several files or a folder | The receiving PC can review and accept the offer. Accepted items join the same queue. |
+| Copy several files or a folder | Switch PCs and press **Ctrl+V** in an Explorer file list or on the desktop. Review the destination and choose **Receive**. |
 | Copy a single file through the clipboard | The same window shows the transfer. **Clipboard copy in** identifies the temporary location before you paste. |
 
 ![Two outgoing and two incoming folders in File Transfers](images/file-transfers.png)
@@ -15,6 +15,16 @@ Use 1.2.3 on both PCs for all features. Turn on **Share Clipboard** and **Allow 
 A heading identifies the two PCs and the direction. A blue **Source folder** bar opens the original on this PC. A green **Receiving folder** bar opens the actual local destination, including a numbered folder when the original name was taken. The sender sees its local source. The destination path stays on the receiving PC.
 
 Completed locations fold while other transfers are active. Click the arrow to expand one without leaving the queue. Folders from different PCs stay separate. The same folder can appear twice if another folder sits between its files in the queue. This keeps the displayed sequence consistent with the priority arrows.
+
+### Pasting a folder or multiple files
+
+Copy the selection, switch to the receiving PC and press **Ctrl+V** or **Shift+Insert** in an Explorer file list or on the desktop. You can also right-click the receiving PC’s tray icon and choose **Receive copied items…**. Use this command if you switched before the selection arrived or your shell view doesn’t recognize the shortcut. Explorer’s right-click Paste command uses the Windows clipboard.
+
+The confirmation shows the source PC, item count and the receiving PC’s configured folder. **Receive** copies there even when you press the shortcut in a different folder. For a specific destination, drag the selection directly into that folder. **Cancel** discards the offer.
+
+You have 30 seconds to accept. A newer copy, a changed local clipboard or a lost connection can dismiss the prompt sooner. Copy again for a new offer. An older receiver may still ask as soon as you switch to it.
+
+### Pasting a single file
 
 Single-file clipboard copies use a separate temporary location under `%LOCALAPPDATA%\MouseWithoutBorders\Clipboard`. Paste the file into a permanent folder. **Saved · Copy again** means the file arrived but the clipboard changed or was busy. Use **Copy again** when you’re ready to replace the current clipboard contents. The app tracks its own unchanged temporary copies for cleanup. Older ScreenCaptures folders are left alone.
 
@@ -75,7 +85,7 @@ Each sender/destination pair has its own queue. The sender shares up to four wor
 | --- | --- |
 | Brief connection failure | A sending file can make two retries after its initial attempt, with short delays. Saved progress is checked before continuing. |
 | A PC stays offline | Attempts are bounded. Reconnect, review unfinished work, then Resume/Retry or Cancel if it has stopped. The windows may temporarily disagree while a peer is unreachable. |
-| Sleep or restart | Sleep can interrupt copying. App startup restores unfinished journal entries as Paused and offers to open them, without automatically resuming. |
+| Sleep or restart | Sleep can interrupt copying. MWB quietly restores unfinished work as **Paused** on startup. Check the count in the tray menu, then open **File Transfers** and choose **Resume**. |
 | Preparation fails or expires | A visible error remains. Fix the cause and drag the selection again. |
 | Disk full, folder inaccessible, or unreadable file | That file reports an error. Fix the problem and Retry. Other files can continue. |
 | Source file changed | Cancel its old entry and drag the current version again. |
@@ -90,6 +100,10 @@ Hidden `.mwb-<id>.partial` files remain while work is paused/recoverable. Cancel
 ## Reviewing recent transfers
 
 **File Transfers** appears at the upper right of every Settings tab and in the tray. Both commands bring the original transfer window forward, restore it if minimized and stop its countdown. They work for drag-and-drop transfers and clipboard copies.
+
+The first transfer opens the window. Further arrivals leave it in the background or minimized if that’s where you put it. The **Open folder after receiving files** setting controls Explorer separately.
+
+Errors appear on the affected row. When a drop fails before there’s a row, the tray menu shows **File Transfers (needs attention)**. Open it to read or dismiss the latest notice.
 
 After a transfer finishes, the × and the automatic countdown hide the window. Reopen it to see the same rows, completion check marks, expanded folders and folder buttons. Reopening does not resend anything or open Explorer again.
 

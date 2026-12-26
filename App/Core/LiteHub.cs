@@ -124,27 +124,22 @@ internal sealed class HeldInput
 {
     private readonly Dictionary<int, KEYBDDATA> keys = new();
     private readonly Dictionary<int, MOUSEDATA> buttons = new();
-    private int pasteKeys;
+    private FilePaste.TriggerLatch pasteKeys;
 
     // Match only this peer's modifiers. Consume repeats and the corresponding
     // up even after Ctrl/Shift is released or the clipboard changes.
     internal bool ConsumePaste(DATA p, ID peer, Func<ID, bool> paste)
     {
-        int bit = p.Kd.wVk switch { 'V' => 1, (int)VK.INSERT => 2, _ => 0 };
-        if (bit == 0) return false;
-        if ((pasteKeys & bit) != 0)
-        {
-            if ((p.Kd.dwFlags & (int)WM.LLKHF.UP) != 0) pasteKeys &= ~bit;
-            return true;
-        }
-        if (p.Src != peer || p.Des == ID.ALL || keys.ContainsKey(p.Kd.wVk)) return false;
+        if (p.Src != peer) return false;
+        if (pasteKeys.Consume(p.Kd.wVk, p.Kd.dwFlags, out bool first)) return true;
+        if (!first || p.Des == ID.ALL || keys.ContainsKey(p.Kd.wVk)) return false;
         bool Down(VK key) => keys.ContainsKey((int)key);
         if (!FilePaste.Chord(p.Kd,
                 Down(VK.LCONTROL) || Down(VK.RCONTROL) || Down(VK.CONTROL),
                 Down(VK.LSHIFT) || Down(VK.RSHIFT) || Down(VK.SHIFT),
                 Down(VK.LMENU) || Down(VK.RMENU) || Down(VK.MENU),
                 Down(VK.LWIN) || Down(VK.RWIN)) || !paste(peer)) return false;
-        pasteKeys |= bit;
+        pasteKeys.Capture(p.Kd.wVk);
         return true;
     }
     internal static int Button(MOUSEDATA m) => m.dwFlags switch
@@ -179,7 +174,7 @@ internal sealed class HeldInput
 
     internal void Clear()
     {
-        pasteKeys = 0;
+        pasteKeys = default;
         keys.Clear();
         buttons.Clear();
         source = null;
@@ -187,7 +182,7 @@ internal sealed class HeldInput
 
     internal void Release(Action<KEYBDDATA> keyUp, Action<MOUSEDATA> buttonUp)
     {
-        pasteKeys = 0;
+        pasteKeys = default;
         source = null;
         List<Exception> errors = null;
         foreach (var button in buttons.Values)

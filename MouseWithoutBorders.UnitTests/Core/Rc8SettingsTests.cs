@@ -491,8 +491,16 @@ public sealed class Rc8SettingsTests
                     Descendants(network).Single(c => c.Name == "udpLoss").Text = "Estimated UDP probe loss 0.5%  (1/200)     UDP moves  3,270 sent, 152 received";
                     Descendants(network).Single(c => c.Name == "networkDetails").Text = "Queue 2 ms  (peak 8 ms)     174 moves combined     Reconnects 1";
                     Descendants(network).Single(c => c.Name == "motionDetails").Text = "Last move sent  UDP now     Received  TCP 2 s ago     TCP fallbacks 0";
+                    var events = Descendants(network).OfType<ListView>().Single(c => c.Name == "recentConnections");
+                    events.Items.Clear();
+                    events.Items.Add(new ListViewItem(new[] { "09:41:05", "LAPTOP", "Connected" }));
+                    events.Items.Add(new ListViewItem(new[] { "09:40:59", "LAPTOP", "Connection lost" }));
+                    events.Items.Add(new ListViewItem(new[] { "09:31:17", "OFFICE", "Connected" }));
                     network.PerformLayout();
                     Inspect(network, mini, "connected");
+                    var firstEvent = network.PointToClient(events.PointToScreen(events.Items[0].Bounds.Location));
+                    Assert.IsTrue(firstEvent.Y >= 0 && firstEvent.Y + events.Items[0].Bounds.Height <= network.ClientSize.Height,
+                        $"No recent event fits in the initial Network view at {scalePercent}%");
                 }
                 DurableTransfers.ConfigureForTests(Path.Combine(folder, "review.json"));
                 using var session = new FileTransferSession("FromClipboard.txt", 1024, true);

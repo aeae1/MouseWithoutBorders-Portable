@@ -62,12 +62,14 @@ namespace MouseWithoutBorders.Class
         // removable drive. Replace the entire read-only view after an edit.
         private sealed record InputFlags(bool MatrixOneRow, bool WrapMouse, int EasyMouse,
             bool BlockMouseAtScreenCorners, bool MoveMouseRelatively, bool KeyboardShortcutsEnabled,
-            bool DrawMouseCursor, bool DrawMouseEx, bool EmergencyReturnEnabled, bool LiteUdp, bool ShowBackgroundNotifications);
+            bool DrawMouseCursor, bool DrawMouseEx, bool EmergencyReturnEnabled, bool LiteUdp, bool ShowBackgroundNotifications,
+            bool FilePasteEnabled);
         private volatile InputFlags _input;
         private void PublishInputFlags() => _input = new(_properties.MatrixOneRow, _properties.WrapMouse,
             _properties.EasyMouse.Value, _properties.BlockMouseAtScreenCorners, _properties.MoveMouseRelatively,
             _properties.KeyboardShortcutsEnabled, _properties.DrawMouseCursor, _properties.DrawMouseEx,
-            _properties.EmergencyReturnEnabled, _properties.LiteUdp, _properties.ShowBackgroundNotifications);
+            _properties.EmergencyReturnEnabled, _properties.LiteUdp, _properties.ShowBackgroundNotifications,
+            _properties.ShareClipboard && _properties.TransferFile);
 
         private bool _writerRunning;
         internal volatile bool SaveFailed;
@@ -324,6 +326,10 @@ namespace MouseWithoutBorders.Class
 
         internal string MyIdEx => Application.ProductName + " Application-Ex";
 
+        // A fast veto for the keyboard hook. Receipt and consent also check
+        // the live policies, away from the input thread.
+        internal bool FilePasteEnabled => _input.FilePasteEnabled;
+
         internal bool ShareClipboard
         {
             get
@@ -349,6 +355,7 @@ namespace MouseWithoutBorders.Class
                 lock (_loadingSettingsLock)
                 {
                     _properties.ShareClipboard = value;
+                    PublishInputFlags();
                 }
                 if (!value) Core.Clipboard.ForgetFilePaste();
             }
@@ -380,7 +387,11 @@ namespace MouseWithoutBorders.Class
                     return;
                 }
 
-                lock (_loadingSettingsLock) { _properties.TransferFile = value; }
+                lock (_loadingSettingsLock)
+                {
+                    _properties.TransferFile = value;
+                    PublishInputFlags();
+                }
                 if (!value) Core.Clipboard.ForgetFilePaste();
             }
         }

@@ -136,7 +136,7 @@ internal static partial class Clipboard
     private static bool RequestPaste(ID source, bool keyboard)
     {
         var pending = Offers.Candidate(source, keyboard);
-        if (!Live(pending) || (keyboard && !FilePaste.InFileView()) ||
+        if (!Live(pending) || !Setting.Values.FilePasteEnabled || (keyboard && !FilePaste.InFileView()) ||
             !Offers.Request(source, out var copy, pending, keyboard)) return false;
         if (copy == null) return true; // already prompting, or reserved behind the current prompt
         _ = Task.Run(async () =>

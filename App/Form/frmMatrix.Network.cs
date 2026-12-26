@@ -58,9 +58,6 @@ internal partial class FrmMatrix
         toolTip.SetToolTip(plot, "TCP round trips over the last 60 seconds. Gaps indicate missing samples. Lower is better.");
         toolTip.SetToolTip(percentiles, "P95 is the time within which 95% of measured replies arrived. Small samples can make P99 equal to the maximum.");
         toolTip.SetToolTip(loss, "Estimated from unanswered UDP round trips after 750 ms. Congestion, filtering and late replies count as misses. Pending probes are excluded.");
-        var option = new CheckBox { Name = "automaticUdp", Text = "Automatically use UDP for absolute pointer movement", Checked = Setting.Values.LiteUdp };
-        AddOption(content, option, "On", "Falls back to TCP if either PC lacks support or UDP stops responding. Turn off to force TCP.");
-        content.Add(Explanation("Clicks, drags, typing, scrolling and relative motion always use TCP."));
         content.Add(new Label { Text = "Recent connection activity", AutoSize = true, ForeColor = Color.DarkGreen, Padding = new Padding(0, 5, 0, 0) });
         var activity = new ListView
         {
@@ -85,6 +82,9 @@ internal partial class FrmMatrix
         activity.FontChanged += (_, _) => { activity.Height = activity.Font.Height * 6; SizeColumns(); };
         content.Add(activity);
         toolTip.SetToolTip(activity, "Latest 50 events across all PCs since startup. Repeated failures on the same PC are combined.");
+        var option = new CheckBox { Name = "automaticUdp", Text = "Automatically use UDP for absolute pointer movement", Checked = Setting.Values.LiteUdp };
+        AddOption(content, option, "On", "Falls back to TCP if either PC lacks support or UDP stops responding. Turn off to force TCP.");
+        content.Add(Explanation("Clicks, drags, typing, scrolling and relative motion always use TCP."));
         var recent = Array.Empty<ConnectionActivity.Entry>();
         void RefreshActivity()
         {

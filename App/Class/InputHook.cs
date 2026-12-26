@@ -330,6 +330,7 @@ namespace MouseWithoutBorders.Class
 
         private readonly ReturnShortcut returnShortcut = new();
         private readonly ShortcutLatch shortcuts = new();
+        private FilePaste.TriggerLatch pasteKeys;
 
         private int KeyboardHookProc(int nCode, int wParam, IntPtr lParam)
         {
@@ -338,6 +339,8 @@ namespace MouseWithoutBorders.Class
             var keyboardHookStruct = LParamToKeyboardHookStruct(lParam);
             if (IsOwnInput(keyboardHookStruct.DwExtraInfo))
                 return NativeMethods.CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
+            if (pasteKeys.Consume(keyboardHookStruct.VkCode, keyboardHookStruct.Flags, out bool firstPasteKey))
+                return 1;
             // A handled trigger belongs to this hook through its physical up,
             // even if the destination or shortcut preference has changed.
             if (shortcuts.Consume(keyboardHookStruct.VkCode, (keyboardHookStruct.Flags & (int)WM.LLKHF.UP) != 0))
@@ -360,11 +363,15 @@ namespace MouseWithoutBorders.Class
 
             if (nCode >= 0 && KeyboardEvent != null)
             {
-                if (!ProcessKeyEx(keyboardHookStruct.VkCode, keyboardHookStruct.Flags, hookCallbackKeybdData) ||
-                    (FilePaste.Chord(hookCallbackKeybdData, CtrlDown, shiftDown, altDown, winDown) &&
-                     MachineStuff.NewDesMachineID == Common.MachineID && Core.Clipboard.TryKeyboardPaste(ID.NONE)))
+                if (!ProcessKeyEx(keyboardHookStruct.VkCode, keyboardHookStruct.Flags, hookCallbackKeybdData))
                 {
                     shortcuts.Capture(keyboardHookStruct.VkCode);
+                    return 1;
+                }
+                if (firstPasteKey && FilePaste.Chord(hookCallbackKeybdData, CtrlDown, shiftDown, altDown, winDown) &&
+                    MachineStuff.NewDesMachineID == Common.MachineID && Core.Clipboard.TryKeyboardPaste(ID.NONE))
+                {
+                    pasteKeys.Capture(keyboardHookStruct.VkCode);
                     return 1;
                 }
 
@@ -574,18 +581,9 @@ namespace MouseWithoutBorders.Class
                 if (shiftDown && vkCode == Setting.Values.HotKeyExitMM &&
                     (Common.DesMachineID == Common.MachineID || Common.DesMachineID == ID.ALL))
                 {
-                    Common.DoSomethingInUIThread(() =>
-                    {
-                        Common.MainForm.NotifyIcon.Visible = false;
-
-                        for (int i = 1; i < 10; i++)
-                        {
-                            Application.DoEvents();
-                            Thread.Sleep(20);
-                        }
-
-                        Common.MainForm.Quit(false, false);
-                    });
+                    // Quit may stay open if preferences or recovery records cannot be saved.
+                    // Keep the tray accessible until shutdown has actually been accepted.
+                    Common.DoSomethingInUIThread(() => Common.MainForm.Quit(false, false));
                 }
                 else if (shiftDown || winDown)
                 {

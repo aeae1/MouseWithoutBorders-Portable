@@ -10,6 +10,36 @@ namespace MouseWithoutBorders.Core;
 // rename and address fields keep their own clipboard and keyboard behavior.
 internal static class FilePaste
 {
+    // Decide on the first physical key-down only. If the application saw it,
+    // it must also see every repeat and the key-up, even if a paste becomes
+    // available, a modifier changes, or the user switches windows meanwhile.
+    internal struct TriggerLatch
+    {
+        private int held, captured;
+        private static int Bit(int key) => key switch { 'V' => 1, (int)VK.INSERT => 2, _ => 0 };
+
+        internal bool Consume(int key, int flags, out bool first)
+        {
+            first = false;
+            int bit = Bit(key);
+            if (bit == 0 || (flags & (int)WM.LLKHF.INJECTED) != 0) return false;
+            bool handled = (captured & bit) != 0;
+            if ((flags & (int)WM.LLKHF.UP) != 0)
+            {
+                held &= ~bit;
+                captured &= ~bit;
+            }
+            else
+            {
+                first = (held & bit) == 0;
+                held |= bit;
+            }
+            return handled;
+        }
+
+        internal void Capture(int key) => captured |= Bit(key);
+    }
+
     internal static bool Chord(KEYBDDATA key, bool ctrl, bool shift, bool alt, bool win) =>
         !alt && !win && (key.dwFlags & (int)(WM.LLKHF.UP | WM.LLKHF.INJECTED | WM.LLKHF.ALTDOWN)) == 0 &&
         ((key.wVk == 'V' && ctrl && !shift) || (key.wVk == (int)VK.INSERT && shift && !ctrl));
