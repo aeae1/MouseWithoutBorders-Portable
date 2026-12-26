@@ -1,6 +1,6 @@
-# File transfers in Portable 1.2.5
+# File transfers in Mouse Without Borders Portable
 
-Use 1.2.5 on both PCs. Turn on **Share Clipboard** and **Allow file transfers** under **Settings → Other Options** on each PC. Choose **File Transfers** in the tray or on any Settings tab to restore the window.
+Use version 1.2.5 or later on both PCs to keep Explorer file copies local. Turn on **Share Clipboard** and **Allow file transfers** under **Settings → Other Options** on each PC. Choose **File Transfers** in the tray or on any Settings tab to restore the window.
 
 Select one or more files or folders in Explorer, drag them across the screen edge and release them on the other PC. You can drag in either direction. Right-click during the drag to cancel.
 

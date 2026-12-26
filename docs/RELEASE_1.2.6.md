@@ -8,7 +8,7 @@ If the pointer feels sluggish on one laptop, open **Settings → Network**. You 
 
 ## Reading the Network tab
 
-The graph covers the last 60 seconds. Match a line to the color beside a computer name. Click a connected PC’s row to highlight its line. Click the same row again to clear the highlight. You can also use **Tab** to reach a row and **Space** to select it.
+The graph covers the last 60 seconds. Match a line to the color beside a computer name. Click a PC’s row to highlight its line once it has timing data. Click the same row again to clear the highlight. You can also use **Tab** to reach a row and **Space** to select it.
 
 | Reading | What it means |
 | --- | --- |
