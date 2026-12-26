@@ -4,9 +4,11 @@ This file is the working map for modification of the `main` product branch. A fe
 
 ## Current stable baseline
 
-[Portable 1.2.4](RELEASE_1.2.4.md) adds a local tray indicator and recent connection history. The tray reads the hub’s authenticated route snapshot. Only the color change on final disconnect has a grace period. Switching can arm a live clipboard selection, while requesting and accepting it require separate actions. The wire format is unchanged.
+[Portable 1.2.5](RELEASE_1.2.5.md) shares text and images through the clipboard. Files and folders cross PCs through drag and drop. The helper checks for a Windows file selection before reading text or bitmap previews. For local-only formats it sends just the clipboard sequence number to invalidate any delayed copy. The helper still passes explicit OLE drags through its drag handlers.
 
-Verify a laptop sleeping and reconnecting with and without another PC still online. Compare the live hover list against the delayed color. Test a short reconnect and a sustained disconnect, including after locking and unlocking. Check local and remote paste, replacement and cancellation in Explorer, text and search fields, and on the desktop. Repeat with a minimized transfer window and both settings for automatic folder opening.
+Large clipboard data and legacy single-file drops share a socket. Only text and image headers are valid for an ordinary clipboard request. Preserve the original action across the handshake, including the reverse push path. Ignore older file-list announcements and reject a file header on the ordinary clipboard path before creating a transfer. Keep the existing drag protocol and durable recovery journal intact.
+
+On two PCs, copy files and folders, switch screens both ways, and check that local paste still works and no new file or transfer appears. Test text, screenshots and large images, then drag a file and a folder in each direction. Check both settings for opening Explorer, minimize and reopen File Transfers, and repeat after lock, sleep and reconnect. Compare the live tray hover list with the brief delay before the icon changes color on final disconnect.
 
 The single Windows x64 EXE includes the .NET 10 desktop runtime. The [transfer guide](FILE_TRANSFERS.md) explains folder groups, undo history and recovery. Windows CI checks host and clipboard helper startup, helper recovery, OLE file capture at a screen edge, and bidirectional frame exchange with 1.1.1, 1.2.0 and 1.2.1 in separate load contexts. For local interop tests, set `MWB_COMPAT_DLL`, `MWB_COMPAT_120_DLL` and `MWB_COMPAT_121_DLL` to the corresponding previously built application DLLs. Use two Windows desktops for physical input, sleep/wake and actual Explorer drop tests.
 
@@ -31,7 +33,7 @@ Unless a change is explicitly intentional, preserve these behaviors:
 
 1. MWB network protocol and packet structures.
 2. Clipboard text/image sharing.
-3. File copy/paste and drag/drop transfer behavior.
+3. Local Explorer copy/paste and cross-PC drag-and-drop transfers.
 4. Machine matrix behavior and connection discovery.
 5. Normal-desktop operation without an installed Windows service.
 6. Named IPC/event strings used by current PowerToys MWB.
@@ -129,7 +131,7 @@ Keyboard shortcuts are opt-in through the persisted `KeyboardShortcutsEnabled` m
 
 Easy Mouse is not itself a keyboard shortcut. The portable UI presents it in Other Options as **Switch computers at screen edge**, enabled by default, with Always, Hold Ctrl, and Hold Shift activation choices. Its optional toggle hotkey remains in Keyboard Shortcuts and is subject to the master switch. Preserve the engine's `EasyMouseOption.Enable`, `Ctrl`, `Shift`, and `Disable` values when translating between the checkbox/activation selector and persisted settings.
 
-Do not depend on tooltips to explain disabled WinForms controls; disabled controls do not normally receive the hover events needed to show them. The portable form hides the deprecated `Use Key Mappings` checkbox because its setting and handler are disconnected. The unavailable sign-in/Ctrl+Alt+Del controls are hidden entirely. The portable ShowBackgroundNotifications preference defaults to false independently of the old clipboard and network flag. Only the tray can show optional background status messages. The removed legacy subnet-prefix checkbox no longer affects unmanaged portable connections; explicit managed policy remains enforced. Allow file transfers has a tooltip explaining drag/drop, clipboard file copying, and its dependency. Enabled parent controls provide hover help for disabled options. Disabling Share Clipboard disables that control while preserving its saved choice. Opening Settings must not alter it.
+Do not depend on tooltips to explain disabled WinForms controls; disabled controls do not normally receive the hover events needed to show them. The portable form hides the deprecated `Use Key Mappings` checkbox because its setting and handler are disconnected. The unavailable sign-in/Ctrl+Alt+Del controls are hidden entirely. The portable ShowBackgroundNotifications preference defaults to false independently of the old clipboard and network flag. Only the tray can show optional background status messages. The removed legacy subnet-prefix checkbox no longer affects unmanaged portable connections; explicit managed policy remains enforced. The Allow file transfers tooltip explains drag and drop and its Share Clipboard dependency. Enabled parent controls provide hover help for disabled options. Disabling Share Clipboard disables that control while preserving its saved choice. Opening Settings must not alter it.
 
 The portable build intentionally excludes the legacy one-minute security-key enforcement block. User-chosen keys are valid indefinitely; the app must not reopen Settings, close sockets, or display expiry/regeneration nags merely because a key is old or manually chosen.
 
@@ -208,7 +210,7 @@ See [RC6_TRANSFERS.md](RC6_TRANSFERS.md) for the current fork protocol, bounded 
 
 ## RC8 transfer preferences
 
-`DefaultReceivingFolder` defaults to an empty string (resolve Desktop/MouseWithoutBorders on this PC at drop time). `AutoCloseTransferWindow` defaults to true. Both live in the existing preferences document and survive self-install. These are local preferences, not peer-synchronized transfer commands. Choosing a folder validates a local absolute path, directory identities, and write access using a temporary probe that deletes on close. A custom folder that disappears fails clearly; never silently redirect or recreate it. Existing transfers retain their recorded destination. Explorer targets take precedence. The new folder preference applies to durable drag/drop, not legacy clipboard file copying.
+`DefaultReceivingFolder` defaults to an empty string (resolve Desktop/MouseWithoutBorders on this PC at drop time). `AutoCloseTransferWindow` defaults to true. Both live in the existing preferences document and survive self-install. These are local preferences, not peer-synchronized transfer commands. Choosing a folder validates a local absolute path, directory identities, and write access using a temporary probe that deletes on close. A custom folder that disappears fails clearly; never silently redirect or recreate it. Existing transfers retain their recorded destination. Explorer targets take precedence. The folder preference applies to durable drag-and-drop transfers.
 
 Automatic closing is checked live by TransferCenter after the existing completion/cleanup predicate. Turning it off keeps finished rows visible; an explicit close still confirms cancellation and waits for cleanup. Errors remain visible in either mode.
 

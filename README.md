@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest/download/MouseWithoutBorders.exe"><strong>Download MouseWithoutBorders.exe for Windows x64</strong></a><br>
-  Version 1.2.4 · One EXE · .NET 10 included<br>
+  Version 1.2.5 · One EXE · .NET 10 included<br>
   <a href="#getting-started">Setup</a> ·
   <a href="#everyday-use">Everyday use</a> ·
   <a href="#updating">Updating</a> ·
@@ -70,7 +70,7 @@ Once you see **Connected**, move the pointer through the shared edge. Move it ba
 ## Everyday use
 
 - **Switch and type.** Move to the other screen, click in a document, and start typing. You can start from either PC.
-- **Copy and paste.** Copy text or an image with **Ctrl+C**, move to the other PC, and press **Ctrl+V**.
+- **Copy and paste.** Copy text or take a screenshot, move to the other PC, and press **Ctrl+V**.
 - **Jump back home.** If you’d like a shortcut, enable **Return to this PC** in **Settings → Other Options**. Press **Ctrl+Alt+Home** on that keyboard to bring control back.
 
 ### Check which PCs are connected
@@ -92,7 +92,7 @@ Right-click the tray icon for **Settings**, **File Transfers**, **About**, or **
 
 Drag a file or folder across the screen edge and drop it into an open File Explorer folder. Drop it elsewhere to use the receiving PC’s default folder, initially `Desktop\MouseWithoutBorders`. The original stays where it was.
 
-Prefer the keyboard? Copy a folder or several files, switch PCs and press **Ctrl+V** in an Explorer file list or on the desktop within 30 seconds. Review the receiving folder and choose **Receive**. To pick a specific folder in Explorer, drag the selection there instead.
+Files you copy in Explorer stay on that PC, even when you move the pointer to another screen. For example, you can paste a screenshot across PCs. To send a saved PNG, drag it over.
 
 <p align="center">
   <a href="docs/images/file-transfers.png"><img src="docs/images/file-transfers.png" width="760" alt="File Transfers showing outgoing and incoming folders, progress, Open and Clear actions on completed files, and Undo clear"></a>
@@ -127,7 +127,9 @@ Check **Settings → About → Check for updates** or visit [GitHub Releases](ht
 - For a **portable copy**, replace only `MouseWithoutBorders.exe` in its existing folder.
 - For an **installed copy**, run the new EXE from a different folder, choose **Install for me**, and select the existing installation folder.
 
-You can update one PC at a time. Leave each PC’s `MouseWithoutBorders.prefs.json` and recovery files in place. The preferences contain that PC’s identity and shared key.
+You can update one PC at a time. Update them all to keep file copies local across your setup. [Where to find temporary copies from earlier versions](docs/RELEASE_1.2.5.md#old-clipboard-copies).
+
+Leave each PC’s `MouseWithoutBorders.prefs.json` and recovery files in place. The preferences contain that PC’s identity and shared key.
 
 ## About this project
 

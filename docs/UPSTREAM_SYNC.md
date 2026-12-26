@@ -38,6 +38,7 @@ Do not overwrite these choices during a future sync:
 
 - one distributed `MouseWithoutBorders.exe` rather than app, helper, and service executables;
 - the clipboard helper runs as a hidden mode of the same EXE;
+- since 1.2.5, share only clipboard text and images and keep file transfers drag-and-drop only;
 - `MouseWithoutBorders.prefs.json` lives beside the EXE;
 - first launch offers portable use or a per-user self-install;
 - an already-configured portable copy can install itself later and move its prefs safely;
