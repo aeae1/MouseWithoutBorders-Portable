@@ -4,7 +4,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -286,11 +285,12 @@ namespace MouseWithoutBorders
 
                     ByteArrayOrString? data = null;
 
-                    if (ClipboardMMHelper.ContainsText())
+                    var content = ClipboardMMHelper.ShareableContent();
+                    if (content == ClipboardMMHelper.SharedContent.Text)
                     {
                         data = GetClipboardText();
                     }
-                    else if (ClipboardMMHelper.ContainsImage())
+                    else if (content == ClipboardMMHelper.SharedContent.Image)
                     {
                         using MemoryStream ms = new();
                         using Image im = ClipboardMMHelper.GetImage();
@@ -320,54 +320,20 @@ namespace MouseWithoutBorders
                         {
                             SendLog("ClipboardMMHelper image (GetImage) is null.");
                         }
-
-                    }
-                    else if (ClipboardMMHelper.ContainsFileDropList())
-                    {
-                        StringCollection files = ClipboardMMHelper.GetFileDropList();
-
-                        if (files != null)
-                        {
-                            if (files.Count > 0)
-                            {
-                                var paths = new string[files.Count];
-                                files.CopyTo(paths, 0);
-                                try { remoteClipboardHelper.PublishFiles(paths, sequence); }
-                                catch (Exception error) { SendLog("Clipboard files: " + error.Message); }
-                                return;
-                            }
-                            else
-                            {
-                                SendLog("GetFileDropList returned no file.");
-                            }
-                        }
-                        else
-                        {
-                            SendLog("GetFileDropList returned null.");
-                        }
-                    }
-                    else
-                    {
-                        SendLog("ClipboardMMHelper does not have text/image/file data.");
-                        return;
                     }
 
-                    if (data != null)
+                    // A retry can pump a newer clipboard message. Never re-publish
+                    // the stale selection after the newer one has been processed.
+                    if (lastSequence != sequence) return;
+                    try
                     {
-                        try
-                        {
-                            remoteClipboardHelper.PublishCopy((ByteArrayOrString)data, sequence);
-                        }
-                        catch (Exception ex)
-                        {
-                            EventLogger.LogEvent("WM_DRAWCLIPBOARD: " + ex.Message, EventLogEntryType.Error);
-                            QuitDueToCommunicationError();
-                        }
-
+                        if (data.HasValue) remoteClipboardHelper.PublishCopy(data.Value, sequence);
+                        else remoteClipboardHelper.InvalidateCopy(sequence);
                     }
-                    else
+                    catch (Exception ex)
                     {
-                        SendLog("Null clipboard data returned. See previous messages (if any) for more information.");
+                        EventLogger.LogEvent("WM_DRAWCLIPBOARD: " + ex.Message, EventLogEntryType.Error);
+                        QuitDueToCommunicationError();
                     }
 
                     break;

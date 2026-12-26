@@ -224,7 +224,6 @@ internal static class Event
         target != ID.NONE && target != ID.ALL && (target == local || (canSwitch && connected(target)));
 
     // Both edge switches and direct keyboard switches take the same path.
-    // Recovery (e.g. a departing peer) never prompts for a clipboard copy.
     internal static void CompleteSwitch(ID previous, ID target, bool handoff)
     {
         if (previous != target && previous != Common.MachineID && previous != ID.NONE && previous != ID.ALL)
@@ -233,10 +232,8 @@ internal static class Event
         }
 
         Common.DesMachineID = target;
-        if (previous != target) Clipboard.DisarmFilePaste();
         if (!handoff || previous == target) return;
         Clipboard.HasSwitchedMachineSinceLastCopy = true;
-        if (target == Common.MachineID) Clipboard.ArmFilePaste(previous);
         HandoffClipboard(target, Common.MachineID, ReceiveClipboard, static peer => Common.SendPackage(peer, PackageType.MachineSwitched));
         _ = Interlocked.Increment(ref Common.switchCount);
     }
@@ -254,7 +251,7 @@ internal static class Event
             Common.GetTick() - Clipboard.clipboardCopiedTime < Clipboard.BIG_CLIPBOARD_DATA_TIMEOUT)
         {
             Clipboard.clipboardCopiedTime = 0;
-            Clipboard.GetRemoteClipboard("PrepareToSwitchToMachine");
+            Clipboard.GetRemoteClipboard(ClipboardPostAction.Other);
         }
     }
 

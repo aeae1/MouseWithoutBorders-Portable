@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.Windows.Forms;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using MouseWithoutBorders.Core;
-using Window = System.Windows.Forms.Form;
 
 namespace MouseWithoutBorders.UnitTests.Core;
 
@@ -177,34 +176,5 @@ public sealed class TransferDialogTests
             Assert.IsFalse(TransferDialogs.Active);
         }
         finally { DurableTransfers.ResetAfterTests(); folder.Delete(true); }
-    });
-
-    [DataTestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public Task ClipboardConsentWaitsForModalExitAndRechecksTheOffer(bool expire) => OnSta(() =>
-    {
-        using var ui = new Window();
-        _ = ui.Handle;
-        int uiThread = Environment.CurrentManagedThreadId, promptedOn = 0;
-        bool valid = true, queued = false;
-        Task? pending = null;
-        TransferDialogs.Show(_ =>
-        {
-            pending = Task.Run(() => TransferDialogs.DispatchAsync(ui,
-                () =>
-                {
-                    if (Environment.CurrentManagedThreadId == uiThread) queued = true;
-                    return Volatile.Read(ref valid);
-                },
-                () => promptedOn = Environment.CurrentManagedThreadId));
-            PumpUntil(() => queued);
-            Assert.AreEqual(0, promptedOn);
-            if (expire) Volatile.Write(ref valid, false);
-            return DialogResult.Cancel;
-        });
-        PumpUntil(() => pending!.IsCompleted);
-        pending!.GetAwaiter().GetResult();
-        Assert.AreEqual(expire ? 0 : uiThread, promptedOn);
     });
 }

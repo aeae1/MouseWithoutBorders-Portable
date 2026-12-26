@@ -124,24 +124,7 @@ internal sealed class HeldInput
 {
     private readonly Dictionary<int, KEYBDDATA> keys = new();
     private readonly Dictionary<int, MOUSEDATA> buttons = new();
-    private FilePaste.TriggerLatch pasteKeys;
 
-    // Match only this peer's modifiers. Consume repeats and the corresponding
-    // up even after Ctrl/Shift is released or the clipboard changes.
-    internal bool ConsumePaste(DATA p, ID peer, Func<ID, bool> paste)
-    {
-        if (p.Src != peer) return false;
-        if (pasteKeys.Consume(p.Kd.wVk, p.Kd.dwFlags, out bool first)) return true;
-        if (!first || p.Des == ID.ALL || keys.ContainsKey(p.Kd.wVk)) return false;
-        bool Down(VK key) => keys.ContainsKey((int)key);
-        if (!FilePaste.Chord(p.Kd,
-                Down(VK.LCONTROL) || Down(VK.RCONTROL) || Down(VK.CONTROL),
-                Down(VK.LSHIFT) || Down(VK.RSHIFT) || Down(VK.SHIFT),
-                Down(VK.LMENU) || Down(VK.RMENU) || Down(VK.MENU),
-                Down(VK.LWIN) || Down(VK.RWIN)) || !paste(peer)) return false;
-        pasteKeys.Capture(p.Kd.wVk);
-        return true;
-    }
     internal static int Button(MOUSEDATA m) => m.dwFlags switch
     {
         WM.WM_LBUTTONDOWN or WM.WM_LBUTTONUP => 1,
@@ -174,7 +157,6 @@ internal sealed class HeldInput
 
     internal void Clear()
     {
-        pasteKeys = default;
         keys.Clear();
         buttons.Clear();
         source = null;
@@ -182,7 +164,6 @@ internal sealed class HeldInput
 
     internal void Release(Action<KEYBDDATA> keyUp, Action<MOUSEDATA> buttonUp)
     {
-        pasteKeys = default;
         source = null;
         List<Exception> errors = null;
         foreach (var button in buttons.Values)

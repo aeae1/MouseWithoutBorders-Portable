@@ -28,16 +28,12 @@ internal partial class FrmScreen
         var transfers = new ToolStripMenuItem("File Transfers");
         transfers.Click += (_, _) => TransferCenter.Review();
         MainMenu.Items.Add(transfers);
-        var receive = new ToolStripMenuItem("Receive copied items…") { Visible = false };
-        receive.Click += (_, _) => Core.Clipboard.TryPasteFiles();
         MainMenu.Opening += (_, _) =>
         {
             int paused = DurableTransfers.PausedCount;
             transfers.Text = TransferCenter.HasTransferWarning ? "File Transfers (needs attention)" :
                 paused > 0 ? $"File Transfers ({paused} paused)" : "File Transfers";
-            receive.Visible = Core.Clipboard.CanPasteFiles;
         };
-        MainMenu.Items.Add(receive);
         var received = new ToolStripMenuItem("Open last received folder") { Visible = false };
         received.Click += (_, _) => TransferExplorer.Open(new TransferLocation(TransferExplorer.LastFolder), this);
         MainMenu.Opening += (_, _) => received.Visible = TransferExplorer.LastFolder != null;

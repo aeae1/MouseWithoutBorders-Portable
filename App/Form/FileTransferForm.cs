@@ -9,8 +9,8 @@ using MouseWithoutBorders.Core;
 
 namespace MouseWithoutBorders;
 
-// Preserve the clipboard callers' UI-thread entry point. Clipboard transfers
-// share the transfer center's lifetime, commands and countdown.
+// Legacy drags use the clipboard socket. Their file sessions share the
+// transfer center's lifetime, commands and countdown with durable jobs.
 internal static class FileTransferForm
 {
     internal static void ShowTransfer(FileTransferSession session) => ShowTransfers(new[] { session });
@@ -37,7 +37,7 @@ internal static class FileTransferForm
     }
 }
 
-// Present clipboard transfers through the same row controls as queued jobs.
+// Present legacy drops through the same row controls as queued jobs.
 // These local snapshots are never journaled, sent or passed to queue commands.
 internal sealed class ClipboardTransfers
 {
@@ -47,7 +47,6 @@ internal sealed class ClipboardTransfers
         internal TransferLocation Location;
         internal FileTransferSession Live;
         internal bool Finished, Succeeded, CanCancel, Linked;
-        internal bool CanCopy => Row.State == "Saved · Copy again" && Location.Selection != null;
 
         internal Entry(FileTransferSession session)
         {
@@ -73,16 +72,6 @@ internal sealed class ClipboardTransfers
             CanCancel = !Linked && snapshot.CanCancel;
             Succeeded = snapshot.Succeeded;
             if (clean) Live = null;
-        }
-
-        internal void CopyAgain()
-        {
-            if (!CanCopy) return;
-            if (!Core.Clipboard.CopySavedFile(Location.Selection))
-                throw new InvalidOperationException("The file could not be copied to the clipboard. Open the folder to check that it is still available.");
-            Live?.MarkAsCopied();
-            Succeeded = true;
-            Row.State = "Ready to paste";
         }
     }
 
@@ -120,8 +109,7 @@ internal sealed class ClipboardTransfers
     }
 
     // Once cleanup has finished an entry is already a detached display
-    // snapshot. Returning it to the retained set cannot restart a batch,
-    // reopen Explorer or republish a staged file to the clipboard.
+    // snapshot. Restoring it cannot restart a batch or reopen Explorer.
     internal void Restore(Entry entry)
     {
         if (entry.Finished && entry.Live == null && Entries.TryAdd(entry.Row.Id, entry))
@@ -147,7 +135,7 @@ internal sealed class ClipboardTransfers
         foreach (var batch in batches.Where(b => b.All(s => s.CleanupCompleted.IsCompleted)).ToArray())
         {
             batches.Remove(batch);
-            if (batch.All(s => s.Snapshot.Succeeded && !s.Sending))
+            if (batch.All(s => s.Snapshot.Succeeded && !s.Sending && s.RevealOnReceive))
                 foreach (var group in batch.GroupBy(s => s.Location.Folder, StringComparer.OrdinalIgnoreCase))
                     TransferExplorer.Received(TransferLocation.Shared(group.Select(s => s.Location).ToArray()), owner);
         }

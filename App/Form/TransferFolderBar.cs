@@ -9,7 +9,7 @@ using MouseWithoutBorders.Core;
 
 namespace MouseWithoutBorders;
 
-internal readonly record struct TransferLocation(string Folder, string Selection = null, bool Sending = false, bool Staging = false)
+internal readonly record struct TransferLocation(string Folder, string Selection = null, bool Sending = false)
 {
     internal bool Available => !string.IsNullOrWhiteSpace(Folder) && Path.IsPathFullyQualified(Folder);
 
@@ -34,7 +34,7 @@ internal readonly record struct TransferLocation(string Folder, string Selection
         if (locations.Length == 0) return default;
         var first = locations[0];
         if (locations.Length == 1) return first;
-        return locations.All(item => item.Sending == first.Sending && item.Staging == first.Staging &&
+        return locations.All(item => item.Sending == first.Sending &&
             string.Equals(item.Folder, first.Folder, StringComparison.OrdinalIgnoreCase))
             ? first with { Selection = null } : default;
     }
@@ -114,10 +114,10 @@ internal sealed class TransferFolderBar : TableLayoutPanel
         SuspendLayout();
         try
         {
-            BackColor = location.Staging ? palette.Surface : palette.Tint(location.Sending);
+            BackColor = palette.Tint(location.Sending);
             ForeColor = palette.Text;
-            caption.ForeColor = glyph.ForeColor = count.ForeColor = location.Staging ? palette.Secondary : location.Sending ? palette.Blue : palette.Green;
-            caption.Text = location.Sending ? "Source folder" : location.Staging ? "Clipboard copy in" : "Receiving folder";
+            caption.ForeColor = glyph.ForeColor = count.ForeColor = location.Sending ? palette.Blue : palette.Green;
+            caption.Text = location.Sending ? "Source folder" : "Receiving folder";
             glyph.Sending = location.Sending;
             glyph.Invalidate();
             path.Text = location.Folder;

@@ -22,7 +22,7 @@ internal static class TransferExplorer
 
     internal static void Received(TransferLocation location, Control owner)
     {
-        if (!location.Available || location.Sending || location.Staging) return;
+        if (!location.Available || location.Sending) return;
         LastFolder = location.Folder;
         if (!Setting.Values.OpenReceivedFolder || owner.IsDisposed || !owner.IsHandleCreated) return;
         owner.BeginInvoke(new Action(() =>

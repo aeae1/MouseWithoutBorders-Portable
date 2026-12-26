@@ -123,13 +123,13 @@ internal sealed class TransferRoute : Control
         SetStyle(ControlStyles.ResizeRedraw, true);
     }
 
-    internal void Display(string peer, bool sending, bool staging, string counts, TransferTheme palette)
+    internal void Display(string peer, bool sending, string counts, TransferTheme palette)
     {
-        var next = (sending ? "Outgoing" : staging ? "Temporary" : "Incoming") + "  ·  " + counts + "  →";
+        var next = (sending ? "Outgoing" : "Incoming") + "  ·  " + counts + "  →";
         string a = sending ? "This PC" : peer, b = sending ? peer : "This PC";
         if (caption == next && from == a && to == b && theme == palette) return;
         from = a; to = b; caption = next; theme = palette;
-        accent = staging ? palette.Secondary : sending ? palette.Blue : palette.Green;
+        accent = sending ? palette.Blue : palette.Green;
         AccessibleName = from + " to " + to + ", " + caption;
         Invalidate();
     }

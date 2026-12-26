@@ -3,15 +3,9 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
-using System.Collections;
-using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Drawing;
-using System.IO;
 using System.IO.Pipes;
-using System.Linq;
-using Microsoft.Win32.SafeHandles;
-using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
@@ -30,7 +24,6 @@ using MouseWithoutBorders.Class;
 using SystemClipboard = System.Windows.Forms.Clipboard;
 #if !MM_HELPER
 using Clipboard = MouseWithoutBorders.Core.Clipboard;
-using Thread = MouseWithoutBorders.Core.Thread;
 #endif
 
 namespace MouseWithoutBorders
@@ -128,9 +121,8 @@ namespace MouseWithoutBorders
         void SendDragFiles(string[] fileNames);
         void CaptureRemoteDrag(int ticket, string[] paths);
 
-        void SendClipboardData(ByteArrayOrString data, bool isFilePath);
         void PublishCopy(ByteArrayOrString data, uint sequence);
-        void PublishFiles(string[] paths, uint sequence);
+        void InvalidateCopy(uint sequence);
     }
 
 #if !MM_HELPER
@@ -172,31 +164,15 @@ namespace MouseWithoutBorders
             SendDragFiles(new[] { fileName });
         }
 
-        public void SendClipboardData(ByteArrayOrString data, bool isFilePath)
-        {
-            if (isFilePath && (!data.IsString || !LocalSelection.Valid(new[] { data.GetString() }))) return;
-            _ = Clipboard.CheckClipboardEx(data, isFilePath);
-        }
-
         public void PublishCopy(ByteArrayOrString data, uint sequence)
         {
-            if (!Clipboard.IsOurWrite(sequence)) SendClipboardData(data, false);
+            if (!Clipboard.IsOurWrite(sequence)) _ = Clipboard.CheckClipboardEx(data);
         }
 
-        public void PublishFiles(string[] paths, uint sequence)
+        public void InvalidateCopy(uint sequence)
         {
-            try
-            {
-                if (Clipboard.IsOurWrite(sequence)) return;
-                if (!LocalSelection.Valid(paths))
-                {
-                    Clipboard.ClearOldOffer();
-                    return;
-                }
-                if (paths.Length == 1 && !Directory.Exists(paths[0])) _ = Clipboard.CheckClipboardEx(paths[0], true);
-                else Clipboard.OfferFiles(paths);
-            }
-            catch (Exception e) { Logger.Log(e); }
+            if (sequence == Clipboard.GetClipboardSequenceNumber() && !Clipboard.IsOurWrite(sequence))
+                Clipboard.ClearOldOffer();
         }
     }
 #endif
@@ -449,26 +425,27 @@ namespace MouseWithoutBorders
             }
         }
 
-        public static bool ContainsFileDropList()
-        {
-            bool rv = false;
+        internal enum SharedContent { LocalOnly, Text, Image }
 
+        internal static SharedContent ShareableContent()
+        {
             try
             {
-                rv = IpcChannelHelper.Retry(nameof(SystemClipboard.ContainsFileDropList), () => { return SystemClipboard.ContainsFileDropList(); }, (log) => Log(log));
+                return IpcChannelHelper.Retry(nameof(ShareableContent), () =>
+                {
+                    // A shell selection can also expose its names or a bitmap preview.
+                    // Never read its paths or fall through to a secondary format.
+                    if (SystemClipboard.ContainsFileDropList()) return SharedContent.LocalOnly;
+                    if (SystemClipboard.ContainsText()) return SharedContent.Text;
+                    return SystemClipboard.ContainsImage() ? SharedContent.Image : SharedContent.LocalOnly;
+                }, Log);
             }
-            catch (ExternalException e)
+            catch (Exception e) when (e is ExternalException or ThreadStateException)
             {
                 Log(e);
                 ReHookClipboard();
+                return SharedContent.LocalOnly;
             }
-            catch (ThreadStateException e)
-            {
-                Log(e);
-                ReHookClipboard();
-            }
-
-            return rv;
         }
 
         public static bool ContainsImage()
@@ -478,50 +455,6 @@ namespace MouseWithoutBorders
             try
             {
                 rv = IpcChannelHelper.Retry(nameof(SystemClipboard.ContainsImage), () => { return SystemClipboard.ContainsImage(); }, (log) => Log(log));
-            }
-            catch (ExternalException e)
-            {
-                Log(e);
-                ReHookClipboard();
-            }
-            catch (ThreadStateException e)
-            {
-                Log(e);
-                ReHookClipboard();
-            }
-
-            return rv;
-        }
-
-        public static bool ContainsText()
-        {
-            bool rv = false;
-
-            try
-            {
-                rv = IpcChannelHelper.Retry(nameof(SystemClipboard.ContainsText), () => { return SystemClipboard.ContainsText(); }, (log) => Log(log));
-            }
-            catch (ExternalException e)
-            {
-                Log(e);
-                ReHookClipboard();
-            }
-            catch (ThreadStateException e)
-            {
-                Log(e);
-                ReHookClipboard();
-            }
-
-            return rv;
-        }
-
-        public static StringCollection GetFileDropList()
-        {
-            StringCollection rv = null;
-
-            try
-            {
-                rv = IpcChannelHelper.Retry(nameof(SystemClipboard.GetFileDropList), () => { return SystemClipboard.GetFileDropList(); }, (log) => Log(log));
             }
             catch (ExternalException e)
             {

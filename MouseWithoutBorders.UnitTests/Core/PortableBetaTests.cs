@@ -1,6 +1,7 @@
 // Licensed under the MIT license.
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using MouseWithoutBorders.Core;
+using WindowsClipboard = System.Windows.Forms.Clipboard;
 
 namespace MouseWithoutBorders.UnitTests.Core;
 
@@ -10,7 +11,9 @@ public sealed class PortableBetaTests
     public sealed class ClipboardTarget
     {
         internal readonly TaskCompletionSource<string> Received = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource<uint> Invalidated = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public void PublishCopy(ByteArrayOrString data, uint sequence) => Received.TrySetResult(sequence + "/" + data.GetString());
+        public void InvalidateCopy(uint sequence) => Invalidated.TrySetResult(sequence);
     }
 
     [TestMethod]
@@ -32,10 +35,53 @@ public sealed class PortableBetaTests
         var proxy = StreamJsonRpc.JsonRpc.Attach<IClipboardHelper>(sender);
         try
         {
+            proxy.InvalidateCopy(72);
+            Assert.AreEqual(72u, await target.Invalidated.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.IsFalse(target.Received.Task.IsCompleted);
             proxy.PublishCopy("Äλ — sample", 73);
             Assert.AreEqual("73/Äλ — sample", await target.Received.Task.WaitAsync(TimeSpan.FromSeconds(5)));
         }
         finally { (proxy as IDisposable)?.Dispose(); }
+    }
+
+    [STATestMethod]
+    [DoNotParallelize]
+    public void HostedWindowsKeepsShellSelectionsLocalEvenWithTextAndImagePreviews()
+    {
+        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
+            Environment.GetEnvironmentVariable("MWB_EXPLORER_SMOKE") != "github-hosted" ||
+            System.Diagnostics.Process.GetCurrentProcess().SessionId != Class.NativeMethods.WTSGetActiveConsoleSessionId())
+            Assert.Inconclusive("Requires a disposable hosted Windows desktop.");
+
+        var temp = Directory.CreateTempSubdirectory("MWB local ");
+        try
+        {
+            var path = Path.Combine(temp.FullName, "café 東京.png");
+            using var bitmap = new System.Drawing.Bitmap(2, 2);
+            bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+            WindowsClipboard.SetFileDropList(new() { path });
+            Assert.AreEqual(ClipboardMMHelper.SharedContent.LocalOnly, ClipboardMMHelper.ShareableContent());
+            Assert.AreEqual(path, WindowsClipboard.GetFileDropList()[0]);
+
+            var selection = new System.Windows.Forms.DataObject();
+            selection.SetFileDropList(new() { path, temp.FullName });
+            selection.SetText("preview");
+            selection.SetImage(bitmap);
+            WindowsClipboard.SetDataObject(selection, true);
+            Assert.IsTrue(WindowsClipboard.ContainsText() && WindowsClipboard.ContainsImage());
+            Assert.AreEqual(ClipboardMMHelper.SharedContent.LocalOnly, ClipboardMMHelper.ShareableContent());
+            CollectionAssert.AreEqual(new[] { path, temp.FullName }, WindowsClipboard.GetFileDropList());
+
+            WindowsClipboard.SetText("shared text");
+            Assert.AreEqual(ClipboardMMHelper.SharedContent.Text, ClipboardMMHelper.ShareableContent());
+            WindowsClipboard.SetImage(bitmap);
+            Assert.AreEqual(ClipboardMMHelper.SharedContent.Image, ClipboardMMHelper.ShareableContent());
+        }
+        finally
+        {
+            WindowsClipboard.Clear();
+            temp.Delete(true);
+        }
     }
 
     [TestMethod]

@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Windows.Forms;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using MouseWithoutBorders.Core;
+using Setting = MouseWithoutBorders.Class.Setting;
 using NativeMethods = MouseWithoutBorders.Class.NativeMethods;
 using Thread = System.Threading.Thread;
 
@@ -25,6 +26,31 @@ public sealed class TransferWindowTests
         thread.Start();
         await done.Task.WaitAsync(TimeSpan.FromSeconds(20));
     }
+
+    // These sessions complete with test paths. Never launch real Explorer
+    // or overwrite the user's preference to exercise the receiving UI.
+    private static Task OnStaWithoutExplorer(Action test) => OnSta(() =>
+    {
+        var original = Setting.Values;
+        var last = TransferExplorer.LastFolder;
+        var temp = Directory.CreateTempSubdirectory("MWB-drops-");
+        try
+        {
+            var path = Path.Combine(temp.FullName, "prefs.json");
+            PortableApplication.SaveInitialSettings(path, PortableApplication.AppModePortable);
+            Setting.Values = new MouseWithoutBorders.Class.Settings(
+                new Microsoft.PowerToys.Settings.UI.Library.SettingsUtils(path), false);
+            Setting.Values.SetOpenReceivedFolder(false);
+            test();
+        }
+        finally
+        {
+            Setting.Values = original;
+            TransferExplorer.ForgetLastFolder();
+            if (last != null) TransferExplorer.RestoreLastFolder(last);
+            temp.Delete(true);
+        }
+    });
 
     private static void Pump()
     {
@@ -325,7 +351,7 @@ public sealed class TransferWindowTests
     [TestMethod]
     public async Task UndoRestoresTheLastClearAsOneActionWithoutRequeuingOrOpeningAnything()
     {
-        await OnSta(() =>
+        await OnStaWithoutExplorer(() =>
         {
             var dir = Directory.CreateTempSubdirectory("MWB-undo");
             try
@@ -344,9 +370,9 @@ public sealed class TransferWindowTests
                     confirmClear: () => { prompts++; return true; }, openFile: opened.Add);
                 window.Show();
                 using var clip = new FileTransferSession("Note.txt", 4, false);
-                string staged = Path.Combine(dir.FullName, "Note (1).txt");
-                File.WriteAllText(staged, "Note");
-                clip.Report(4); clip.FinishStaging(staged, published: false); clip.Dispose();
+                string received = Path.Combine(dir.FullName, "Note (1).txt");
+                File.WriteAllText(received, "Note");
+                clip.Report(4); clip.Complete(savedPath: received); clip.Dispose();
                 Assert.AreSame(window, TransferCenter.ShowClipboard(new[] { clip })); Pump();
                 string[] Names() => AllControls(window).Where(c => c.Name == "transferName" && c.Visible)
                     .Select(c => c.Text).ToArray();
@@ -362,8 +388,9 @@ public sealed class TransferWindowTests
                 var undo = ActionButton(window, "Undo clear");
                 undo.PerformClick(); Pump();
                 CollectionAssert.AreEqual(beforeBulk, Names(), "Undo must restore the whole bulk action and leave B cleared.");
-                Assert.IsTrue(ActionButton(window, "Copy again").Visible);
-                Assert.AreEqual(staged, AllControls(window).OfType<TransferFolderBar>().Single(b => b.Target.Staging).Target.Selection);
+                var restoredDrop = FileRow(window, "Note (1).txt");
+                CheckFinishedRow(restoredDrop);
+                Assert.AreEqual(received, restoredDrop.Controls.OfType<TransferFolderBar>().Single().Target.Selection);
                 undo.PerformClick(); Pump();
                 CollectionAssert.AreEqual(before, Names(), "The individual clear must restore B between its siblings.");
                 Assert.IsFalse(undo.Visible);
@@ -372,8 +399,8 @@ public sealed class TransferWindowTests
                 Assert.AreEqual(1, prompts);
                 CollectionAssert.AreEqual(checkpoint, File.ReadAllBytes(journal));
                 ItemButton(FileRow(window, "Note (1).txt"), "openTransferFile").PerformClick();
-                Assert.AreEqual(staged, opened.Single());
-                Assert.AreEqual("Note", File.ReadAllText(staged));
+                Assert.AreEqual(received, opened.Single());
+                Assert.AreEqual("Note", File.ReadAllText(received));
             }
             finally { DurableTransfers.ResetAfterTests(); dir.Delete(true); }
         });
@@ -580,12 +607,29 @@ public sealed class TransferWindowTests
     }
 
     [TestMethod]
-    public async Task ClipboardShowsStagingAndHonorsCountdownClicks()
+    public Task PaintCaptureLeavesLastReceivedFolderAlone() => OnStaWithoutExplorer(() =>
     {
-        await OnSta(() =>
+        TransferExplorer.ForgetLastFolder();
+        TransferExplorer.RestoreLastFolder(@"D:\Received");
+        using var owner = new Control();
+        using var capture = new FileTransferSession("Capture.png", 512, false) { RevealOnReceive = false };
+        var sessions = new ClipboardTransfers();
+        sessions.AddTransfers(new[] { capture });
+        capture.Report(512);
+        capture.Complete(savedPath: @"D:\Captures\Capture.png");
+        capture.Dispose();
+        sessions.RefreshProgress(owner);
+        Assert.IsTrue(sessions.Successful);
+        Assert.AreEqual(@"D:\Received", TransferExplorer.LastFolder);
+    });
+
+    [TestMethod]
+    public async Task LegacyDropShowsReceivingFolderAndHonorsCountdownClicks()
+    {
+        await OnStaWithoutExplorer(() =>
         {
             using var session = new FileTransferSession("Report.txt", 512, false);
-            session.SetReceivingFolder(@"C:\Users\Test\AppData\Local\MouseWithoutBorders\Clipboard", staging: true);
+            session.SetReceivingFolder(@"D:\Reports");
             bool enabled = false;
             var opened = new List<string>();
             using var form = new TransferCenter(autoCloseFinished: () => enabled, confirmClear: () => false, openFile: opened.Add);
@@ -600,10 +644,12 @@ public sealed class TransferWindowTests
             enabled = true; Pump();
             Assert.IsTrue(timer.Visible);
             var location = AllControls(form).OfType<TransferFolderBar>().Single(b => b.Visible);
-            Assert.IsTrue(location.Target.Staging && location.Visible);
+            Assert.AreEqual(@"D:\Reports", location.Target.Folder);
+            Assert.AreEqual(location.Target.Folder, TransferExplorer.LastFolder);
+            Assert.IsTrue(location.Controls.OfType<Label>().Any(c => c.Text == "Receiving folder"));
             StringAssert.EndsWith(location.Target.Selection, "Report (1).txt");
             Assert.AreEqual("Report (1).txt", session.DisplayName);
-            Preview(form, "clipboard");
+            Preview(form, "legacy-drop");
             Click(location.Controls["openTransferFolder"]!);
             Assert.IsFalse(timer.ShouldClose(true, Environment.TickCount64 + 15000));
             Assert.IsFalse(timer.Visible);
@@ -767,7 +813,7 @@ public sealed class TransferWindowTests
     }
 
     [TestMethod]
-    public async Task CancelAllRequiresConfirmationForQueueAndClipboardInTheSameWindow()
+    public async Task CancelAllRequiresConfirmationForQueuedAndLegacyDropsInTheSameWindow()
     {
         await OnSta(() =>
         {
@@ -870,9 +916,9 @@ public sealed class TransferWindowTests
     }
 
     [TestMethod]
-    public async Task ClipboardAndDropShareAWindowAndKeepTheirOwnFolders()
+    public async Task LegacyAndQueuedDropsShareAWindowAndKeepTheirOwnFolders()
     {
-        await OnSta(() =>
+        await OnStaWithoutExplorer(() =>
         {
             var dir = Directory.CreateTempSubdirectory("MWB-shared");
             try
@@ -884,7 +930,7 @@ public sealed class TransferWindowTests
                 window.Show(); Pump();
                 var progress = AllControls(window).OfType<ProgressBar>().Single();
                 using var clip = new FileTransferSession("Note.txt", 4096, false);
-                clip.SetReceivingFolder(@"D:\Inbox", staging: true);
+                clip.SetReceivingFolder(@"D:\Inbox");
                 clip.Report(2048);
                 Assert.AreSame(window, TransferCenter.ShowClipboard(new[] { clip }));
                 Assert.AreSame(window, TransferCenter.Review());
@@ -907,7 +953,7 @@ public sealed class TransferWindowTests
     }
 
     [TestMethod]
-    public async Task HiddenWindowRearmsCountdownAndClearsOnlyFinishedClipboardItems()
+    public async Task HiddenWindowRearmsCountdownAndClearsOnlyFinishedLegacyDrops()
     {
         await OnSta(() =>
         {

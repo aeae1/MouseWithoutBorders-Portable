@@ -33,8 +33,6 @@ namespace MouseWithoutBorders.Core;
 
 internal static partial class Clipboard
 {
-    private static readonly char[] Comma = new char[] { ',' };
-    private static readonly char[] Star = new char[] { '*' };
     private static readonly char[] NullSeparator = new char[] { '\0' };
 
     internal const uint BIG_CLIPBOARD_DATA_TIMEOUT = 30000;
@@ -84,7 +82,7 @@ internal static partial class Clipboard
     internal static bool IsSameClipboardText(string previous, string current) =>
         string.Equals(previous, current, StringComparison.Ordinal);
 
-    internal static bool CheckClipboardEx(ByteArrayOrString data, bool isFilePath)
+    internal static bool CheckClipboardEx(ByteArrayOrString data)
     {
         Logger.LogDebug($"{nameof(CheckClipboardEx)}: ShareClipboard = {Setting.Values.ShareClipboard}, TransferFile = {Setting.Values.TransferFile}, data = {data}.");
         Logger.LogDebug($"{nameof(CheckClipboardEx)}: {nameof(Setting.Values.OneWayClipboardMode)} = {Setting.Values.OneWayClipboardMode}.");
@@ -114,7 +112,7 @@ internal static partial class Clipboard
             }
 
             CopyData fresh = null;
-            var key = !isFilePath && stringData != null ? TextKey(stringData) : null;
+            var key = stringData != null ? TextKey(stringData) : null;
             var previous = Published;
             if (stringData != null)
             {
@@ -128,71 +126,20 @@ internal static partial class Clipboard
                 }
 
                 ClearOldOffer();
-                LastDragDropFile = null;
                 HasSwitchedMachineSinceLastCopy = false;
 
-                if (isFilePath)
+                byte[] texts = Common.GetBytesU(stringData);
+
+                using MemoryStream ms = new();
+                using (DeflateStream s = new(ms, CompressionMode.Compress, true))
                 {
-                    Logger.LogDebug("Clipboard contains FileDropList");
-
-                    if (!Setting.Values.TransferFile)
-                    {
-                        Logger.LogDebug("TransferFile option is unchecked.");
-                        return false;
-                    }
-
-                    string filePath = stringData;
-
-                    _ = Launch.ImpersonateLoggedOnUserAndDoSomething(() =>
-                    {
-                        if (File.Exists(filePath) || Directory.Exists(filePath))
-                        {
-                            if (File.Exists(filePath))
-                            {
-                                Logger.LogDebug("Clipboard contains: " + filePath);
-                                LastDragDropFile = filePath;
-                                Common.SendClipboardBeat();
-                                Common.SetToggleIcon(new int[Common.TOGGLE_ICONS_SIZE] { Common.ICON_BIG_CLIPBOARD, -1, Common.ICON_BIG_CLIPBOARD, -1 });
-                            }
-                            else
-                            {
-                                if (Directory.Exists(filePath))
-                                {
-                                    Logger.LogDebug("Clipboard contains a directory: " + filePath);
-                                    LastDragDropFile = filePath;
-                                    Common.SendClipboardBeat();
-                                }
-                                else
-                                {
-                                    LastDragDropFile = filePath;
-                                    Common.SendClipboardBeat();
-                                    Logger.Log("Clipboard file became unavailable: " + filePath);
-                                }
-
-                                Common.SetToggleIcon(new int[Common.TOGGLE_ICONS_SIZE] { Common.ICON_ERROR, -1, Common.ICON_ERROR, -1 });
-                            }
-                        }
-                        else
-                        {
-                            Logger.Log("CheckClipboardEx: File not found: " + filePath);
-                        }
-                    });
+                    s.Write(texts, 0, texts.Length);
                 }
-                else
-                {
-                    byte[] texts = Common.GetBytesU(stringData);
 
-                    using MemoryStream ms = new();
-                    using (DeflateStream s = new(ms, CompressionMode.Compress, true))
-                    {
-                        s.Write(texts, 0, texts.Length);
-                    }
+                Logger.LogDebug("Plain/Zip = " + texts.Length.ToString(CultureInfo.CurrentCulture) + "/" +
+                    ms.Length.ToString(CultureInfo.CurrentCulture));
 
-                    Logger.LogDebug("Plain/Zip = " + texts.Length.ToString(CultureInfo.CurrentCulture) + "/" +
-                        ms.Length.ToString(CultureInfo.CurrentCulture));
-
-                    fresh = new CopyData(ms.ToArray(), false, key);
-                }
+                fresh = new CopyData(ms.ToArray(), false, key);
             }
             else if (byteData != null)
             {
@@ -206,7 +153,6 @@ internal static partial class Clipboard
                 }
 
                 ClearOldOffer();
-                LastDragDropFile = null;
                 HasSwitchedMachineSinceLastCopy = false;
 
                 Logger.LogDebug("Clipboard contains image");
@@ -324,12 +270,12 @@ internal static partial class Clipboard
 
     private static readonly SemaphoreSlim ClipboardReceiveGate = new(initialCount: 1, maxCount: 1);
 
-    internal static void GetRemoteClipboard(string postAction)
+    internal static void GetRemoteClipboard(ClipboardPostAction postAction)
     {
         if (!Common.RunOnLogonDesktop && !Common.RunOnScrSaverDesktop)
         {
-            if (Clipboard.LastMachineWithClipboardData == null ||
-                Clipboard.LastMachineWithClipboardData.Length < 1)
+            string peer = LastMachineWithClipboardData;
+            if (string.IsNullOrWhiteSpace(peer))
             {
                 return;
             }
@@ -343,12 +289,12 @@ internal static partial class Clipboard
                 System.Threading.Thread thread = Thread.CurrentThread;
                 thread.Name = $"{nameof(ConnectAndGetData)}.{thread.ManagedThreadId}";
                 Thread.UpdateThreads(thread);
-                ConnectAndGetData(postAction);
+                ConnectAndGetData(peer.Trim(), postAction);
             }).Start();
         }
     }
 
-    private static void ConnectAndGetData(object postAction)
+    private static void ConnectAndGetData(string remoteMachine, ClipboardPostAction requested)
     {
         if (Common.Sk == null)
         {
@@ -356,22 +302,13 @@ internal static partial class Clipboard
             return;
         }
 
-        string remoteMachine;
         TcpClient clipboardTcpClient = null;
-        string postAct = (string)postAction;
-
-        Logger.LogDebug("ConnectAndGetData.postAction: " + postAct);
-
-        ClipboardPostAction clipboardPostAct = postAct.Contains("mspaint,") ? ClipboardPostAction.Mspaint
-            : postAct.Equals("desktop", StringComparison.OrdinalIgnoreCase) ? ClipboardPostAction.Desktop
-            : ClipboardPostAction.Other;
+        // The handshake reads the other end's action back into its ref parameter.
+        // Keep the original local request as the authority for accepting a file.
+        var clipboardPostAct = requested;
 
         try
         {
-            remoteMachine = postAct.Contains("mspaint,") ? postAct.Split(Comma)[1] : Clipboard.LastMachineWithClipboardData;
-
-            remoteMachine = remoteMachine.Trim();
-
             if (!Common.IsConnectedByAClientSocketTo(remoteMachine))
             {
                 Logger.Log($"No potential inbound connection from {Common.MachineName} to {remoteMachine}, ask for a push back instead.");
@@ -428,21 +365,27 @@ internal static partial class Clipboard
         {
             bool clientPushData = false;
 
-            if (!ShakeHand(ref remoteMachine, clipboardTcpClient.Client, out Stream enStream, out Stream deStream, ref clientPushData, ref clipboardPostAct))
+            if (!ShakeHand(ref remoteMachine, clipboardTcpClient.Client, out _, out Stream deStream, ref clientPushData, ref clipboardPostAct))
             {
                 return;
             }
 
-            ReceiveAndProcessClipboardData(remoteMachine, clipboardTcpClient.Client, enStream, deStream, postAct);
+            ReceiveAndProcessClipboardData(remoteMachine, clipboardTcpClient.Client, deStream, requested);
         }
         finally { clipboardTcpClient?.Dispose(); }
     }
 
-    internal static void ReceiveAndProcessClipboardData(string remoteMachine, Socket s, Stream enStream, Stream deStream, string postAct)
+    internal static bool AcceptsPayload(ClipboardPostAction action, TransferHeader header) => action switch
     {
-        uint initialSequence = GetClipboardSequenceNumber();
+        ClipboardPostAction.Other => header.IsClipboard,
+        ClipboardPostAction.Desktop or ClipboardPostAction.Mspaint => !header.IsClipboard,
+        _ => false,
+    };
+
+    internal static void ReceiveAndProcessClipboardData(string remoteMachine, Socket s, Stream deStream, ClipboardPostAction action)
+    {
         if (!ExecuteClipboardReceive(
-                () => ReceiveAndProcessClipboardDataCore(remoteMachine, s, enStream, deStream, postAct, initialSequence),
+                () => ReceiveAndProcessClipboardDataCore(remoteMachine, s, deStream, action),
                 waitMilliseconds: 3000))
         {
             Logger.Log("Rejecting clipboard transfer because the previous transfer is still active.");
@@ -450,13 +393,12 @@ internal static partial class Clipboard
         }
     }
 
-    private static void ReceiveAndProcessClipboardDataCore(string remoteMachine, Socket s, Stream enStream, Stream deStream, string postAct, uint initialSequence)
+    private static void ReceiveAndProcessClipboardDataCore(string remoteMachine, Socket s, Stream deStream, ClipboardPostAction action)
     {
         ReceivedDestinationFile destinationFile = null;
         Stream m = null;
         FileTransferSession transfer = null;
         string committedPath = null;
-        DirectoryLease staging = null;
 
         void CloseDestinationFile()
         {
@@ -520,7 +462,7 @@ internal static partial class Clipboard
         try
         {
             if (!Setting.Values.ShareClipboard) return;
-            byte[] header = new byte[1024];
+            byte[] header = new byte[TransferHeader.Size];
             byte[] buf = new byte[Common.NETWORK_STREAM_BUF_SIZE];
             string fileName = null;
             string tempFile = "data", savingFolder = string.Empty;
@@ -540,6 +482,9 @@ internal static partial class Clipboard
             }
 
             var transferHeader = TransferHeader.Parse(header);
+            // Older peers use the large-text/image notification for a copied file too.
+            // Reject it at the header, before any UI, file creation or payload read.
+            if (!AcceptsPayload(action, transferHeader)) return;
             long dataSize = transferHeader.Length;
             fileName = transferHeader.Name;
 
@@ -558,15 +503,18 @@ internal static partial class Clipboard
                 5000,
                 ToolTipIcon.Info,
                 Setting.Values.ShowClipNetStatus);
-            if (fileName.Equals("image", StringComparison.OrdinalIgnoreCase) ||
-                fileName.Equals("text", StringComparison.OrdinalIgnoreCase))
+            if (transferHeader.IsClipboard)
             {
                 m = new MemoryStream();
             }
             else
             {
                 if (!Setting.Values.TransferFile) return;
-                transfer = new FileTransferSession(fileName, dataSize, sending: false, s) { Peer = remoteMachine };
+                transfer = new FileTransferSession(fileName, dataSize, sending: false, s)
+                {
+                    Peer = remoteMachine,
+                    RevealOnReceive = action == ClipboardPostAction.Desktop,
+                };
                 FileTransferForm.ShowTransfer(transfer);
                 s.ReceiveBufferSize = FileTransferEngine.ChunkSize;
                 // Create received files in the same context that the destination folder is created
@@ -612,7 +560,7 @@ internal static partial class Clipboard
                     return success && m != null;
                 }
 
-                if (postAct.Equals("desktop", StringComparison.OrdinalIgnoreCase))
+                if (action == ClipboardPostAction.Desktop)
                 {
                     // Create the folder and open the file in a single impersonated scope so both
                     // are owned by the logged-on user. This branch always targets the user's Desktop.
@@ -655,7 +603,7 @@ internal static partial class Clipboard
                         return;
                     }
                 }
-                else if (postAct.Contains("mspaint"))
+                else if (action == ClipboardPostAction.Mspaint)
                 {
                     tempFile = Common.GetMyStorageDir() + @"ScreenCapture-" +
                         remoteMachine + ".png";
@@ -667,22 +615,8 @@ internal static partial class Clipboard
                         return;
                     }
                 }
-                else
-                {
-                    string cacheFolder = ClipboardCache.CreateFolder(ClipboardCache.Root);
-                    staging = DirectoryLease.Open(cacheFolder);
-                    tempFile = Path.Combine(cacheFolder, Path.GetFileName(fileName));
-                    if (!TryCreateDestinationFile(tempFile))
-                    {
-                        Common.SetToggleIcon(new int[Common.TOGGLE_ICONS_SIZE] { Common.ICON_ERROR, -1, Common.ICON_ERROR, -1 });
-                        Common.ShowToolTip("Could not create the destination file.", 1000, ToolTipIcon.Warning, Setting.Values.ShowClipNetStatus);
-                        s.Close();
-                        return;
-                    }
-                }
 
-                // A clipboard copy is held here until the user chooses a paste location.
-                transfer.SetReceivingFolder(Path.GetDirectoryName(tempFile), staging: !postAct.Equals("desktop", StringComparison.OrdinalIgnoreCase));
+                transfer.SetReceivingFolder(Path.GetDirectoryName(tempFile));
                 Logger.Log("==> " + tempFile);
             }
 
@@ -745,11 +679,9 @@ internal static partial class Clipboard
                     if (!Setting.Values.ShareClipboard || !Setting.Values.TransferFile)
                         throw new OperationCanceledException("File sharing was turned off.");
                     transfer.BeginCommit();
-                    var initialFile = staging == null ? default : SafeTransferFile.Info(destinationFile.Stream.SafeFileHandle);
                     destinationFile.Complete();
                     tempFile = committedPath;
-                    if (staging == null) transfer.Complete(savedPath: committedPath);
-                    else ClipboardCache.Track(committedPath, initialFile);
+                    transfer.Complete(savedPath: committedPath);
                 }
                 else
                 {
@@ -794,7 +726,7 @@ internal static partial class Clipboard
                 }
                 else if (tempFile != null)
                 {
-                    if (postAct.Equals("desktop", StringComparison.OrdinalIgnoreCase))
+                    if (action == ClipboardPostAction.Desktop)
                     {
                         toolTipText = string.Format(
                             CultureInfo.CurrentCulture,
@@ -805,7 +737,7 @@ internal static partial class Clipboard
 
                         // The same transfer-window preference now handles Explorer for both paths.
                     }
-                    else if (postAct.Contains("mspaint"))
+                    else if (action == ClipboardPostAction.Mspaint)
                     {
                         m.Close();
                         m = null;
@@ -816,14 +748,6 @@ internal static partial class Clipboard
                             sizeText,
                             Path.GetFileName(tempFile),
                             remoteMachine);
-                    }
-                    else
-                    {
-                        bool published = CopySavedFile(tempFile, initialSequence);
-                        transfer.FinishStaging(tempFile, published);
-                        toolTipText = published
-                            ? $"{Path.GetFileName(tempFile)} from {remoteMachine} is ready to paste."
-                            : "File saved. Use Copy again in File Transfers to put it on the clipboard.";
                     }
                 }
 
@@ -878,7 +802,7 @@ internal static partial class Clipboard
             finally
             {
                 try { s.Close(); }
-                finally { staging?.Dispose(); transfer?.Dispose(); }
+                finally { transfer?.Dispose(); }
             }
         }
     }

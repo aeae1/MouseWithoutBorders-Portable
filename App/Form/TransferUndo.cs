@@ -66,7 +66,7 @@ internal sealed class TransferUndo
         removed.UnionWith(detached.Keys);
         history.Remove(displayed, removed, pastErrors);
 
-        bool Matches(TransferLocation location) => !location.Sending && !location.Staging &&
+        bool Matches(TransferLocation location) => !location.Sending &&
             string.Equals(location.Folder, last, StringComparison.OrdinalIgnoreCase);
         bool SavedHere(TransferJob j) => j.State == "Completed" && string.IsNullOrEmpty(j.RelativePath)
             && Matches(TransferLocation.ForJob(j));

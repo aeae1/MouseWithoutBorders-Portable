@@ -49,9 +49,9 @@ internal sealed class FileTransferSession : IDisposable
             return !target.Sending && target.Selection != null ? Path.GetFileName(target.Selection) : Name;
         }
     }
-    internal void SetReceivingFolder(string folder, bool staging = false)
+    internal void SetReceivingFolder(string folder)
     {
-        lock (sync) location = new TransferLocation(folder, Staging: staging);
+        lock (sync) location = new TransferLocation(folder);
     }
 
     internal Task CleanupCompleted => completion.Task;
@@ -59,6 +59,8 @@ internal sealed class FileTransferSession : IDisposable
     internal string Name { get; }
     internal long Length { get; }
     internal bool Sending { get; }
+    // A screen capture opens in Paint and should not also launch Explorer.
+    internal bool RevealOnReceive { get; init; } = true;
     internal CancellationToken Token => cancellation.Token;
     internal (long Bytes, string Status, bool Finished, bool Succeeded, bool CanCancel, double Seconds) Snapshot
     {
@@ -121,35 +123,10 @@ internal sealed class FileTransferSession : IDisposable
         {
             Token.ThrowIfCancellationRequested();
             if (!Sending && savedPath != null)
-                location = new TransferLocation(Path.GetDirectoryName(savedPath), savedPath, Staging: location.Staging);
+                location = new TransferLocation(Path.GetDirectoryName(savedPath), savedPath);
             finished = succeeded = true;
             clock.Stop();
             status = Sending && !confirmed ? "Sent — check the receiving PC for completion." : "Completed";
-        }
-    }
-
-    // Bytes on disk do not imply that Windows accepted the paste operation.
-    internal void FinishStaging(string savedPath, bool published)
-    {
-        lock (sync)
-        {
-            location = new TransferLocation(Path.GetDirectoryName(savedPath), savedPath, Staging: true);
-            clock.Stop();
-            finished = true;
-            succeeded = published;
-            status = published ? "Ready to paste" : "Saved · Copy again";
-        }
-    }
-
-    internal void MarkAsCopied()
-    {
-        lock (sync)
-        {
-            if (finished && location.Staging && location.Selection != null)
-            {
-                status = "Ready to paste";
-                succeeded = true;
-            }
         }
     }
 

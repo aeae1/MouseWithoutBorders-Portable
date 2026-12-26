@@ -1662,11 +1662,11 @@ namespace MouseWithoutBorders.Class
                 }
                 else if (clientPushData)
                 {
-                    Clipboard.ReceiveAndProcessClipboardData(remoteEndPoint, s, enStream, deStream, $"{postAction}");
+                    Clipboard.ReceiveAndProcessClipboardData(remoteEndPoint, s, deStream, postAction);
                 }
                 else
                 {
-                    SendClipboardData(s, enStream, remoteEndPoint);
+                    SendClipboardData(s, enStream, remoteEndPoint, postAction);
                 }
             }
             catch (Exception e)
@@ -1676,7 +1676,7 @@ namespace MouseWithoutBorders.Class
             finally { s.Close(); }
         }
 
-        internal static void SendClipboardData(Socket s, Stream ecStream, string peer)
+        internal static void SendClipboardData(Socket s, Stream ecStream, string peer, ClipboardPostAction action)
         {
             if (!Setting.Values.ShareClipboard || (Common.RunWithNoAdminRight && Setting.Values.OneWayClipboardMode))
             {
@@ -1685,14 +1685,15 @@ namespace MouseWithoutBorders.Class
             }
 
             const int CLOSE_TIMEOUT = 10;
-            string fileName = Clipboard.LastDragDropFile;
-            if (fileName != null)
+            // A clipboard pull can arrive during a drag. It must never read the drag source.
+            if (action is ClipboardPostAction.Desktop or ClipboardPostAction.Mspaint)
             {
-                if (!Setting.Values.TransferFile) { s.Close(); return; }
+                string fileName = Clipboard.LastDragDropFile;
+                if (fileName == null || !Setting.Values.TransferFile) { s.Close(); return; }
                 try { _ = SendFile(s, ecStream, fileName, peer); }
                 finally { s.Close(); }
             }
-            else if (Clipboard.Published is { } copy)
+            else if (action == ClipboardPostAction.Other && Clipboard.Published is { } copy)
             {
                 try
                 {

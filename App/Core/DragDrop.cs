@@ -366,7 +366,7 @@ internal static partial class DragDrop
                 catch (Exception error) { Logger.Log(error); TransferCenter.ReportFailure(error.Message); }
             });
         }
-        else Clipboard.GetRemoteClipboard("desktop");
+        else Clipboard.GetRemoteClipboard(ClipboardPostAction.Desktop);
     }
 
     internal static void DragDropStep11()

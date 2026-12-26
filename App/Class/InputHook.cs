@@ -330,7 +330,6 @@ namespace MouseWithoutBorders.Class
 
         private readonly ReturnShortcut returnShortcut = new();
         private readonly ShortcutLatch shortcuts = new();
-        private FilePaste.TriggerLatch pasteKeys;
 
         private int KeyboardHookProc(int nCode, int wParam, IntPtr lParam)
         {
@@ -339,8 +338,6 @@ namespace MouseWithoutBorders.Class
             var keyboardHookStruct = LParamToKeyboardHookStruct(lParam);
             if (IsOwnInput(keyboardHookStruct.DwExtraInfo))
                 return NativeMethods.CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
-            if (pasteKeys.Consume(keyboardHookStruct.VkCode, keyboardHookStruct.Flags, out bool firstPasteKey))
-                return 1;
             // A handled trigger belongs to this hook through its physical up,
             // even if the destination or shortcut preference has changed.
             if (shortcuts.Consume(keyboardHookStruct.VkCode, (keyboardHookStruct.Flags & (int)WM.LLKHF.UP) != 0))
@@ -366,12 +363,6 @@ namespace MouseWithoutBorders.Class
                 if (!ProcessKeyEx(keyboardHookStruct.VkCode, keyboardHookStruct.Flags, hookCallbackKeybdData))
                 {
                     shortcuts.Capture(keyboardHookStruct.VkCode);
-                    return 1;
-                }
-                if (firstPasteKey && FilePaste.Chord(hookCallbackKeybdData, CtrlDown, shiftDown, altDown, winDown) &&
-                    MachineStuff.NewDesMachineID == Common.MachineID && Core.Clipboard.TryKeyboardPaste(ID.NONE))
-                {
-                    pasteKeys.Capture(keyboardHookStruct.VkCode);
                     return 1;
                 }
 

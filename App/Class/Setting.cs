@@ -62,14 +62,12 @@ namespace MouseWithoutBorders.Class
         // removable drive. Replace the entire read-only view after an edit.
         private sealed record InputFlags(bool MatrixOneRow, bool WrapMouse, int EasyMouse,
             bool BlockMouseAtScreenCorners, bool MoveMouseRelatively, bool KeyboardShortcutsEnabled,
-            bool DrawMouseCursor, bool DrawMouseEx, bool EmergencyReturnEnabled, bool LiteUdp, bool ShowBackgroundNotifications,
-            bool FilePasteEnabled);
+            bool DrawMouseCursor, bool DrawMouseEx, bool EmergencyReturnEnabled, bool LiteUdp, bool ShowBackgroundNotifications);
         private volatile InputFlags _input;
         private void PublishInputFlags() => _input = new(_properties.MatrixOneRow, _properties.WrapMouse,
             _properties.EasyMouse.Value, _properties.BlockMouseAtScreenCorners, _properties.MoveMouseRelatively,
             _properties.KeyboardShortcutsEnabled, _properties.DrawMouseCursor, _properties.DrawMouseEx,
-            _properties.EmergencyReturnEnabled, _properties.LiteUdp, _properties.ShowBackgroundNotifications,
-            _properties.ShareClipboard && _properties.TransferFile);
+            _properties.EmergencyReturnEnabled, _properties.LiteUdp, _properties.ShowBackgroundNotifications);
 
         private bool _writerRunning;
         internal volatile bool SaveFailed;
@@ -86,7 +84,6 @@ namespace MouseWithoutBorders.Class
         {
             bool sendMatrix = false;
             bool hideCursor = false;
-            bool revokePaste = false;
             bool reopen = false;
             lock (_loadingSettingsLock)
             {
@@ -108,14 +105,12 @@ namespace MouseWithoutBorders.Class
                 {
                     sendMatrix = previous.WrapMouse != _properties.WrapMouse
                         || !Enumerable.SequenceEqual(previous.MachineMatrixString, _properties.MachineMatrixString);
-                    revokePaste = !_properties.ShareClipboard || !_properties.TransferFile;
                     hideCursor = previous.DrawMouseCursor && !_properties.DrawMouseCursor;
                     reopen = previous.SecurityKey.Value != _properties.SecurityKey.Value;
                 }
             }
 
             // Network/UI callbacks must run outside the settings lock to avoid lock inversion.
-            if (revokePaste) Core.Clipboard.ForgetFilePaste();
             if (hideCursor) CustomCursor.ShowFakeMouseCursor(int.MinValue, int.MinValue);
             if (reopen)
             {
@@ -326,10 +321,6 @@ namespace MouseWithoutBorders.Class
 
         internal string MyIdEx => Application.ProductName + " Application-Ex";
 
-        // A fast veto for the keyboard hook. Receipt and consent also check
-        // the live policies, away from the input thread.
-        internal bool FilePasteEnabled => _input.FilePasteEnabled;
-
         internal bool ShareClipboard
         {
             get
@@ -355,9 +346,7 @@ namespace MouseWithoutBorders.Class
                 lock (_loadingSettingsLock)
                 {
                     _properties.ShareClipboard = value;
-                    PublishInputFlags();
                 }
-                if (!value) Core.Clipboard.ForgetFilePaste();
             }
         }
 
@@ -390,9 +379,7 @@ namespace MouseWithoutBorders.Class
                 lock (_loadingSettingsLock)
                 {
                     _properties.TransferFile = value;
-                    PublishInputFlags();
                 }
-                if (!value) Core.Clipboard.ForgetFilePaste();
             }
         }
 

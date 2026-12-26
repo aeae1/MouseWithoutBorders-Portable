@@ -280,7 +280,7 @@ internal static class Receiver
                 Package.PackageReceived.Clipboard++;
                 if (!Common.RunOnLogonDesktop && !Common.RunOnScrSaverDesktop)
                 {
-                    if (Clipboard.NoticeFiles(package, tcp)) break;
+                    if (Clipboard.IsLegacyFileList(package)) break;
                     Clipboard.clipboardCopiedTime = Common.GetTick();
                     GetNameOfMachineWithClipboardData(package);
                     SignalBigClipboardData();
@@ -289,12 +289,10 @@ internal static class Receiver
                 break;
 
             case PackageType.MachineSwitched:
-                if (package.Des == Common.MachineID && package.Src == tcp?.Link?.Peer)
-                    Clipboard.ArmFilePaste(package.Src);
                 if (Clipboard.clipboardCopiedTime > 0 && Common.GetTick() - Clipboard.clipboardCopiedTime < Clipboard.BIG_CLIPBOARD_DATA_TIMEOUT && (package.Des == Common.MachineID))
                 {
                     Clipboard.clipboardCopiedTime = 0;
-                    Clipboard.GetRemoteClipboard("PackageType.MachineSwitched");
+                    Clipboard.GetRemoteClipboard(ClipboardPostAction.Other);
                 }
 
                 break;
@@ -306,7 +304,7 @@ internal static class Receiver
                     if (package.Des == Common.MachineID || package.Des == ID.ALL)
                     {
                         GetNameOfMachineWithClipboardData(package);
-                        Clipboard.GetRemoteClipboard("mspaint," + Clipboard.LastMachineWithClipboardData);
+                        Clipboard.GetRemoteClipboard(ClipboardPostAction.Mspaint);
                     }
                 }
 
@@ -349,9 +347,10 @@ internal static class Receiver
                             using System.Net.Sockets.TcpClient client = Clipboard.ConnectToRemoteClipboardSocket(remoteMachine);
                             bool clientPushData = true;
 
-                            if (Clipboard.ShakeHand(ref remoteMachine, client.Client, out Stream enStream, out Stream deStream, ref clientPushData, ref package.PostAction))
+                            var action = package.PostAction;
+                            if (Clipboard.ShakeHand(ref remoteMachine, client.Client, out Stream enStream, out _, ref clientPushData, ref action))
                             {
-                                SocketStuff.SendClipboardData(client.Client, enStream, remoteMachine);
+                                SocketStuff.SendClipboardData(client.Client, enStream, remoteMachine, package.PostAction);
                             }
                         }
                         catch (Exception e)
@@ -402,7 +401,6 @@ internal static class Receiver
 
             case PackageType.HideMouse:
                 Clipboard.HasSwitchedMachineSinceLastCopy = true;
-                Clipboard.DisarmFilePaste();
                 Common.HideMouseCursor(true);
                 Helper.MainFormDotEx(false);
                 break;

@@ -1,7 +1,6 @@
 // Licensed under the MIT license.
 using System;
 using System.Runtime.InteropServices;
-using System.Threading.Tasks;
 using System.Windows.Forms;
 using MouseWithoutBorders.Core;
 using Window = System.Windows.Forms.Form;
@@ -62,24 +61,4 @@ internal static class TransferDialogs
             return (DialogResult)Message(IntPtr.Zero, text, title,
                 foreground | topmost | (uint)buttons | (uint)icon | (uint)initial);
         });
-
-    // Consent can arrive on a socket or input thread, including while another
-    // prompt pumps window messages. Recheck the reservation on the UI thread.
-    internal static async Task DispatchAsync(Control ui, Func<bool> current, Action prompt)
-    {
-        while (ui is { IsHandleCreated: true, IsDisposed: false, Disposing: false } && current())
-        {
-            bool done = await ui.InvokeAsync(() =>
-            {
-                if (ui.IsDisposed || ui.Disposing || !current()) return true;
-                if (Active || TransferCenter.ConfirmationActive || Window.ActiveForm?.Modal == true ||
-                    (Common.MatrixForm is { Visible: true, IsHandleCreated: true } settings && !IsWindowEnabled(settings.Handle)))
-                    return false;
-                prompt();
-                return true;
-            }).ConfigureAwait(false);
-            if (done) return;
-            await Task.Delay(125).ConfigureAwait(false);
-        }
-    }
 }

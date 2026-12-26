@@ -231,6 +231,7 @@ public sealed class Rc8SettingsTests
                 Assert.IsFalse(transfer.Checked); Assert.IsFalse(Setting.Values.TransferFile);
                 transfer.Checked = true; share.Checked = false;
                 Assert.IsTrue(Setting.Values.TransferFile); Assert.IsFalse(transfer.Enabled);
+                StringAssert.Contains(tips.GetToolTip(transfer), "Drag files and folders between PCs");
                 Assert.IsTrue(tips.GetToolTip(transfer).Contains("Requires Share Clipboard"));
                 Assert.IsTrue(tips.GetToolTip(transfer).Contains("Default: On"));
                 // A disabled checkbox's parent must still expose its hover help.
@@ -503,7 +504,7 @@ public sealed class Rc8SettingsTests
                         $"No recent event fits in the initial Network view at {scalePercent}%");
                 }
                 DurableTransfers.ConfigureForTests(Path.Combine(folder, "review.json"));
-                using var session = new FileTransferSession("FromClipboard.txt", 1024, true);
+                using var session = new FileTransferSession("FromDrop.txt", 1024, true);
                 using var viewer = TransferCenter.ShowClipboard(new[] { session });
                 Application.DoEvents();
                 var handle = viewer.Handle;
@@ -529,7 +530,7 @@ public sealed class Rc8SettingsTests
                 Assert.AreSame(files, Descendants(viewer).Single(c => c.Name == "transferName"));
                 Assert.AreSame(progress, Descendants(viewer).OfType<ProgressBar>().Single());
                 Assert.AreEqual(1000, progress.Value);
-                Assert.AreEqual("FromClipboard.txt", files.Text);
+                Assert.AreEqual("FromDrop.txt", files.Text);
                 Assert.IsTrue(viewer.Visible && form.Visible && form.Enabled);
                 viewer.Close();
                 form.Close();
@@ -828,7 +829,7 @@ public sealed class Rc8SettingsTests
     [DataTestMethod]
     [DataRow("tray")]
     [DataRow("settings-button")]
-    [DataRow("clipboard")]
+    [DataRow("legacy-drop")]
     [DataRow("no-settings")]
     [DataRow("normal-settings")]
     [DataRow("second-transfer")]
@@ -861,7 +862,7 @@ public sealed class Rc8SettingsTests
                 using var next = new FileTransferSession("Another.txt", 256, true);
                 if (route == "settings-button")
                     settings.Controls.OfType<Button>().Single(b => b.Name == "showFileTransfers").PerformClick();
-                else if (route == "clipboard")
+                else if (route == "legacy-drop")
                     TransferCenter.ShowClipboard(new[] { first });
                 else TransferCenter.Review();
                 using var viewer = Application.OpenForms.OfType<TransferCenter>().Single();

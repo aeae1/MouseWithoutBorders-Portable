@@ -120,7 +120,7 @@ internal sealed partial class TransferCenter
             else
             {
                 if (route == null) Controls.Add(route = new TransferRoute());
-                route.Display(job.Peer ?? "Other PC", job.Sending, target.Staging, routeCounts, palette);
+                route.Display(job.Peer ?? "Other PC", job.Sending, routeCounts, palette);
             }
             if (!target.Available) { folderBar?.Dispose(); folderBar = null; }
             else
@@ -356,12 +356,7 @@ internal sealed partial class TransferCenter
             Controls.AddRange(new Control[] { title, status, detail });
             Pause.Click += (_, _) => TransferAction(() =>
             {
-                if (clip != null)
-                {
-                    clip.CopyAgain();
-                    if (FindForm() is TransferCenter center) center.RefreshRows(true);
-                }
-                else DurableTransfers.Change(Item, Item.State is "Paused" or "Error" ? "resume" : "pause");
+                if (clip == null) DurableTransfers.Change(Item, Item.State is "Paused" or "Error" ? "resume" : "pause");
             });
             Cancel.Click += (_, _) => TransferAction(() =>
             {
@@ -410,10 +405,10 @@ internal sealed partial class TransferCenter
             bool done = clip?.Finished ?? job.Terminal;
             bool success = clip?.Succeeded ?? job.State == "Completed";
             bool problem = job.State is "Error" or "Skipped" || (done && !success && job.State != "Cancelled");
-            string action = clip != null ? clip.CanCopy ? "Copy again" : null :
-                done ? null : job.State == "Error" ? "Retry" : job.State == "Paused" ? "Resume" : "Pause";
+            string action = clip != null || done ? null :
+                job.State == "Error" ? "Retry" : job.State == "Paused" ? "Resume" : "Pause";
             bool settled = clip != null ? done && clip.Live == null : DurableTransfers.CanClearFinished(job);
-            string path = settled && !job.IsDirectory && (success || clip?.CanCopy == true)
+            string path = settled && !job.IsDirectory && success
                 ? clip != null ? clip.Location.Selection : job.Sending ? job.Source : job.Destination : null;
             Commands(adjacent, action, clip?.CanCancel ?? !done, clip == null && !done,
                 settled && job.GroupId == null, path);

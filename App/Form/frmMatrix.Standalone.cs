@@ -328,8 +328,10 @@ internal partial class FrmMatrix
     private void UpdatePortableTransferFileText()
     {
         checkBoxTransferFile.Text = "Allow file transfers" + (Setting.Values.TransferFileIsGpoConfigured ? " [Managed]" : "");
+        toolTip.SetToolTip(checkBoxShareClipboard,
+            "Share copied text and images between PCs. Files and folders stay local until you drag them to another PC.");
         toolTip.SetToolTip(checkBoxTransferFile,
-            "Copy files between PCs using drag/drop or copy and paste. Requires Share Clipboard to be enabled.\n\nDefault: On.");
+            "Drag files and folders between PCs. Requires Share Clipboard to be enabled.\n\nDefault: On.");
     }
 
     private void ConfigurePortableShortcutControls()

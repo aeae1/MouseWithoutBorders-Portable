@@ -10,7 +10,7 @@ namespace MouseWithoutBorders;
 
 internal sealed partial class TransferCenter
 {
-    // ShowDialog runs a nested message loop. Timers, tray clicks, new clipboard
+    // ShowDialog runs a nested message loop. Timers, tray clicks, new drag
     // batches and previously posted Explorer requests can all run inside it.
     [DllImport("user32.dll")] private static extern IntPtr GetLastActivePopup(IntPtr owner);
     [DllImport("user32.dll")] private static extern bool IsWindowEnabled(IntPtr window);

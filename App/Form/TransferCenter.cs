@@ -445,7 +445,7 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
             var target = clipboard.Entries.TryGetValue(root.Id, out var clip) ? clip.Location :
                 TransferLocation.ForJob(root, folders.GetValueOrDefault(group.Key));
             return new RootRow(group.ToArray(), target, group.Key);
-        }).GroupBy(r => (r.First.Sending, Peer: r.First.Peer?.ToUpperInvariant(), r.Location.Staging))
+        }).GroupBy(r => (r.First.Sending, Peer: r.First.Peer?.ToUpperInvariant()))
             .SelectMany(route => route).ToArray();
 
         // Clearing the last row on a page moves to the previous page. An
@@ -469,7 +469,7 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
         try
         {
             int index = 0;
-            foreach (var route in displayed.GroupBy(r => (r.First.Sending, Peer: r.First.Peer?.ToUpperInvariant(), r.Location.Staging)))
+            foreach (var route in displayed.GroupBy(r => (r.First.Sending, Peer: r.First.Peer?.ToUpperInvariant())))
             {
                 var section = route.ToArray();
                 int folderCount = section.Select(r => r.Location.Folder).Where(f => f != null).Distinct(StringComparer.OrdinalIgnoreCase).Count();
@@ -487,7 +487,7 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
                     var run = section[start..end];
                     var target = TransferLocation.Shared(run.Select(r => r.Location).ToArray());
                     var items = run.SelectMany(r => r.Jobs).ToArray();
-                    bool complete = target.Available && items.All(item => item.State is "Completed" or "Ready to paste"
+                    bool complete = target.Available && items.All(item => item.State == "Completed"
                         && !item.CleanupPending && !item.Running);
                     if (!complete) folded.Remove(first.Key);
                     else if (revealRoot != null && run.Any(root => root.Key == revealRoot)) folded[first.Key] = false;
@@ -496,7 +496,7 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
                     if (collapsed)
                     {
                         int n = items.Count(j => !j.IsDirectory);
-                        summary = target.Staging ? "Ready to paste" : n == 0 ? "✓  Completed" :
+                        summary = n == 0 ? "✓  Completed" :
                             $"✓  {n} file{(n == 1 ? "" : "s")} {(first.First.Sending ? "sent" : "received")}";
                     }
                     void Toggle() { folded[first.Key] = !collapsed; RefreshRows(true); }

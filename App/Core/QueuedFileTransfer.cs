@@ -112,7 +112,6 @@ internal static class QueuedFileTransfer
             if ((now ?? DateTime.UtcNow) - offer.Created > TimeSpan.FromMinutes(10))
                 throw new IOException("This file selection expired. Select the files and drag again.");
         }
-        Clipboard.OfferConsumed(id);
         return offer.Files.Select(f => f.Path).ToArray();
     }
 
@@ -126,7 +125,6 @@ internal static class QueuedFileTransfer
             if (!Offers.Remove(id, out offer) || DateTime.UtcNow - offer.Created > TimeSpan.FromMinutes(10))
             { Logger.Log($"Transfers: legacy start {id} rejected: selection missing or expired."); return; }
         }
-        Clipboard.OfferConsumed(id);
         DragDrop.OfferAccepted(id);
         _ = Task.Run(() =>
         {
@@ -143,7 +141,6 @@ internal static class QueuedFileTransfer
         {
             if (!Offers.Remove(id, out offer) || DateTime.UtcNow - offer.Created > TimeSpan.FromMinutes(10)) return;
         }
-        Clipboard.OfferConsumed(id);
         DragDrop.OfferAccepted(id);
         var ticket = Sends.Reserve();
         _ = Task.Run(() =>

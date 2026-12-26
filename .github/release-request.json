@@ -1,17 +1,17 @@
 {
-  "tag": "mwb-v1.2.4",
-  "title": "Mouse Without Borders Portable 1.2.4",
+  "tag": "mwb-v1.2.5",
+  "title": "Mouse Without Borders Portable 1.2.5",
   "prerelease": false,
-  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.4/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.4/MouseWithoutBorders.exe.sha256)\n\nClose your laptop or move out of Wi-Fi range without a yellow warning interrupting your work. The tray icon now shows whether any other PC is connected. The single EXE includes .NET 10 and the clipboard helper.",
+  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.5/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.5/MouseWithoutBorders.exe.sha256)\n\nDrag files and folders between PCs when you want to send them. Copying a file in Explorer and moving the mouse to another screen leaves the file on the original PC. The single EXE includes .NET 10 and the clipboard helper.",
   "changes": [
-    "Solid green means no other PC is connected. Lime means at least one is connected. Hover for names and a live count. Only the color waits three seconds after the last connection drops.",
-    "Routine alerts are off by default. See the last 50 connection events in **Settings → Network**, including offline PCs and grouped retries. For occasional Windows alerts, turn on **Show background notifications** in **Other Options**.",
-    "After copying a folder or multiple files, press **Ctrl+V** or **Shift+Insert** in an Explorer file list or on the desktop, or choose **Receive copied items…** from the tray. Review the configured receiving folder and accept within 30 seconds. Older receivers may still prompt when you switch PCs.",
-    "Additional transfers leave a minimized or background window alone. Recovered transfers stay paused until you choose **Resume**. Open **File Transfers** to review errors. Automatic folder opening remains a separate preference."
+    "Share copied text and images as usual. Copy a screenshot to paste it on another PC, or drag a saved image file to send the file itself.",
+    "File and folder selections stay on the PC where you copied them. MWB no longer stages clipboard files in the background, offers copied folders, or intercepts **Ctrl+V** and **Shift+Insert** for transfers.",
+    "Drag files or folders into Explorer or drop them on the other desktop to use its receiving folder. Your transfer queue, resume options and saved preferences carry over.",
+    "Previous temporary copies stay untouched. On each receiving PC, paste `%LOCALAPPDATA%\\MouseWithoutBorders\\Clipboard` into Explorer to review them. Save anything you want to keep before removing old copies."
   ],
   "testing": [
     "Finish transfers and exit MWB from the tray. For portable copies, replace only the EXE and keep your preferences and recovery files. For installed copies, launch the new EXE from another folder and choose **Install for me** with your existing installation folder.",
-    "Check **Settings → About** for **1.2.4**. You can update one PC at a time. [Release guide](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.2.4/docs/RELEASE_1.2.4.md) · [File transfers](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.2.4/docs/FILE_TRANSFERS.md)"
+    "Check **Settings → About** for **1.2.5**. Update every PC for consistent clipboard behavior. Older builds can still start sending a copied file. [Release guide](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.2.5/docs/RELEASE_1.2.5.md) · [File transfers](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.2.5/docs/FILE_TRANSFERS.md)"
   ],
   "known_limitations": [
     "The EXE is unsigned. Windows may show a SmartScreen warning. Protected UAC prompts and sign-in screens remain unavailable.",
