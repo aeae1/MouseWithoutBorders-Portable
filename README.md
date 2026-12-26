@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest/download/MouseWithoutBorders.exe"><strong>Download MouseWithoutBorders.exe for Windows x64</strong></a><br>
-  Version 1.2.6 · One EXE · .NET 10 included<br>
+  Version 1.2.7 · One EXE · .NET 10 included<br>
   <a href="#getting-started">Setup</a> ·
   <a href="#everyday-use">Everyday use</a> ·
   <a href="#updating">Updating</a> ·
@@ -66,6 +66,8 @@ The default install folder is `%LOCALAPPDATA%\Programs\Mouse Without Borders`. O
 4. **Match your desk.** Drag the tiles into the same order on each PC. If your laptop sits to the right of your desktop, put its tile on the right. Click **Apply** on each PC.
 
 Once you see **Connected**, move the pointer through the shared edge. Move it back through the same edge to return.
+
+If MWB can’t find a PC by name, you can [enter its local IP address](docs/RELEASE_1.2.7.md#adding-a-mapping) in **Settings → IP Mappings**.
 
 ## Everyday use
 

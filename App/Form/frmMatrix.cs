@@ -348,7 +348,7 @@ namespace MouseWithoutBorders
 
         private void PaintMyLogo()
         {
-            if (!Visible || !(tabControlSetting.SelectedTab == tabPageAdvancedSettings))
+            if (!Visible || tabControlSetting.SelectedTab != tabPageAdvancedSettings || !pictureBoxMouseWithoutBorders.Visible)
             {
                 return;
             }

@@ -4,13 +4,13 @@ The `main` branch contains a portable Windows build of Mouse Without Borders der
 
 ## Current stable release
 
-**[Portable 1.2.6](RELEASE_1.2.6.md)** puts all connected PCs on one graph and gives the app a new pine and lime icon. The tray still shows connection status. The Windows x64 EXE includes .NET 10 and the clipboard helper.
+**[Portable 1.2.7](RELEASE_1.2.7.md)** gives you more room to edit IP mappings. The tab fits the Settings window, and only long lists need a scrollbar. The Windows x64 EXE includes .NET 10 and the clipboard helper.
 
 - [Setup, screenshots and downloads](../README.md)
-- [Upgrading](RELEASE_1.2.6.md#upgrading)
+- [Adding an IP mapping](RELEASE_1.2.7.md#adding-a-mapping) · [Upgrading](RELEASE_1.2.7.md#upgrading)
 - [Network readings](RELEASE_1.2.6.md#reading-the-network-tab)
 - [File transfers and recovery](FILE_TRANSFERS.md) · [Undo a clear](FILE_TRANSFERS.md#undo-a-clear)
-- [Previous stable release](RELEASE_1.2.5.md) · [Old clipboard copies](RELEASE_1.2.5.md#old-clipboard-copies)
+- [Previous stable release](RELEASE_1.2.6.md) · [Old clipboard copies](RELEASE_1.2.5.md#old-clipboard-copies)
 - [Development guide](DEVELOPMENT.md) and [upstream tracking](UPSTREAM_SYNC.md)
 - [Original 1.0 extraction notes](EXTRACTION_HISTORY.md) and [1.1.1 release notes](RELEASE_1.1.1.md)
 
@@ -82,7 +82,7 @@ The underlying encryption remains the modern PowerToys-era implementation: AES-2
 
 ### Application and tray icons
 
-Version 1.2.6 uses the dimensional pine and lime arrows for large desktop icons and a flat version for small icons and window title bars. Both designs are embedded in the EXE. See the [artwork notes](DEVELOPMENT.md#application-and-tray-icons) for source files and sizes.
+Since 1.2.6, MWB uses dimensional pine and lime arrows for large desktop icons and a flat version for small icons and window title bars. Both designs are embedded in the EXE. See the [artwork notes](DEVELOPMENT.md#application-and-tray-icons) for source files and sizes.
 
 The tray icon has its own artwork. Solid green means no other PC is connected. Lime with a green edge means at least one other PC is connected.
 

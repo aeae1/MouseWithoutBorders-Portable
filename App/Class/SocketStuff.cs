@@ -883,6 +883,30 @@ namespace MouseWithoutBorders.Class
             lock (BadIPs) BadIPs.Clear();
         }
 
+        internal static List<IPAddress> ParseIpMappings(string machineName, string policy, string manual)
+        {
+            // Read each source independently. Neither list needs a trailing newline.
+            var addresses = new List<IPAddress>();
+            AddLines(policy);
+            AddLines(manual);
+            return addresses;
+
+            void AddLines(string rules)
+            {
+                if (string.IsNullOrEmpty(rules)) return;
+                using var reader = new StringReader(rules);
+                while (reader.ReadLine() is string line)
+                {
+                    var fields = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    if (fields.Length >= 2 && fields[0].Trim().Equals(machineName, StringComparison.OrdinalIgnoreCase)
+                        && IPAddress.TryParse(fields[1].Trim(), out var ip) && !addresses.Contains(ip))
+                    {
+                        addresses.Add(ip);
+                    }
+                }
+            }
+        }
+
         internal void StartNewTcpClient(string machineName, bool recovering = false)
         {
             void ClientThread(object obj)
@@ -894,8 +918,6 @@ namespace MouseWithoutBorders.Class
                 IPHostEntry host;
                 bool useName2IP = false;
                 List<IPAddress> validAddresses = new();
-                List<IPAddress> validatedAddresses = new();
-                string validAddressesSt = string.Empty;
 
                 // Add a dummy socket to show the status.
                 if (recovering && !StillMissing(machineName)) return;
@@ -904,44 +926,24 @@ namespace MouseWithoutBorders.Class
 
                 Logger.LogDebug("Connecting to: " + machineName);
 
-                if (!string.IsNullOrEmpty(Setting.Values.Name2IP) || !string.IsNullOrEmpty(Setting.Values.Name2IpPolicyList))
+                var validatedAddresses = ParseIpMappings(machineName, Setting.Values.Name2IpPolicyList, Setting.Values.Name2IP);
+                // Keep mapped addresses out of the later DNS pass, even after filtering.
+                var seen = validatedAddresses.ToHashSet();
+                if (validatedAddresses.Count > 0)
                 {
-                    string combinedName2ipList = Setting.Values.Name2IpPolicyList + Separator + Setting.Values.Name2IP;
-                    string[] name2ip = combinedName2ipList.Split(Separator, StringSplitOptions.RemoveEmptyEntries);
-                    string[] nameNip;
+                    Logger.LogDebug("Using both user-defined Name-to-IP mappings and DNS result for " + machineName);
 
-                    if (name2ip != null)
+                    Common.ShowToolTip("Using both user-defined Name-to-IP mappings and DNS result for " + machineName, 3000, ToolTipIcon.Info, false);
+
+                    FilterSubnets(validatedAddresses, machineName);
+                    useName2IP = validatedAddresses.Count > 0;
+
+                    foreach (IPAddress vip in validatedAddresses)
                     {
-                        foreach (string st in name2ip)
-                        {
-                            nameNip = st.Split(BlankSeparator, StringSplitOptions.RemoveEmptyEntries);
-
-                            if (nameNip != null && nameNip.Length >= 2 && nameNip[0].Trim().Equals(machineName, StringComparison.OrdinalIgnoreCase)
-                                && IPAddress.TryParse(nameNip[1].Trim(), out IPAddress ip) && !validAddressesSt.Contains("[" + ip.ToString() + "]")
-                                )
-                            {
-                                validatedAddresses.Add(ip);
-                                validAddressesSt += "[" + ip.ToString() + "]";
-                            }
-                        }
+                        StartNewTcpClientThread(machineName, vip, recovering);
                     }
 
-                    if (validatedAddresses.Count > 0)
-                    {
-                        Logger.LogDebug("Using both user-defined Name-to-IP mappings and DNS result for " + machineName);
-
-                        Common.ShowToolTip("Using both user-defined Name-to-IP mappings and DNS result for " + machineName, 3000, ToolTipIcon.Info, false);
-
-                        FilterSubnets(validatedAddresses, machineName);
-                        useName2IP = validatedAddresses.Count > 0;
-
-                        foreach (IPAddress vip in validatedAddresses)
-                        {
-                            StartNewTcpClientThread(machineName, vip, recovering);
-                        }
-
-                        validatedAddresses.Clear();
-                    }
+                    validatedAddresses.Clear();
                 }
 
                 try
@@ -974,10 +976,9 @@ namespace MouseWithoutBorders.Class
                     {
                         ipLog += "<" + ip.ToString() + ">";
 
-                        if ((ip.AddressFamily == AddressFamily.InterNetwork || ip.AddressFamily == AddressFamily.InterNetworkV6) && !validAddressesSt.Contains("[" + ip.ToString() + "]"))
+                        if ((ip.AddressFamily == AddressFamily.InterNetwork || ip.AddressFamily == AddressFamily.InterNetworkV6) && seen.Add(ip))
                         {
                             validAddresses.Add(ip);
-                            validAddressesSt += "[" + ip.ToString() + "]";
                         }
                     }
 
@@ -1237,8 +1238,6 @@ namespace MouseWithoutBorders.Class
         }
 
         private long lastRemoteMachineID;
-        internal static readonly string[] Separator = new string[] { "\r\n" };
-        internal static readonly char[] BlankSeparator = new char[] { ' ' };
 
         private void MainTCPRoutine(TcpSk tcp, string machineName, bool isClient)
         {

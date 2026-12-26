@@ -343,29 +343,7 @@ internal partial class FrmMatrix
             HostStack(tabPageOther, content);
             tabPageOther.Padding = new Padding(4, 2, 4, 2);
 
-            var network = Section("Connection troubleshooting");
-            checkBoxReverseLookup.Text = "Check computer names against DNS" + (Setting.Values.ReverseLookupIsGpoConfigured ? " [Managed]" : "");
-            AddOption(network, checkBoxReverseLookup, "Off", "Ask the network's name service (DNS) to check that an IP address matches the expected PC name. Use this to troubleshoot name/address mismatches. Some home networks have no matching DNS records, so enabling this check can prevent a connection.");
-            network.Add(new Label { Text = "Machine name to IP address mappings", AutoSize = true });
-            const string mappingHelp = "MWB normally finds your other PCs automatically. If they already connect, you can leave this box empty.\n\nIf MWB cannot find a PC, enter its exact name from Machine Setup, a space, and its local IP address. Add one PC per line.\nExample: OFFICE-PC 192.168.1.20\n\nAn IP address is a PC's address on your network. Find it in that PC's Windows network settings (IPv4 address). If it changes, update the entry here. A router setting called a DHCP reservation can keep that address from changing.";
-            network.Add(Explanation(mappingHelp));
-            toolTip.SetToolTip(textBoxMachineName2IP, mappingHelp);
-            // A multiline TextBox can still report a one-line preferred height.
-            // Keep room for entries even when the editor is empty.
-            textBoxMachineName2IP.AutoSize = false;
-            textBoxMachineName2IP.MinimumSize = new Size(0, Math.Max(150, Font.Height * 8));
-            textBoxMachineName2IP.Height = textBoxMachineName2IP.MinimumSize.Height;
-            network.Add(textBoxMachineName2IP);
-            if (Setting.Values.Name2IpPolicyListIsGpoConfigured)
-            {
-                network.Add(Explanation("These mappings are set by your Windows administrator and cannot be edited here."));
-                textBoxMachineName2IPPolicyList.AutoSize = false;
-                textBoxMachineName2IPPolicyList.MinimumSize = new Size(0, Math.Max(120, Font.Height * 6));
-                textBoxMachineName2IPPolicyList.Height = textBoxMachineName2IPPolicyList.MinimumSize.Height;
-                network.Add(textBoxMachineName2IPPolicyList);
-            }
-            groupBoxDNS.Visible = groupBoxName2IPPolicyList.Visible = pictureBoxMouseWithoutBorders.Visible = textBoxDNS.Visible = false;
-            HostStack(tabPageAdvancedSettings, network);
+            ConfigureIpMappings();
             checkBoxTwoRow.Text = "Two rows";
             toolTip.SetToolTip(checkBoxTwoRow, "Arrange the computers in two rows to match screens above and below each other.");
             UpdatePortableShortcutControlState();

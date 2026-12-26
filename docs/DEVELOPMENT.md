@@ -4,7 +4,11 @@ This file is the working map for modification of the `main` product branch. A fe
 
 ## Current stable baseline
 
-[Portable 1.2.6](RELEASE_1.2.6.md) shows the last minute of TCP round trips for up to three remote PCs on one graph. The Network tab reads each link’s existing `ProbeHistory` against the same local clock. Keep the refresh timer active only while the tab is visible. Layout depends on window bounds and font size so a new reading cannot push controls off the page.
+[Portable 1.2.7](RELEASE_1.2.7.md) fits **IP Mappings** to the available space in Settings. Keep the example visible and the longer help in a tooltip. The editor should fill the remaining height without making the tab scroll.
+
+Check the empty editor, a few mappings and a list longer than the editor at 100%, 125%, 150% and 200% scaling. Scroll to the last entry, then shorten the list and confirm the scrollbar disappears. Reopen Settings to verify saved entries. Where policy supplies a separate list, check that it stays readable and read-only.
+
+The [Network tab](RELEASE_1.2.6.md#reading-the-network-tab) shows the last minute of TCP round trips for up to three remote PCs on one graph. It reads each link’s existing `ProbeHistory` against the same local clock. Keep the refresh timer active only while the tab is visible. Layout depends on window bounds and font size so a new reading cannot push controls off the page.
 
 Exercise the graph with multiple PCs and check that clicking a connected row toggles its highlight. Try a disconnect, a reconnect and a name lookup failure. Only the first two belong in **Recent connections**. Verify the failure appears in **Mini Log**. Check **Other Options** at 100%, 125%, 150% and 200% scale and confirm that toggling automatic UDP still saves `LiteUdp`.
 

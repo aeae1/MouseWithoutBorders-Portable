@@ -511,6 +511,40 @@ public sealed class Rc8SettingsTests
                 }
                 Inspect(other, home, "options");
                 Assert.IsFalse(mini.Visible || help.Visible);
+                var mapPage = tabs.TabPages.Cast<TabPage>().Single(p => p.Text == "IP Mappings");
+                var editor = Descendants(mapPage).OfType<TextBox>().Single(b => b.Name == "textBoxMachineName2IP");
+                Inspect(mapPage, editor, "ip-mappings");
+                Assert.IsFalse(mapPage.AutoScroll || mapPage.VerticalScroll.Visible || mapPage.HorizontalScroll.Visible);
+                var panel = (TableLayoutPanel)editor.Parent!;
+                foreach (Control item in panel.Controls)
+                    Assert.IsTrue(item.Visible && panel.ClientRectangle.Contains(item.Bounds),
+                        $"{item.Name} outside IP Mappings at {scalePercent}%: {item.Bounds} in {panel.ClientRectangle}");
+                Assert.IsTrue(editor.ClientSize.Height >= editor.Font.Height * 6);
+                static bool ShowsBar(TextBox box) => (StackNative.GetWindowLongW(box.Handle, -16) & 0x00200000) != 0;
+                Assert.IsFalse(ShowsBar(editor), "An empty editor should have no scrollbar.");
+                var editorHandle = editor.Handle;
+                var editorBounds = editor.Bounds;
+                const string shortList = "LAPTOP 192.168.1.21\r\nSTUDIO 192.168.1.22";
+                editor.Text = shortList;
+                editor.Select(editor.TextLength, 0);
+                Application.DoEvents();
+                Assert.IsFalse(ShowsBar(editor), "Two entries should fit.");
+                // EM_REPLACESEL with undo enabled simulates a paste without using the system clipboard.
+                string extra = string.Concat(Enumerable.Range(1, 36).Select(n => $"\r\nPC{n} 10.1.0.{n}"));
+                StackNative.SendMessageW(editor.Handle, 0x00C2, (IntPtr)1, extra);
+                Application.DoEvents();
+                Assert.IsTrue(ShowsBar(editor), "The overflowing list needs its own scrollbar.");
+                Assert.AreEqual(editorBounds, editor.Bounds);
+                Assert.AreEqual(editor.TextLength, editor.SelectionStart);
+                Assert.IsTrue(editor.CanUndo);
+                Inspect(mapPage, editor, "ip-long");
+                editor.Undo();
+                Application.DoEvents();
+                Assert.AreEqual(shortList, editor.Text);
+                Assert.IsFalse(ShowsBar(editor), "Undo should hide the scrollbar.");
+                Assert.AreEqual(editorHandle, editor.Handle);
+                editor.Clear();
+
                 Inspect(about, help, "about");
                 Assert.IsFalse(mini.Visible || home.Visible);
                 StringAssert.Contains(Descendants(about).Single(c => c.Name == "aboutVersion").Text, Application.ProductVersion);
@@ -998,6 +1032,8 @@ public sealed class Rc8SettingsTests
     {
         [System.Runtime.InteropServices.DllImport("user32.dll")] internal static extern IntPtr GetWindow(IntPtr h, int which);
         [System.Runtime.InteropServices.DllImport("user32.dll")] internal static extern IntPtr GetLastActivePopup(IntPtr h);
+        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, ExactSpelling = true)]
+        internal static extern IntPtr SendMessageW(IntPtr h, int message, IntPtr wp, string text);
         [System.Runtime.InteropServices.DllImport("user32.dll")] internal static extern int GetWindowLongW(IntPtr h, int index);
         [System.Runtime.InteropServices.DllImport("user32.dll")] internal static extern bool IsWindowEnabled(IntPtr h);
         [System.Runtime.InteropServices.DllImport("user32.dll")] internal static extern IntPtr GetForegroundWindow();
