@@ -81,6 +81,7 @@ namespace MouseWithoutBorders
 
 #if PORTABLE_SINGLE_FILE
             InitializePortableMenu();
+            Disposed += (_, _) => statusIcon?.Dispose();
 #endif
 
             Helper.WndProcCounter++;
@@ -153,8 +154,8 @@ namespace MouseWithoutBorders
                 if (!isFormClosing)
                 {
                     Tag = null;
-                    MessageBox.Show("Preferences could not be saved. The app will stay open so you can fix the preferences file or folder and try Exit again.",
-                        Application.ProductName, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    TransferDialogs.Alert("Preferences could not be saved. The app will stay open so you can fix the preferences file or folder and try Exit again.",
+                        Application.ProductName);
                     return;
                 }
             }
@@ -162,15 +163,15 @@ namespace MouseWithoutBorders
             catch (Exception error)
             {
                 Logger.Log(error);
-                if (!isFormClosing) { DurableTransfers.ResumeService(); Tag = null; MessageBox.Show("Transfer recovery information could not be saved. Please check available disk space and try Exit again."); return; }
+                if (!isFormClosing) { DurableTransfers.ResumeService(); Tag = null; TransferDialogs.Alert("Transfer recovery information could not be saved. Please check available disk space and try Exit again.", Application.ProductName); return; }
             }
             if (!FileTransferRegistry.StopAndWait(TimeSpan.FromSeconds(2)) && !isFormClosing)
             {
                 FileTransferRegistry.ResumeAccepting();
                 DurableTransfers.ResumeService();
                 Tag = null;
-                MessageBox.Show("A file transfer is still finishing its cleanup. Please try Exit again in a moment.",
-                    Application.ProductName, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                TransferDialogs.Alert("A file transfer is still finishing its cleanup. Please try Exit again in a moment.",
+                    Application.ProductName, MessageBoxIcon.Information);
                 return;
             }
             try { afterPreflight?.Invoke(); }
@@ -202,7 +203,8 @@ namespace MouseWithoutBorders
             }
             catch (Exception e)
             {
-                _ = MessageBox.Show(e.ToString());
+                Logger.Log(e);
+                TransferDialogs.Alert("MWB could not finish cleanup. " + e.Message, Application.ProductName);
             }
 
             Common.MMSleep(1);
@@ -368,6 +370,7 @@ namespace MouseWithoutBorders
 
             try
             {
+                RefreshTray();
                 if (!WinAPI.IsMyDesktopActive() || Common.CurrentProcess.SessionId != NativeMethods.WTSGetActiveConsoleSessionId())
                 {
                     myDesktopNotActive = true;
@@ -435,7 +438,7 @@ namespace MouseWithoutBorders
                                     {
                                         Encryption.KeyCorrupted = false;
                                         string msg = "The security key is corrupted for some reason, please re-setup.";
-                                        MessageBox.Show(msg, Application.ProductName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                                        TransferDialogs.Alert(msg, Application.ProductName, MessageBoxIcon.Warning);
                                     }
                                 }
                             }
@@ -451,7 +454,6 @@ namespace MouseWithoutBorders
 
                             if (!Common.RunOnScrSaverDesktop && !Common.RunOnLogonDesktop)
                             {
-                                NotifyIcon.Visible = false;
                                 NotifyIcon.Visible = Setting.Values.ShowOriginalUI;
 
                                 // Common.ReHookClipboard();
@@ -678,8 +680,7 @@ namespace MouseWithoutBorders
         internal void ChangeIcon(int iconCode)
         {
 #if PORTABLE_SINGLE_FILE
-            // The portable tray always uses the plain product icon. Status remains
-            // available in Settings and the log, without dots, borders or flashing.
+            // Only live connections affect the portable tray, never clipboard activity.
             return;
 #else
             try
@@ -796,6 +797,12 @@ namespace MouseWithoutBorders
             // const int WM_CHANGECBCHAIN = 0x030D;
             switch (m.Msg)
             {
+                case 0x001A: // WM_SETTINGCHANGE
+                case 0x007E: // WM_DISPLAYCHANGE
+                case 0x02E0: // WM_DPICHANGED
+                case 0x031A: // WM_THEMECHANGED
+                    trayStyleChanged = true;
+                    break;
                 /*
                 case WM_DRAWCLIPBOARD:
                     if (Common.NextClipboardViewer != IntPtr.Zero && Common.NextClipboardViewer != this.Handle)
@@ -919,62 +926,20 @@ namespace MouseWithoutBorders
 
         internal void SetTrayIconText(string value)
         {
-            if (value.Length > 63)
-            {
-                value = value[..63];
-            }
-
-            NotifyIcon.Text = value;
+            if (IsDisposed || Disposing) return;
+            if (InvokeRequired) { Common.DoSomethingInUIThread(() => SetTrayIconText(value)); return; }
+            if (NotifyIcon.Text != value) NotifyIcon.Text = value;
         }
 
-        internal void UpdateNotifyIcon()
+        private readonly NotificationGate notificationGate = new();
+
+        internal void ShowToolTip(string txt, int timeOutInMilliseconds, ToolTipIcon icon)
         {
-            string[] x = MachineStuff.MachineMatrix;
-            string iconText;
-            if (x != null && (x[0].Length > 0 || x[1].Length > 0 || x[2].Length > 0 || x[3].Length > 0))
-            {
-                iconText = Setting.Values.MatrixOneRow
-                    ? string.Format(
-                        CultureInfo.CurrentCulture,
-                        "[{0}][{1}][{2}][{3}]",
-                        x[0].Trim(),
-                        x[1].Trim(),
-                        x[2].Trim(),
-                        x[3].Trim())
-                    : string.Format(
-                        CultureInfo.CurrentCulture,
-                        "[{0}][{1}]\r\n[{2}][{3}]",
-                        x[0].Trim(),
-                        x[1].Trim(),
-                        x[2].Trim(),
-                        x[3].Trim());
+            if (Disposing || IsDisposed || Common.RunOnLogonDesktop || Common.RunOnScrSaverDesktop ||
+                !NotifyIcon.Visible || !notificationGate.Allow(Setting.Values.ShowClipNetStatus, txt, Environment.TickCount64))
+                return;
 
-                SetTrayIconText(iconText);
-            }
-            else
-            {
-                SetTrayIconText(Application.ProductName);
-            }
-        }
-
-        internal void ShowToolTip(string txt, int timeOutInMilliseconds, ToolTipIcon icon = ToolTipIcon.Info, bool forceEvenIfHidingOldUI = false)
-        {
-            if (!Common.RunOnLogonDesktop && !Common.RunOnScrSaverDesktop)
-            {
-                var oldNotifyVisibility = NotifyIcon.Visible;
-
-                // In order to show tooltips, the icon needs to be shown.
-                if (forceEvenIfHidingOldUI)
-                {
-                    NotifyIcon.Visible = true;
-                }
-
-                NotifyIcon.ShowBalloonTip(timeOutInMilliseconds, Application.ProductName, txt, icon);
-                if (forceEvenIfHidingOldUI)
-                {
-                    NotifyIcon.Visible = oldNotifyVisibility;
-                }
-            }
+            NotifyIcon.ShowBalloonTip(Math.Clamp(timeOutInMilliseconds, 1000, 5000), Application.ProductName, txt, icon);
         }
 
         private void MenuSendScreenCaptureClick(object sender, EventArgs e)
@@ -1013,17 +978,16 @@ namespace MouseWithoutBorders
             if (!Common.RunOnLogonDesktop && !Common.RunOnScrSaverDesktop)
             {
                 try { DurableTransfers.Initialize(); }
-                catch (Exception error) { Logger.Log(error); MessageBox.Show("Transfer recovery could not be loaded: " + error.Message, "Mouse Without Borders"); }
+                catch (Exception error) { Logger.Log(error); TransferDialogs.Alert("Transfer recovery could not be loaded: " + error.Message, Application.ProductName); }
             }
             if (!Common.RunOnLogonDesktop && !Common.RunOnScrSaverDesktop)
             {
-                NotifyIcon.Visible = false;
                 NotifyIcon.Visible = Setting.Values.ShowOriginalUI;
             }
 
             if (Program.ShowServiceModeErrorTooltip)
             {
-                Common.ShowToolTip("Couldn't start the service. Will continue as not a service. Service mode must be enabled in the Settings again.", 10000, forceEvenIfHidingOldUI: true);
+                Common.ShowToolTip("Couldn't start the service. Will continue as not a service. Service mode must be enabled in the Settings again.", 10000);
             }
         }
 

@@ -68,7 +68,7 @@ internal partial class FrmScreen
 {
     protected override void OnShown(EventArgs e)
     {
-        StandaloneBranding.Apply(this, NotifyIcon);
+        StandaloneBranding.Apply(this);
         base.OnShown(e);
     }
 }

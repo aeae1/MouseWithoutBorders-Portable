@@ -355,6 +355,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         public string DefaultReceivingFolder { get; set; } = string.Empty;
         public bool LiteUdp { get; set; } = true;
         public bool EmergencyReturnEnabled { get; set; }
+        public bool ShowBackgroundNotifications { get; set; }
         public bool AutoCloseTransferWindow { get; set; } = true;
         public bool OpenReceivedFolder { get; set; } = true;
 

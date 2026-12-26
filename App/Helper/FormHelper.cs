@@ -103,19 +103,9 @@ namespace MouseWithoutBorders
             {
                 quitDueToCommunicationError = true;
 
-                if (Process.GetCurrentProcess().SessionId != NativeMethods.WTSGetActiveConsoleSessionId())
-                {
-                    EventLogger.LogEvent(Application.ProductName + " cannot be used in a remote desktop or virtual machine session.");
-                }
-                else
-                {
-                    _ = MessageBox.Show(
-                        "Unable to connect to Mouse Without Borders process, clipboard sharing is no longer working.\r\nSee EventLog for more information.",
-                        Text,
-                        MessageBoxButtons.OK,
-                        MessageBoxIcon.Error);
-                }
-
+                // A block here prevents the parent from ever retrying the helper.
+                // Let it exit even if the main window is busy or already gone.
+                Debug.WriteLine("MWB clipboard helper lost its local connection.");
                 Process.GetCurrentProcess().Kill();
             }
         }

@@ -34,6 +34,10 @@ internal static partial class DurableTransfers
     internal static void ResetAfterTests() { timer?.Dispose(); timer = null; recoveryError = ""; foreach (var p in Preparations) p.Dispose(); preparations.Clear(); queuePeers.Clear(); journalOverride = null; journal = null; }
     internal static TransferJob[] Jobs { get { lock (Sync) return journal?.Jobs.ToArray() ?? Array.Empty<TransferJob>(); } }
 
+    // The tray menu counts visible files and folder groups, not every child
+    // entry. Recovered work remains paused until the user elects to review it.
+    internal static int PausedCount => Jobs.Where(j => !j.Hidden && j.State == "Paused").Select(QueueRoot).Distinct().Count();
+
     internal static void Initialize()
     {
         lock (Sync)
@@ -44,13 +48,6 @@ internal static partial class DurableTransfers
             journal = loaded;
             timer = new System.Threading.Timer(_ => Tick(), null, 500, 500);
         }
-        if (Jobs.Any(j => !j.Terminal))
-            Common.DoSomethingInUIThread(() =>
-            {
-                if (TransferDialogs.Ask("Unfinished file transfers were recovered and are paused. Nothing will restart automatically.\n\nOpen the transfer list to review them?",
-                    MessageBoxIcon.Information, MessageBoxDefaultButton.Button1) == DialogResult.Yes)
-                    TransferCenter.ShowCenter();
-            });
     }
 
     private static void Save()

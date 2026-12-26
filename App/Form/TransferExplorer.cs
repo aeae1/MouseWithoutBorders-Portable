@@ -29,7 +29,7 @@ internal static class TransferExplorer
         {
             if (owner.IsDisposed || !Setting.Values.OpenReceivedFolder) return;
             if (owner is TransferCenter center) center.OpenReceivedFolder(location);
-            else Open(location, owner);
+            else Open(location, owner, automatic: true);
         }));
     }
 
@@ -107,7 +107,7 @@ internal static class TransferExplorer
         }) != null;
     }
 
-    internal static void Open(TransferLocation location, Control owner)
+    internal static void Open(TransferLocation location, Control owner, bool automatic = false)
     {
         try
         {
@@ -119,8 +119,9 @@ internal static class TransferExplorer
         catch (Exception error)
         {
             Logger.Log("Open transfer folder: " + error.Message);
-            MessageBox.Show(owner, "Could not open this folder. Check that it is still available.\n\n" + location.Folder,
-                "Mouse Without Borders", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            string message = "Could not open this folder. Check that it is still available.\n\n" + location.Folder;
+            if (automatic) TransferCenter.ReportFailure(message);
+            else MessageBox.Show(owner, message, "Mouse Without Borders", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 

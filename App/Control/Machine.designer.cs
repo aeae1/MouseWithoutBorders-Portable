@@ -34,7 +34,7 @@
             this.checkBoxEnabled = new System.Windows.Forms.CheckBox();
             this.pictureBoxLogo = new System.Windows.Forms.PictureBox();
             this.labelStatusClient = new System.Windows.Forms.Label();
-            this.toolTipHelp = new System.Windows.Forms.ToolTip(this.components);
+            this.toolTipHelp = new System.Windows.Forms.ToolTip(this.components) { InitialDelay = 750, ReshowDelay = 500, AutoPopDelay = 8000 };
             ((System.ComponentModel.ISupportInitialize)(this.pictureBoxLogo)).BeginInit();
             this.SuspendLayout();
             // 

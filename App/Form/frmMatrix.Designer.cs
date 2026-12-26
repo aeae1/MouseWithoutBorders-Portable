@@ -66,7 +66,6 @@ namespace MouseWithoutBorders
             this.labelEasyMouse = new System.Windows.Forms.Label();
             this.comboBoxEasyMouseOption = new System.Windows.Forms.ComboBox();
             this.checkBoxTransferFile = new System.Windows.Forms.CheckBox();
-            this.toolTipManual = new System.Windows.Forms.ToolTip(this.components);
             this.tabPageOther = new System.Windows.Forms.TabPage();
             this.groupBoxOtherOptions = new System.Windows.Forms.GroupBox();
             this.groupBoxShortcuts = new System.Windows.Forms.GroupBox();
@@ -123,10 +122,10 @@ namespace MouseWithoutBorders
             // 
             // toolTip
             // 
-            this.toolTip.AutomaticDelay = 100;
-            this.toolTip.AutoPopDelay = 5000;
-            this.toolTip.InitialDelay = 100;
-            this.toolTip.ReshowDelay = 20;
+            this.toolTip.AutomaticDelay = 750;
+            this.toolTip.AutoPopDelay = 8000;
+            this.toolTip.InitialDelay = 750;
+            this.toolTip.ReshowDelay = 500;
             this.toolTip.ToolTipIcon = System.Windows.Forms.ToolTipIcon.Info;
             this.toolTip.ToolTipTitle = "Microsoft® Visual Studio® 2010";
             // 
@@ -533,7 +532,6 @@ namespace MouseWithoutBorders
             this.toolTip.SetToolTip(this.checkBoxClipNetStatus, "Show clipboard activities and network status in system tray notifications");
             this.checkBoxClipNetStatus.UseCompatibleTextRendering = true;
             this.checkBoxClipNetStatus.UseVisualStyleBackColor = true;
-            this.checkBoxClipNetStatus.CheckedChanged += new System.EventHandler(this.CheckBoxClipNetStatus_CheckedChanged);
             // 
             // checkBoxSendLog
             // 
@@ -647,10 +645,6 @@ namespace MouseWithoutBorders
         "ard.");
             this.checkBoxTransferFile.UseVisualStyleBackColor = true;
             this.checkBoxTransferFile.CheckedChanged += new System.EventHandler(this.CheckBoxTransferFile_CheckedChanged);
-            // 
-            // toolTipManual
-            // 
-            this.toolTipManual.ToolTipTitle = "Microsoft® Visual Studio® 2010";
             // 
             // tabPageOther
             // 
@@ -1109,7 +1103,6 @@ namespace MouseWithoutBorders
 
         private PictureBox pictureBoxMouseWithoutBorders0;
         private ToolTip toolTip;
-        private ToolTip toolTipManual;
         private TabPage tabPageOther;
         private GroupBox groupBoxShortcuts;
         private ComboBox comboBoxReconnect;

@@ -85,23 +85,28 @@ public sealed class Rc8SettingsTests
         var settings = Settings();
         settings.SetDefaultReceivingFolder(folder); settings.SetAutoCloseTransferWindow(false);
         settings.SetOpenReceivedFolder(false);
+        settings.SetBackgroundNotifications(true);
         var reloaded = new MouseWithoutBorders.Class.Settings(new SettingsUtils(path), false);
         Assert.AreEqual(folder, reloaded.DefaultReceivingFolder); Assert.IsFalse(reloaded.AutoCloseTransferWindow);
         Assert.IsFalse(reloaded.OpenReceivedFolder);
+        Assert.IsTrue(reloaded.ShowClipNetStatus);
         string installed = Path.Combine(folder, "installed.json");
         PortableApplication.SavePreferencesForInstall(path, installed);
         var copy = PortableSettingsStore.Read(installed);
         Assert.AreEqual(folder, copy.Properties.DefaultReceivingFolder); Assert.IsFalse(copy.Properties.AutoCloseTransferWindow);
         Assert.IsFalse(copy.Properties.OpenReceivedFolder);
+        Assert.IsTrue(copy.Properties.ShowBackgroundNotifications);
         Assert.AreEqual("test-key", copy.Properties.SecurityKey.Value);
         using (var locked = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
         {
             Assert.ThrowsException<IOException>(() => settings.SetDefaultReceivingFolder(""));
             Assert.ThrowsException<IOException>(() => settings.SetAutoCloseTransferWindow(true));
             Assert.ThrowsException<IOException>(() => settings.SetOpenReceivedFolder(true));
+            Assert.ThrowsException<IOException>(() => settings.SetBackgroundNotifications(false));
         }
         Assert.AreEqual(folder, settings.DefaultReceivingFolder); Assert.IsFalse(settings.AutoCloseTransferWindow);
         Assert.IsFalse(settings.OpenReceivedFolder);
+        Assert.IsTrue(settings.ShowClipNetStatus);
         Assert.AreEqual(folder, PortableSettingsStore.Read(path).Properties.DefaultReceivingFolder);
     }
 
@@ -172,6 +177,17 @@ public sealed class Rc8SettingsTests
                 Application.DoEvents();
                 var controls = Descendants(tabs).ToArray();
                 var tips = (ToolTip)typeof(MouseWithoutBorders.FrmMatrix).GetField("toolTip", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(settings)!;
+                Assert.AreEqual(750, tips.InitialDelay);
+                Assert.AreEqual(500, tips.ReshowDelay);
+                Assert.AreEqual(8000, tips.AutoPopDelay);
+                var background = controls.OfType<CheckBox>().Single(c => c.Name == "backgroundNotifications");
+                Assert.IsFalse(background.Checked);
+                background.Checked = true;
+                Assert.IsTrue(PortableSettingsStore.Read(path).Properties.ShowBackgroundNotifications);
+                background.Checked = false;
+                Assert.IsFalse(Setting.Values.ShowClipNetStatus);
+                var activity = controls.OfType<ListView>().Single(c => c.Name == "recentConnections");
+                Assert.AreEqual(3, activity.Columns.Count);
                 Assert.IsFalse(other.VerticalScroll.Visible, "Other Options should fit the original window at the normal font size. "
                     + $"Client: {other.ClientSize}; content: {other.DisplayRectangle}. "
                     + string.Join("; ", Descendants(other).Where(c => c.Visible).Select(c => $"{c.GetType().Name}/{c.Name}: {c.Bounds}")));

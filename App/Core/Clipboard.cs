@@ -722,21 +722,6 @@ internal static partial class Clipboard
                         rv = WriteReceivedData(m, buf, rv, dataSize, ref receivedCount);
                     }
 
-                    if (Common.ToggleIcons == null)
-                    {
-                        Common.SetToggleIcon(new int[Common.TOGGLE_ICONS_SIZE]
-                        {
-                                    Common.ICON_SMALL_CLIPBOARD,
-                                    -1, Common.ICON_SMALL_CLIPBOARD, -1,
-                        });
-                    }
-
-                    string text = string.Format(CultureInfo.CurrentCulture, "{0}KB received: {1}", m.Length / 1024, Path.GetFileName(fileName));
-
-                    Common.DoSomethingInUIThread(() =>
-                    {
-                        Common.MainForm.SetTrayIconText(text);
-                    });
                 }
                 while (rv > 0);
 

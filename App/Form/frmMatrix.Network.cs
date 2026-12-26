@@ -15,17 +15,23 @@ internal partial class FrmMatrix
 {
     internal sealed record PeerChoice(ID Peer, string Name)
     {
-        public override string ToString() => Name;
+        public override string ToString() => Peer == ID.NONE ? Name + " (offline)" : Name;
     }
+
+    internal static PeerChoice[] NetworkPeers(LiteLink[] links, string[] layout, string local) =>
+        links.Where(l => l.Alive).Select(l => new PeerChoice(l.Peer, l.ConnectedName))
+            .Concat(layout.Select(name => new PeerChoice(ID.NONE, name?.Trim())))
+            .Where(c => !string.IsNullOrWhiteSpace(c.Name) && !c.Name.Equals(local, StringComparison.OrdinalIgnoreCase))
+            .DistinctBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ToArray();
 
     private void AddNetworkTab()
     {
         var tab = new TabPage { Text = "Network", Name = "networkTab", BackColor = tabPageOther.BackColor };
-        var content = new SettingsStack();
+        var content = new SettingsStack(compact: true);
         var header = new TableLayoutPanel { AutoSize = true, RowCount = 1, ColumnCount = 2 };
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        header.Controls.Add(new Label { Name = "networkHeading", Text = "Live connections",
+        header.Controls.Add(new Label { Name = "networkHeading", Text = "Computer connections",
             AutoSize = true, ForeColor = Color.DarkGreen, Margin = Padding.Empty }, 0, 0);
         linkLabelMiniLog.Margin = Padding.Empty;
         toolTip.SetToolTip(linkLabelMiniLog, "Open or refresh the diagnostic log in a separate window.");
@@ -55,6 +61,45 @@ internal partial class FrmMatrix
         var option = new CheckBox { Name = "automaticUdp", Text = "Automatically use UDP for absolute pointer movement", Checked = Setting.Values.LiteUdp };
         AddOption(content, option, "On", "Falls back to TCP if either PC lacks support or UDP stops responding. Turn off to force TCP.");
         content.Add(Explanation("Clicks, drags, typing, scrolling and relative motion always use TCP."));
+        content.Add(new Label { Text = "Recent connection activity", AutoSize = true, ForeColor = Color.DarkGreen, Padding = new Padding(0, 5, 0, 0) });
+        var activity = new ListView
+        {
+            Name = "recentConnections", AccessibleName = "Recent connection activity, newest first",
+            View = View.Details, HeaderStyle = ColumnHeaderStyle.Nonclickable,
+            FullRowSelect = true, MultiSelect = false, Height = Font.Height * 6,
+        };
+        activity.Columns.Add("Time");
+        activity.Columns.Add("Computer");
+        activity.Columns.Add("Event");
+        void SizeColumns()
+        {
+            int width = activity.ClientSize.Width - SystemInformation.VerticalScrollBarWidth;
+            if (width < 100) return;
+            int time = Math.Min(width / 4, activity.Font.Height * 5);
+            int name = Math.Min(width / 3, activity.Font.Height * 10);
+            activity.Columns[0].Width = time;
+            activity.Columns[1].Width = name;
+            activity.Columns[2].Width = width - time - name;
+        }
+        activity.SizeChanged += (_, _) => SizeColumns();
+        activity.FontChanged += (_, _) => { activity.Height = activity.Font.Height * 6; SizeColumns(); };
+        content.Add(activity);
+        toolTip.SetToolTip(activity, "Latest 50 events across all PCs since startup. Repeated failures on the same PC are combined.");
+        var recent = Array.Empty<ConnectionActivity.Entry>();
+        void RefreshActivity()
+        {
+            var entries = ConnectionActivity.Current.Snapshot();
+            if (recent.SequenceEqual(entries)) return;
+            recent = entries;
+            activity.BeginUpdate();
+            try
+            {
+                activity.Items.Clear();
+                foreach (var entry in recent)
+                    activity.Items.Add(new ListViewItem(new[] { entry.Time.ToString("HH:mm:ss"), entry.Name, entry.Description }));
+            }
+            finally { activity.EndUpdate(); }
+        }
         bool updating = false;
         void DisplayPeer()
         {
@@ -63,8 +108,11 @@ internal partial class FrmMatrix
             var link = Common.Sk?.Hub.Active.FirstOrDefault(l => l.Peer == choice?.Peer && l.Alive);
             if (link == null)
             {
-                state.Text = "Waiting for a paired computer";
-                details.Text = percentiles.Text = loss.Text = motion.Text = "";
+                state.Text = choice == null ? "Waiting for a paired computer" : "Offline";
+                var last = recent.FirstOrDefault(e => e.Name.Equals(choice?.Name, StringComparison.OrdinalIgnoreCase));
+                details.Text = last == null || last.Message == ConnectionActivity.Connected ? "" :
+                    $"Last event at {last.Time:HH:mm:ss}    {last.Description}";
+                percentiles.Text = loss.Text = motion.Text = "";
                 plot.UpdateHistory(null, "Round-trip history will appear when a compatible PC connects.");
                 return;
             }
@@ -111,16 +159,20 @@ internal partial class FrmMatrix
             rates.Text = $"All PCs    {(newMouse - mouse) / seconds:N0} mouse events/s     {(newBytes - bytes) / seconds / 1048576:N2} MiB/s file traffic     " +
                 (LinkMetrics.Busy ? "Input priority" : "Normal transfer speed");
             clock.Restart(); mouse = newMouse; bytes = newBytes;
-            var choices = links.Where(l => l.Alive).Select(l => new PeerChoice(l.Peer, l.Name)).ToArray();
+            RefreshActivity();
+            var choices = NetworkPeers(links, MachineStuff.MachineMatrix, Common.MachineName);
             if (!selector.Items.Cast<PeerChoice>().SequenceEqual(choices))
             {
-                var previous = (selector.SelectedItem as PeerChoice)?.Peer;
+                // The same PC can be unavailable or have a new ID after a reconnect.
+                var previous = (selector.SelectedItem as PeerChoice)?.Name;
                 updating = true;
                 try
                 {
                     selector.Items.Clear();
                     selector.Items.AddRange(choices);
-                    if (choices.Length != 0) selector.SelectedIndex = Math.Max(0, Array.FindIndex(choices, c => c.Peer == previous));
+                    selector.DropDownWidth = Math.Max(selector.Width, selector.Font.Height * 14);
+                    if (choices.Length != 0)
+                        selector.SelectedIndex = Math.Max(0, Array.FindIndex(choices, c => c.Name.Equals(previous, StringComparison.OrdinalIgnoreCase)));
                 }
                 finally { updating = false; }
             }

@@ -44,16 +44,23 @@ internal static class TransferDialogs
     private static extern int Message(IntPtr owner, string text, string caption, uint flags);
 
     internal static DialogResult Ask(string text, MessageBoxIcon icon, MessageBoxDefaultButton initial) =>
+        MessageDialog(text, "Mouse Without Borders", MessageBoxButtons.YesNo, icon, initial);
+
+    internal static void Alert(string text, string title, MessageBoxIcon icon = MessageBoxIcon.Error) =>
+        MessageDialog(text, title, MessageBoxButtons.OK, icon, MessageBoxDefaultButton.Button1);
+
+    private static DialogResult MessageDialog(string text, string title, MessageBoxButtons buttons,
+        MessageBoxIcon icon, MessageBoxDefaultButton initial) =>
         Show(owner =>
         {
             if (owner != null)
-                return MessageBox.Show(owner, text, "Mouse Without Borders", MessageBoxButtons.YesNo, icon, initial);
+                return MessageBox.Show(owner, text, title, buttons, icon, initial);
 
             // Tray-only or startup. WinForms would infer an owner, which can be
             // the hidden cursor window. Make just this native question visible.
             const uint foreground = 0x10000, topmost = 0x40000;
-            return (DialogResult)Message(IntPtr.Zero, text, "Mouse Without Borders",
-                foreground | topmost | (uint)MessageBoxButtons.YesNo | (uint)icon | (uint)initial);
+            return (DialogResult)Message(IntPtr.Zero, text, title,
+                foreground | topmost | (uint)buttons | (uint)icon | (uint)initial);
         });
 
     // Consent can arrive on a socket or input thread, including while another

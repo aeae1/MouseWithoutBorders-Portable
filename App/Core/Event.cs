@@ -233,8 +233,10 @@ internal static class Event
         }
 
         Common.DesMachineID = target;
+        if (previous != target) Clipboard.DisarmFilePaste();
         if (!handoff || previous == target) return;
         Clipboard.HasSwitchedMachineSinceLastCopy = true;
+        if (target == Common.MachineID) Clipboard.ArmFilePaste(previous);
         HandoffClipboard(target, Common.MachineID, ReceiveClipboard, static peer => Common.SendPackage(peer, PackageType.MachineSwitched));
         _ = Interlocked.Increment(ref Common.switchCount);
     }
@@ -248,7 +250,7 @@ internal static class Event
 
     private static void ReceiveClipboard()
     {
-        if (!Clipboard.TryReceiveFiles(ID.NONE, Common.MachineID) && Clipboard.clipboardCopiedTime > 0 &&
+        if (Clipboard.clipboardCopiedTime > 0 &&
             Common.GetTick() - Clipboard.clipboardCopiedTime < Clipboard.BIG_CLIPBOARD_DATA_TIMEOUT)
         {
             Clipboard.clipboardCopiedTime = 0;

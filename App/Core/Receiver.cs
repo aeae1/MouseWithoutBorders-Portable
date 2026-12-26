@@ -289,7 +289,8 @@ internal static class Receiver
                 break;
 
             case PackageType.MachineSwitched:
-                if (Clipboard.TryReceiveFiles(package.Src, package.Des)) break;
+                if (package.Des == Common.MachineID && package.Src == tcp?.Link?.Peer)
+                    Clipboard.ArmFilePaste(package.Src);
                 if (Clipboard.clipboardCopiedTime > 0 && Common.GetTick() - Clipboard.clipboardCopiedTime < Clipboard.BIG_CLIPBOARD_DATA_TIMEOUT && (package.Des == Common.MachineID))
                 {
                     Clipboard.clipboardCopiedTime = 0;
@@ -330,7 +331,7 @@ internal static class Receiver
                 if (package.Des == Common.MachineID && package.PostAction == ClipboardPostAction.QueuedFiles)
                 {
                     Logger.Log("Transfer rejected: the receiving PC uses an incompatible file protocol.");
-                    Common.ShowToolTip("File transfer versions are incompatible. Update both PCs.", 5000, System.Windows.Forms.ToolTipIcon.Error);
+                    TransferCenter.ReportFailure("File transfer versions are incompatible. Update both PCs.");
                     break;
                 }
 
@@ -401,6 +402,7 @@ internal static class Receiver
 
             case PackageType.HideMouse:
                 Clipboard.HasSwitchedMachineSinceLastCopy = true;
+                Clipboard.DisarmFilePaste();
                 Common.HideMouseCursor(true);
                 Helper.MainFormDotEx(false);
                 break;

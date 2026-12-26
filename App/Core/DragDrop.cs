@@ -188,7 +188,7 @@ internal static partial class DragDrop
         // The helper already hid its drop target. Stop probing the same
         // selection without cancelling a different offer or a live drag.
         Interlocked.Exchange(ref dragDropStep05ExCalledByIpc, 1);
-        Common.ShowToolTip(reason, 5000, ToolTipIcon.Warning);
+        TransferCenter.ReportFailure(reason);
     }
 
     internal static void DragDropFiles(string[] paths)
@@ -360,10 +360,10 @@ internal static partial class DragDrop
                             preparation.Token.ThrowIfCancellationRequested();
                             DurableTransfers.RequestPreparedOffer(preparation, folder);
                         }
-                        catch (Exception error) { preparation.Fail(error); Logger.Log("Transfer unavailable: " + error.Message); Common.ShowToolTip(error.Message, 5000, ToolTipIcon.Error); }
+                        catch (Exception error) { preparation.Fail(error); Logger.Log("Transfer unavailable: " + error.Message); }
                     });
                 }
-                catch (Exception error) { Logger.Log(error); Common.ShowToolTip(error.Message, 5000, ToolTipIcon.Error); }
+                catch (Exception error) { Logger.Log(error); TransferCenter.ReportFailure(error.Message); }
             });
         }
         else Clipboard.GetRemoteClipboard("desktop");

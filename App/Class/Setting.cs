@@ -62,14 +62,15 @@ namespace MouseWithoutBorders.Class
         // removable drive. Replace the entire read-only view after an edit.
         private sealed record InputFlags(bool MatrixOneRow, bool WrapMouse, int EasyMouse,
             bool BlockMouseAtScreenCorners, bool MoveMouseRelatively, bool KeyboardShortcutsEnabled,
-            bool DrawMouseCursor, bool DrawMouseEx, bool EmergencyReturnEnabled, bool LiteUdp);
+            bool DrawMouseCursor, bool DrawMouseEx, bool EmergencyReturnEnabled, bool LiteUdp, bool ShowBackgroundNotifications);
         private volatile InputFlags _input;
         private void PublishInputFlags() => _input = new(_properties.MatrixOneRow, _properties.WrapMouse,
             _properties.EasyMouse.Value, _properties.BlockMouseAtScreenCorners, _properties.MoveMouseRelatively,
             _properties.KeyboardShortcutsEnabled, _properties.DrawMouseCursor, _properties.DrawMouseEx,
-            _properties.EmergencyReturnEnabled, _properties.LiteUdp);
+            _properties.EmergencyReturnEnabled, _properties.LiteUdp, _properties.ShowBackgroundNotifications);
 
         private bool _writerRunning;
+        internal volatile bool SaveFailed;
         private bool _pauseInstantSaving;
 
         // Compound imported UI operations pause saves until their final commit.
@@ -83,6 +84,7 @@ namespace MouseWithoutBorders.Class
         {
             bool sendMatrix = false;
             bool hideCursor = false;
+            bool revokePaste = false;
             bool reopen = false;
             lock (_loadingSettingsLock)
             {
@@ -104,12 +106,14 @@ namespace MouseWithoutBorders.Class
                 {
                     sendMatrix = previous.WrapMouse != _properties.WrapMouse
                         || !Enumerable.SequenceEqual(previous.MachineMatrixString, _properties.MachineMatrixString);
+                    revokePaste = !_properties.ShareClipboard || !_properties.TransferFile;
                     hideCursor = previous.DrawMouseCursor && !_properties.DrawMouseCursor;
                     reopen = previous.SecurityKey.Value != _properties.SecurityKey.Value;
                 }
             }
 
             // Network/UI callbacks must run outside the settings lock to avoid lock inversion.
+            if (revokePaste) Core.Clipboard.ForgetFilePaste();
             if (hideCursor) CustomCursor.ShowFakeMouseCursor(int.MinValue, int.MinValue);
             if (reopen)
             {
@@ -186,6 +190,7 @@ namespace MouseWithoutBorders.Class
                 {
                     _settingsUtils.SaveSettings(document, "MouseWithoutBorders");
                     _lastDocument = document;
+                    SaveFailed = false;
                     _pendingDocument = null;
                 }
             }
@@ -212,6 +217,7 @@ namespace MouseWithoutBorders.Class
                             if (!ReferenceEquals(document, _pendingDocument)) continue;
                             if (document != null) _lastDocument = document;
                             _pendingDocument = null;
+                            SaveFailed = false;
                             _writerRunning = false;
                             return;
                         }
@@ -223,12 +229,17 @@ namespace MouseWithoutBorders.Class
                 }
                 Thread.Sleep(500);
             }
-            lock (_loadingSettingsLock) { _writerRunning = false; }
+            lock (_loadingSettingsLock)
+            {
+                _writerRunning = false;
+                if (_pendingDocument == null) return;
+                SaveFailed = true;
+            }
             if (Common.MainForm != null)
             {
                 Common.DoSomethingInUIThread(() => Common.ShowToolTip(
                     "Preferences could not be saved. Check that the preferences file and folder are writable, then apply your changes again.",
-                    10000, ToolTipIcon.Error, forceEvenIfHidingOldUI: true));
+                    10000, ToolTipIcon.Error));
             }
         }
 
@@ -339,6 +350,7 @@ namespace MouseWithoutBorders.Class
                 {
                     _properties.ShareClipboard = value;
                 }
+                if (!value) Core.Clipboard.ForgetFilePaste();
             }
         }
 
@@ -369,6 +381,7 @@ namespace MouseWithoutBorders.Class
                 }
 
                 lock (_loadingSettingsLock) { _properties.TransferFile = value; }
+                if (!value) Core.Clipboard.ForgetFilePaste();
             }
         }
 
@@ -1236,26 +1249,20 @@ namespace MouseWithoutBorders.Class
 
         internal bool OneWayClipboardMode => false;
 
-        internal bool ShowClipNetStatus
-        {
-            get
-            {
-                lock (_loadingSettingsLock)
-                {
-#if PORTABLE_SINGLE_FILE
-                    return false;
-#else
-                    return _properties.ShowClipboardAndNetworkStatusMessages;
-#endif
-                }
-            }
+        // Never inherit the obsolete upstream flag. Existing portable copies
+        // were silent at the tray even if that flag happened to be set.
+        internal bool ShowClipNetStatus => _input?.ShowBackgroundNotifications == true;
 
-            set
+        internal void SetBackgroundNotifications(bool enabled)
+        {
+            lock (_loadingSettingsLock)
             {
-                lock (_loadingSettingsLock)
-                {
-                    _properties.ShowClipboardAndNetworkStatusMessages = value;
-                }
+                bool previous = _properties.ShowBackgroundNotifications;
+                if (previous == enabled) return;
+                _properties.ShowBackgroundNotifications = enabled;
+                try { SaveSettingsSynchronously(); }
+                catch { _properties.ShowBackgroundNotifications = previous; throw; }
+                PublishInputFlags();
             }
         }
 

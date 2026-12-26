@@ -58,18 +58,15 @@ internal static partial class Clipboard
         if (!Setting.Values.ShareClipboard || !Setting.Values.TransferFile || (Common.RunWithNoAdminRight && Setting.Values.OneWayClipboardMode)) return;
         ClearOldOffer();
         var links = Common.Sk?.Hub.Active;
-        if (links == null) return;
+        if (links == null || !links.Any(l => l.Lite && MachineStuff.InMachineMatrix(l.Name))) return;
         int id = QueuedFileTransfer.Offer(paths);
         Interlocked.Exchange(ref offeredCopy, id);
         LastDragDropFile = null;
-        bool sent = false;
         foreach (var link in links.Where(l => l.Lite && MachineStuff.InMachineMatrix(l.Name)))
         {
             Common.SkSend(new DATA { Type = PackageType.Clipboard, Des = link.Peer, MachineName = Common.MachineName,
                 Machine1 = (ID)FileListMarker, Machine2 = (ID)id, Machine3 = (ID)paths.Length }, null, false);
-            sent = true;
         }
-        if (!sent) Common.ShowToolTip("For multiple files or folders, drag the selection to the other PC or update both PCs.", 4500);
     }
 
     // A file selection is single use, even when advertised to three peers.
@@ -106,13 +103,41 @@ internal static partial class Clipboard
         clipboardCopiedTime = 0;
         Offers.Replace((int)packet.Machine3 is >= 1 and <= QueuedFileTransfer.MaxFiles &&
             Setting.Values.TransferFile && Setting.Values.ShareClipboard
-            ? new ClipboardOffers.Copy(packet.Src, (int)packet.Machine2, (int)packet.Machine3, Common.GetTick()) : null);
+            ? new ClipboardOffers.Copy(packet.Src, (int)packet.Machine2, (int)packet.Machine3,
+                Common.GetTick(), GetClipboardSequenceNumber(), tcp.Link.Received.Gate) : null);
         return true;
     }
 
-    internal static bool TryReceiveFiles(ID source, ID destination)
+    internal static void ArmFilePaste(ID source) => Offers.Arm(source);
+    internal static void DisarmFilePaste() => Offers.Disarm();
+    internal static void ForgetFilePaste() => Offers.Replace(null);
+
+    // The same peer can use two TCP directions. Both share a receive window,
+    // but a fresh connection after a disconnect must never revive an old copy.
+    private static bool Live(ClipboardOffers.Copy copy)
     {
-        if (destination != Common.MachineID || !Offers.Request(source, out var copy)) return false;
+        if (copy == null || Common.RunOnLogonDesktop || Common.RunOnScrSaverDesktop) return false;
+        var links = Common.Sk?.Hub.Active;
+        if (links == null) return false;
+        foreach (var link in links)
+            if (link.Alive && link.Peer == copy.Source)
+                return copy.Live(Common.GetTick(), GetClipboardSequenceNumber(), link.Received.Gate);
+        return false;
+    }
+
+    private static bool EnabledForFiles() =>
+        Setting.Values.ShareClipboard && Setting.Values.TransferFile && !DurableTransfers.IsStopping;
+
+    // Tray fallback for mouse users and shell views we cannot identify.
+    internal static bool CanPasteFiles => Live(Offers.Candidate(ID.NONE, false)) && EnabledForFiles();
+    internal static bool TryPasteFiles() => RequestPaste(ID.NONE, keyboard: false);
+    internal static bool TryKeyboardPaste(ID source) => RequestPaste(source, keyboard: true);
+
+    private static bool RequestPaste(ID source, bool keyboard)
+    {
+        var pending = Offers.Candidate(source, keyboard);
+        if (!Live(pending) || (keyboard && !FilePaste.InFileView()) ||
+            !Offers.Request(source, out var copy, pending, keyboard)) return false;
         if (copy == null) return true; // already prompting, or reserved behind the current prompt
         _ = Task.Run(async () =>
         {
@@ -121,11 +146,11 @@ internal static partial class Clipboard
                 try
                 {
                     await TransferDialogs.DispatchAsync(Common.MainForm,
-                        () => Offers.Current(copy, Common.GetTick()) && !DurableTransfers.IsStopping,
+                        () => Offers.Current(copy, Common.GetTick()) && Live(copy) && !DurableTransfers.IsStopping,
                         () => ConfirmFiles(copy));
                 }
                 catch (InvalidOperationException) when (Common.MainForm is not { IsHandleCreated: true, Disposing: false }) { }
-                catch (Exception e) { Common.ShowToolTip(e.Message, 5000, ToolTipIcon.Error); }
+                catch (Exception e) { TransferCenter.ReportFailure(e.Message); }
                 finally { copy = Offers.Finish(copy); }
             }
         });
@@ -134,22 +159,19 @@ internal static partial class Clipboard
 
     private static void ConfirmFiles(ClipboardOffers.Copy copy)
     {
-        bool Valid() => !DurableTransfers.IsStopping && Offers.Current(copy, Common.GetTick()) && Setting.Values.TransferFile &&
-            Setting.Values.ShareClipboard && Common.IsConnectedTo(copy.Source);
+        bool Valid() => Offers.Current(copy, Common.GetTick()) && Live(copy) && EnabledForFiles();
         if (!Valid()) return;
         var peer = MachineStuff.NameFromID(copy.Source);
         if (MachineStuff.MachinePool.ResolveID(peer) != copy.Source) return;
         string configured = Setting.Values.DefaultReceivingFolder;
         string desktop = TransferReceivePreferences.DesktopFolder;
         string folder = TransferReceivePreferences.ResolveFolder(configured, desktop);
-        var answer = TransferDialogs.Ask($"Receive {copy.Count} copied item(s) from {peer}? Folders include their contents.\n\nSave to\n{folder}",
-            MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
-        if (answer != DialogResult.Yes) return;
-        if (!Valid() || MachineStuff.MachinePool.ResolveID(peer) != copy.Source)
+        var answer = TransferDialogs.Show(owner =>
         {
-            Common.ShowToolTip("That selection expired or was replaced. Copy the files again if needed.", 4500);
-            return;
-        }
+            using var dialog = new ReceiveFilesDialog(peer, copy.Count, folder, Valid, owner == null);
+            return dialog.ShowDialog(owner);
+        });
+        if (answer != DialogResult.OK || !Valid() || MachineStuff.MachinePool.ResolveID(peer) != copy.Source) return;
         var preparation = DurableTransfers.BeginPreparation(copy.Offer, peer, false);
         // Release the prompt slot immediately. A slow manifest handshake
         // must not let another pending selection time out behind it.
@@ -160,7 +182,7 @@ internal static partial class Clipboard
                 var destination = TransferReceivePreferences.PrepareFallback(configured, desktop);
                 DurableTransfers.RequestPreparedOffer(preparation, destination);
             }
-            catch (Exception e) { preparation.Fail(e); Common.ShowToolTip(e.Message, 5000, ToolTipIcon.Error); }
+            catch (Exception e) { preparation.Fail(e); }
         });
     }
 

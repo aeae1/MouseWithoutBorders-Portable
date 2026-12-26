@@ -108,8 +108,13 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
         previous.Click += (_, _) => { page = Math.Max(0, page - 1); RefreshRows(true); };
         next.Click += (_, _) => { page++; RefreshRows(true); };
         Controls.Add(list); Controls.Add(preparation); Controls.Add(countdown); Controls.Add(footer);
+        InitializeFailureBanner();
         preparation.MaximumSize = new Size(ClientSize.Width, 0);
-        SizeChanged += (_, _) => preparation.MaximumSize = new Size(ClientSize.Width, 0);
+        SizeChanged += (_, _) =>
+        {
+            if (WindowState == FormWindowState.Minimized) { TopMost = false; return; }
+            preparation.MaximumSize = new Size(ClientSize.Width, 0);
+        };
         list.SizeChanged += (_, _) =>
         {
             foreach (var row in list.Controls.OfType<TransferRow>()) row.Width = RowWidth;
@@ -125,7 +130,7 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
             if (closingCancelled && clean && !Unfinished) { DismissList(); return; }
             bool onlyClipboard = clipboard.HasNew && !DurableTransfers.Preparing &&
                 !DurableTransfers.Jobs.Any(j => !j.Hidden) && DurableTransfers.PreparationText.Length == 0;
-            bool ready = !reviewing && !closingCancelled && clean && clipboard.Successful &&
+            bool ready = !reviewing && !closingCancelled && !HasTransferWarning && clean && clipboard.Successful &&
                 (onlyClipboard || DurableTransfers.CanAutoClose);
             if (countdown.ShouldClose(ready && (autoCloseFinished?.Invoke() ?? Setting.Values.AutoCloseTransferWindow), Environment.TickCount64))
                 DismissList();
@@ -163,11 +168,7 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
             current = this;
             timer.Start();
         };
-        Shown += (_, _) =>
-        {
-            StartPosition = FormStartPosition.Manual;
-            Foreground();
-        };
+        Shown += (_, _) => StartPosition = FormStartPosition.Manual;
         RefreshRows();
     }
 
@@ -197,6 +198,9 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
         BackColor = list.BackColor = theme.Canvas;
         ForeColor = theme.Text;
         footer.BackColor = theme.Surface;
+        failureBanner.BackColor = theme.Surface;
+        failureText.ForeColor = theme.Error;
+        theme.Style(dismissFailure);
         countdown.BackColor = theme.Tint(false);
         countdown.ForeColor = theme.Green;
         foreach (var button in new[] { pause, cancel, previous, next, clear, undo })
@@ -313,7 +317,7 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
 
     // All entry points use this instance on the main UI thread. A user opening
     // it from Settings or the tray is opting out of this showing's countdown.
-    private static TransferCenter Present(bool review, bool foreground, FileTransferSession[] added = null)
+    private static TransferCenter Present(bool review, FileTransferSession[] added = null)
     {
         if (current == null || current.IsDisposed) current = new TransferCenter();
         var window = current;
@@ -325,23 +329,31 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
             else
             {
                 window.deferredPresentation = true;
+                window.deferredReview |= review;
                 window.timer.Start();
             }
             return window;
         }
-        if (!window.Visible)
+        // A showing lasts until dismissal, including while minimized. Several
+        // notifications may describe one drop (preparation, declaration, jobs).
+        // Only a new showing or an explicit Review may take focus or pin it.
+        bool opening = !window.Visible;
+        if (opening)
         {
             if (!review) window.page = 0;
             window.Show();
         }
+        if (window.closingCancelled && window.Unfinished)
+        { window.closingCancelled = false; window.Text = "File Transfers — Mouse Without Borders"; }
+        window.countdown.ResetTimer();
         window.titleClock.Reset();
         window.RefreshRows(true);
-        if (foreground) window.Foreground();
+        if (opening || review) window.Foreground();
         return window;
     }
 
-    internal static TransferCenter Review() => Present(true, true);
-    internal static TransferCenter ShowClipboard(FileTransferSession[] added) => Present(false, true, added);
+    internal static TransferCenter Review() => Present(true);
+    internal static TransferCenter ShowClipboard(FileTransferSession[] added) => Present(false, added);
 
     private static void TransferAction(Action action)
     {
@@ -358,14 +370,13 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
     private void Foreground()
     {
         if (ModalBusy) return;
-        if (closingCancelled && Unfinished)
-        { closingCancelled = false; Text = "File Transfers — Mouse Without Borders"; }
         if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
-        TopMost = true; shown.Restart(); countdown.ResetTimer();
+        TopMost = true; shown.Restart();
         BringToFront(); Activate(); _ = NativeMethods.SetForegroundWindow(Handle);
     }
     private void RefreshRows(bool force = false)
     {
+        RefreshFailureBanner();
         string preparing = DurableTransfers.RecoveryError;
         if (preparing.Length == 0)
         {
@@ -401,7 +412,7 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
         list.Visible = hasItems;
         if (closingCancelled && preparing.Length == 0 && !DurableTransfers.LocalCleanupFinished)
             preparing = "Cleanup is pending. You can close this window and check again in File Transfers.";
-        if (!hasItems && !queueActive && preparing.Length == 0) preparing = "No transfers to show.";
+        if (!hasItems && !queueActive && preparing.Length == 0 && !HasTransferWarning) preparing = "No transfers to show.";
         if (preparation.Text != preparing) preparation.Text = preparing;
         preparation.Visible = preparing.Length != 0;
         if (Visible && live.Length > 0) DurableTransfers.RefreshQueuePeers();
@@ -577,11 +588,25 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
         return row;
     }
 
-    internal static void ShowCenter(bool foreground = true)
+    internal static void ShowCenter()
     {
         var owner = Common.MainForm;
-        if (owner == null || owner.IsDisposed || !owner.IsHandleCreated) return;
-        owner.BeginInvoke(new Action(() => { if (!owner.IsDisposed) Present(false, foreground); }));
+        if (owner == null || owner.IsDisposed || owner.Disposing || !owner.IsHandleCreated) return;
+        try { owner.BeginInvoke(new Action(() => { if (!owner.IsDisposed && !owner.Disposing) ShowQueue(); })); }
+        catch (InvalidOperationException) when (owner.IsDisposed || owner.Disposing || !owner.IsHandleCreated)
+        {
+            // Shutdown can destroy the dispatch handle between the check and the post.
+        }
+    }
+
+    internal static void ShowQueue()
+    {
+        // The user may already have dismissed the list by the time a delayed
+        // preparation or manifest callback reaches the UI thread.
+        if (DurableTransfers.IsStopping ||
+            (!DurableTransfers.Jobs.Any(j => !j.Hidden) &&
+             !DurableTransfers.Preparations.Any(p => !p.Hidden && (!p.Finished || p.Error.Length > 0)))) return;
+        Present(false);
     }
 
     private static int Units(Control control, int value) => (int)Math.Ceiling(value * control.DeviceDpi / 96d);

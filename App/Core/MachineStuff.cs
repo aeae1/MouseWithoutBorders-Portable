@@ -882,7 +882,6 @@ internal static class MachineStuff
 
                 if (Common.MainForm != null)
                 {
-                    Common.MainForm.NotifyIcon.Visible = false;
                     Common.MainForm.NotifyIcon.Visible = Setting.Values.ShowOriginalUI;
                 }
             }

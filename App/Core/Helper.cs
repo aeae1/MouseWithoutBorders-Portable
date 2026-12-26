@@ -294,7 +294,6 @@ internal static class Helper
 
         if (!Common.MainForm.IsDisposed)
         {
-            Common.MainForm.NotifyIcon.Visible = false;
             Common.MainForm.NotifyIcon.Visible = Setting.Values.ShowOriginalUI;
         }
 

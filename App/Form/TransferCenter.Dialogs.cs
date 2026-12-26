@@ -15,6 +15,7 @@ internal sealed partial class TransferCenter
     [DllImport("user32.dll")] private static extern IntPtr GetLastActivePopup(IntPtr owner);
     [DllImport("user32.dll")] private static extern bool IsWindowEnabled(IntPtr window);
     private bool deferredPresentation;
+    private bool deferredReview;
     private readonly Dictionary<string, TransferLocation> deferredFolders = new(StringComparer.OrdinalIgnoreCase);
     internal static bool ConfirmationActive => current is { confirming: true, IsDisposed: false };
     internal static TransferCenter InstanceForDialog =>
@@ -44,7 +45,7 @@ internal sealed partial class TransferCenter
     {
         if (!ModalBusy)
         {
-            TransferExplorer.Open(target, this);
+            TransferExplorer.Open(target, this, automatic: true);
             return;
         }
         deferredFolders[target.Folder] = target;
@@ -55,10 +56,9 @@ internal sealed partial class TransferCenter
     {
         if (deferredPresentation)
         {
-            deferredPresentation = false;
-            // New transfers may update the list without taking focus back
-            // from the user's next action. Show a hidden window normally.
-            Present(false, !Visible || WindowState == FormWindowState.Minimized);
+            bool review = deferredReview;
+            deferredPresentation = deferredReview = false;
+            Present(review);
         }
         if (deferredFolders.Count > 0)
         {

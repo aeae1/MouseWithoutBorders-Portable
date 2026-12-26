@@ -57,7 +57,12 @@ namespace MouseWithoutBorders
 
             Text = Application.ProductName + " " + Application.ProductVersion + " - Settings";
             toolTip.ToolTipTitle = Application.ProductName;
-            toolTipManual.ToolTipTitle = Application.ProductName;
+            Deactivate += (_, _) =>
+            {
+                HideDisabledTip();
+                toolTip.Active = false;
+            };
+            Activated += (_, _) => toolTip.Active = true;
             labelExitMM.Text = "Exit the application, Ctrl+Alt+Shift+:";
             textBoxMachineName2IP.Text = Setting.Values.Name2IP;
             FormClosing += (_, args) => { if (formShown && !SaveIpMappings()) args.Cancel = true; };
@@ -469,6 +474,10 @@ namespace MouseWithoutBorders
             // 1 sec
             if (helperTimerCounter % 5 == 0)
             {
+                const string unsaved = " (preferences could not be saved)";
+                bool unsavedChanges = Setting.Values.SaveFailed;
+                if (unsavedChanges != Text.EndsWith(unsaved, StringComparison.Ordinal))
+                    Text = unsavedChanges ? Text + unsaved : Text[..^unsaved.Length];
 #if PORTABLE_SINGLE_FILE
                 RefreshPortableEasyMouseControls();
 #else
@@ -571,7 +580,7 @@ namespace MouseWithoutBorders
 
         private void ShowKeyErrorMsg(string msg)
         {
-            Common.ShowToolTip(msg, 10000, ToolTipIcon.Error, false);
+            MessageBox.Show(this, msg, "Check the security key", MessageBoxButtons.OK, MessageBoxIcon.Information);
             _ = textBoxEnc.Focus();
             textBoxEnc.SelectAll();
         }
@@ -814,20 +823,6 @@ namespace MouseWithoutBorders
             LoadMachines();
         }
 
-        internal static readonly string[] Separator = new string[] { "\r\n" };
-
-        internal void ShowTip(ToolTipIcon icon, string text, int duration)
-        {
-            int x = 0;
-            text += "\r\n ";
-            int y = (-text.Split(Separator, StringSplitOptions.None).Length * 15) - 30;
-
-            toolTipManual.Hide(this);
-
-            toolTipManual.ToolTipIcon = icon;
-            toolTipManual.Show(text, this, x, y, duration);
-        }
-
         private void LinkLabelHelp_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e)
         {
             linkLabelHelp.LinkVisited = true;
@@ -903,7 +898,7 @@ namespace MouseWithoutBorders
             checkBoxHideMouse.Checked = Setting.Values.HideMouse;
             checkBoxBlockScreenSaver.Checked = Setting.Values.BlockScreenSaver;
             checkBoxMouseMoveRelatively.Checked = Setting.Values.MoveMouseRelatively;
-            checkBoxClipNetStatus.Checked = Setting.Values.ShowClipNetStatus;
+            if (backgroundNotifications != null) backgroundNotifications.Checked = Setting.Values.ShowClipNetStatus;
             checkBoxSendLog.Checked = Setting.Values.SendErrorLogV2;
 
             if (Setting.Values.HotKeySwitchMachine == (int)VK.F1)
@@ -1194,21 +1189,14 @@ namespace MouseWithoutBorders
             string message = "Do you really want to generate a new key?\r\n" +
                 "(You would need to enter this key in all other machines to re-establish the connections)";
 
-            if (MessageBox.Show(message, Application.ProductName, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
+            if (MessageBox.Show(this, message, Application.ProductName, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
             {
                 if (!UpdateKey(Encryption.CreateRandomKey())) return;
                 textBoxEnc.Text = Encryption.MyKey;
                 checkBoxShowKey.Checked = true;
                 Encryption.GeneratedKey = true;
                 ButtonOK_Click(null, null);
-                Common.ShowToolTip("New security key was generated, update other machines to the same key.", 10000, ToolTipIcon.Info, false);
             }
-        }
-
-        private void CheckBoxClipNetStatus_CheckedChanged(object sender, EventArgs e)
-        {
-            Setting.Values.ShowClipNetStatus = checkBoxClipNetStatus.Checked;
-            ShowUpdateMessage();
         }
 
         private void CheckBoxSendLog_CheckedChanged(object sender, EventArgs e)

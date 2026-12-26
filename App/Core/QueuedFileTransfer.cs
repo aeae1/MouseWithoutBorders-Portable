@@ -131,7 +131,7 @@ internal static class QueuedFileTransfer
         _ = Task.Run(() =>
         {
             try { DurableTransfers.AddOffer(id, peerName, offer.Files.Select(f => f.Path).ToArray()); }
-            catch (Exception error) { Logger.Log(error); Common.ShowToolTip(error.Message, 5000, System.Windows.Forms.ToolTipIcon.Error); }
+            catch (Exception error) { Logger.Log(error); TransferCenter.ReportFailure(error.Message); }
         });
     }
 

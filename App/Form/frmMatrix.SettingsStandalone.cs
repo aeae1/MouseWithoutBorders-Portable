@@ -154,32 +154,58 @@ internal partial class FrmMatrix
         RegisterDisabledOptionTips(content);
     }
 
+    private CheckBox backgroundNotifications;
     private Control disabledOptionTipTarget;
     private ToolTip disabledOptionTip;
+    private System.Windows.Forms.Timer disabledTipTimer;
+
+    private void HideDisabledTip()
+    {
+        disabledTipTimer?.Stop();
+        if (disabledOptionTipTarget?.Parent is { IsDisposed: false } host)
+            disabledOptionTip?.Hide(host);
+        disabledOptionTipTarget = null;
+    }
+
+    private void ShowDisabledTip(object sender, EventArgs e)
+    {
+        disabledTipTimer.Stop();
+        var child = disabledOptionTipTarget;
+        if (child is not { IsDisposed: false, Enabled: false, Visible: true, Parent: { } host } ||
+            !ContainsFocus || Control.MouseButtons != MouseButtons.None ||
+            host.GetChildAtPoint(host.PointToClient(Control.MousePosition), GetChildAtPointSkip.Invisible) != child)
+        {
+            HideDisabledTip();
+            return;
+        }
+        disabledOptionTip ??= new ToolTip(components);
+        disabledOptionTip.Show(toolTip.GetToolTip(child), host, child.Left, child.Bottom + 4, toolTip.AutoPopDelay);
+    }
+
     private void RegisterDisabledOptionTips(Control host)
     {
-        // Disabled WinForms controls cannot receive hover events. Their enabled
-        // parent provides the same help, so dependencies need no extra text row.
+        // Disabled controls receive no hover events. Wait on their enabled
+        // parent, then check the hit target again after the delay.
+        if (disabledTipTimer == null)
+        {
+            disabledTipTimer = new System.Windows.Forms.Timer(components);
+            disabledTipTimer.Tick += ShowDisabledTip;
+            tabControlSetting.SelectedIndexChanged += (_, _) => HideDisabledTip();
+        }
         host.MouseMove += (_, e) =>
         {
             var child = host.GetChildAtPoint(e.Location, GetChildAtPointSkip.Invisible);
-            if (child?.Enabled != false || string.IsNullOrEmpty(toolTip.GetToolTip(child)))
-            {
-                if (disabledOptionTipTarget != null) disabledOptionTip?.Hide(disabledOptionTipTarget.Parent);
-                disabledOptionTipTarget = null;
-                return;
-            }
-            if (child == disabledOptionTipTarget) return;
-            disabledOptionTip ??= new ToolTip(components) { ShowAlways = true };
-            if (disabledOptionTipTarget != null) disabledOptionTip.Hide(disabledOptionTipTarget.Parent);
+            if (child == disabledOptionTipTarget && child?.Enabled == false) return;
+            bool reshow = disabledOptionTipTarget != null;
+            HideDisabledTip();
+            if (child?.Enabled != false || string.IsNullOrEmpty(toolTip.GetToolTip(child))) return;
             disabledOptionTipTarget = child;
-            disabledOptionTip.Show(toolTip.GetToolTip(child), host, child.Left, child.Bottom + 4, 10000);
+            disabledTipTimer.Interval = reshow ? toolTip.ReshowDelay : toolTip.InitialDelay;
+            disabledTipTimer.Start();
         };
         host.MouseLeave += (_, _) =>
         {
-            if (disabledOptionTipTarget?.Parent != host) return;
-            disabledOptionTip?.Hide(host);
-            disabledOptionTipTarget = null;
+            if (disabledOptionTipTarget?.Parent == host) HideDisabledTip();
         };
         foreach (Control child in host.Controls)
             if (child.HasChildren) RegisterDisabledOptionTips(child);
@@ -258,6 +284,20 @@ internal partial class FrmMatrix
                 if (openReceived.Checked == Setting.Values.OpenReceivedFolder) return;
                 try { Setting.Values.SetOpenReceivedFolder(openReceived.Checked); }
                 catch (Exception error) { openReceived.Checked = Setting.Values.OpenReceivedFolder; SettingsError(error); }
+            };
+
+            backgroundNotifications = new CheckBox
+            {
+                Name = "backgroundNotifications", Text = "Show background notifications",
+                Checked = Setting.Values.ShowClipNetStatus,
+            };
+            AddOption(sharing, backgroundNotifications, "Off",
+                "Show occasional Windows notifications for network, clipboard and shortcut activity. See the Network tab for connection history.");
+            backgroundNotifications.CheckedChanged += (_, _) =>
+            {
+                if (backgroundNotifications.Checked == Setting.Values.ShowClipNetStatus) return;
+                try { Setting.Values.SetBackgroundNotifications(backgroundNotifications.Checked); }
+                catch (Exception error) { backgroundNotifications.Checked = Setting.Values.ShowClipNetStatus; SettingsError(error); }
             };
 
             var columns = new SettingsStack(sideBySide: true) { Padding = new Padding(0) };

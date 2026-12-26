@@ -29,7 +29,7 @@ internal static class FileTransferForm
                 {
                     foreach (var item in added) item.Cancel();
                     Logger.Log(error);
-                    Common.ShowToolTip("The transfer window could not be opened; the transfer was cancelled.", 5000, ToolTipIcon.Error);
+                    TransferCenter.ReportFailure("The transfer window could not be opened. The transfer was cancelled.");
                 }
             }));
         }

@@ -177,6 +177,7 @@ namespace MouseWithoutBorders.Class
         private static bool firstRun;
         internal readonly LiteHub Hub = new();
         private static int restartCount;
+        private int connectionLimitReported;
 
         internal SocketStuff(int port, bool byUser)
         {
@@ -293,6 +294,7 @@ namespace MouseWithoutBorders.Class
 
             if (openSocketErr != null)
             {
+                ConnectionActivity.Current.Record(Common.MachineName, "Could not open network sockets");
                 if (openSocketErr is SocketException)
                 {
                     errCode = (openSocketErr as SocketException).ErrorCode;
@@ -952,8 +954,7 @@ namespace MouseWithoutBorders.Class
 
                     UpdateTcpSockets(dummyTcp, SocketStatus.Timeout);
 
-                    Common.ShowToolTip(e.Message + ": " + machineName, 10000, ToolTipIcon.Warning, Setting.Values.ShowClipNetStatus);
-
+                    // Report once after checking the mapping fallback below.
                     Logger.Log($"{nameof(StartNewTcpClient)}.{nameof(Dns.GetHostEntry)}: {e.Message}");
                 }
 
@@ -1032,6 +1033,8 @@ namespace MouseWithoutBorders.Class
                 if (validatedAddresses.Count > 0)
                 {
                     FilterSubnets(validatedAddresses, machineName);
+                    if (!useName2IP && validatedAddresses.Count == 0)
+                        Hub.ReportFailure(machineName, "No address on the allowed subnet");
 
                     foreach (IPAddress ip in validatedAddresses)
                     {
@@ -1042,7 +1045,7 @@ namespace MouseWithoutBorders.Class
                 {
                     Logger.Log("Cannot resolve IPv4 Addresses of machine: " + machineName);
 
-                    if (!useName2IP)
+                    if (!useName2IP && Hub.ReportFailure(machineName, "Cannot resolve address"))
                     {
                         Common.ShowToolTip($"Cannot resolve IP Address of the remote machine: {machineName}.\r\nPlease fix your DNS or use the Mapping option in the Settings form.", 10000, ToolTipIcon.Warning, Setting.Values.ShowClipNetStatus);
                     }
@@ -1160,7 +1163,8 @@ namespace MouseWithoutBorders.Class
 
                                 string message = $"Connection timed out: {machineName}:{ip}";
 
-                                Common.ShowToolTip(message, 5000, ToolTipIcon.Warning, Setting.Values.ShowClipNetStatus);
+                                if (Hub.ReportFailure(machineName, "Connection timed out"))
+                                    Common.ShowToolTip(message, 5000, ToolTipIcon.Warning, Setting.Values.ShowClipNetStatus);
 
                                 UpdateTcpSockets(tcp, SocketStatus.Timeout);
                                 return;
@@ -1192,10 +1196,12 @@ namespace MouseWithoutBorders.Class
 
                     if (localIP != null && (localIP.StartsWith("169.254", StringComparison.InvariantCulture) || localIP.ToString().StartsWith("0.0", StringComparison.InvariantCulture)))
                     {
-                        Common.ShowToolTip($"Error: The machine has limited connectivity on [{localIP}].", 5000, ToolTipIcon.Warning, Setting.Values.ShowClipNetStatus);
+                        if (Hub.ReportFailure(machineName, "Limited network connectivity"))
+                            Common.ShowToolTip($"Error: The machine has limited connectivity on [{localIP}].", 5000, ToolTipIcon.Warning, Setting.Values.ShowClipNetStatus);
                     }
                     else
                     {
+                        Hub.ReportFailure(machineName, "Connection failed");
                         Logger.TelemetryLogTrace($"{nameof(StartNewTcpClientThread)}: Error: {e.Message} on the IP Address: {localIP}", SeverityLevel.Error);
                     }
                 }
@@ -1320,7 +1326,7 @@ namespace MouseWithoutBorders.Class
                         string log = $"{nameof(MainTCPRoutine)}.TcpReceive error, invalid package from {remoteMachine}: {receivedCount}";
                         Logger.Log(log);
 
-                        if (receivedCount > 0)
+                        if (receivedCount > 0 && Hub.ReportFailure(remoteMachine, "Invalid data. Check the security key."))
                         {
                             Common.ShowToolTip($"Invalid package from {remoteMachine}. Ensure the security keys are the same in both machines.", 5000, ToolTipIcon.Warning, false);
                         }
@@ -1476,8 +1482,14 @@ namespace MouseWithoutBorders.Class
                                     {
                                         _ = FailedAttempt.AddOrUpdate(remoteEP, 0, (key, value) => 0);
 
-                                        _ = MessageBox.Show($"Too many connection attempts from [{remoteEP}]!\r\nRestart the app to retry.", Application.ProductName, MessageBoxButtons.OK, MessageBoxIcon.Error);
-                                        Common.MainForm.Quit(true, false);
+                                        if (Interlocked.Exchange(ref connectionLimitReported, 1) == 0)
+                                        {
+                                            Common.DoSomethingInUIThread(() =>
+                                            {
+                                                TransferDialogs.Alert($"Too many connection attempts from [{remoteEP}]!\r\nRestart the app to retry.", Application.ProductName);
+                                                Common.MainForm.Quit(true, false);
+                                            });
+                                        }
                                     }
 
                                     currentSocket.Close();
@@ -1735,7 +1747,7 @@ namespace MouseWithoutBorders.Class
             {
                 transfer?.Fail(error);
                 Logger.Log(error);
-                if (transfer == null) Common.ShowToolTip("Could not send file: " + error.Message, 5000, ToolTipIcon.Warning);
+                if (transfer == null) TransferCenter.ReportFailure("Could not send file: " + error.Message);
                 return false;
             }
             finally
@@ -1845,6 +1857,7 @@ namespace MouseWithoutBorders.Class
             if (status == SocketStatus.InvalidKey)
             {
                 InvalidKeyFound = true;
+                Hub.ReportFailure(tcp.MachineName, ConnectionActivity.KeyMismatch);
             }
 
             InvalidKeyFoundOnClientSocket = tcp.IsClient && InvalidKeyFound;

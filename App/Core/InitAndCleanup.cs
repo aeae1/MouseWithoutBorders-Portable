@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
-using System.Linq;
 using System.Globalization;
 using System.Net.NetworkInformation;
 using System.Security.Cryptography;
@@ -137,7 +136,7 @@ internal static class InitAndCleanup
             try
             {
                 if (e.Mode == PowerModes.Suspend) DurableTransfers.Stop();
-                else { DurableTransfers.ResumeService(); if (DurableTransfers.Jobs.Any(j => !j.Terminal)) TransferCenter.ShowCenter(); }
+                else DurableTransfers.ResumeService();
             }
             catch (Exception error) { Logger.Log("Transfers: sleep recovery: " + error.Message); }
             LastResumeSuspendTime = DateTime.UtcNow;

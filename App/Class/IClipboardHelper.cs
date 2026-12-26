@@ -191,14 +191,12 @@ namespace MouseWithoutBorders
                 if (!LocalSelection.Valid(paths))
                 {
                     Clipboard.ClearOldOffer();
-                    if (Setting.Values.ShareClipboard && Setting.Values.TransferFile)
-                        Common.ShowToolTip(LocalSelection.RejectionReason(paths), 5000, ToolTipIcon.Warning);
                     return;
                 }
                 if (paths.Length == 1 && !Directory.Exists(paths[0])) _ = Clipboard.CheckClipboardEx(paths[0], true);
                 else Clipboard.OfferFiles(paths);
             }
-            catch (Exception e) { Common.ShowToolTip(e.Message, 5000, ToolTipIcon.Error); }
+            catch (Exception e) { Logger.Log(e); }
         }
     }
 #endif

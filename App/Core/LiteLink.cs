@@ -191,10 +191,14 @@ internal sealed class LiteLink
                 packet.Des != Common.MachineID && packet.Des != ID.ALL) return;
             if (packet.Type != PackageType.HideMouse) Received.Drag.Interrupt();
             bool followed = Received.Motion.Checkpoint(tcp, packet, now, out var position);
+            // Handle a pending file paste on the destination PC. A consumed
+            // key never enters Held, so recovery cannot inject a stray key-up.
+            bool paste = packet.Type == PackageType.Keyboard &&
+                Received.Held.ConsumePaste(packet, Peer, Clipboard.TryKeyboardPaste);
             if (packet.Type is PackageType.Mouse or PackageType.Keyboard)
             {
                 LinkMetrics.Input(packet.Type);
-                Received.Held.Track(packet, tcp);
+                if (!paste) Received.Held.Track(packet, tcp);
             }
             if (packet.Type == PackageType.HideMouse)
             {
@@ -209,7 +213,7 @@ internal sealed class LiteLink
             }
             if (packet.Type == PackageType.ByeBye) Release();
             if (InputQueue.Move(packet)) Interlocked.Exchange(ref Received.LastMotionReceived, -now);
-            Receiver.Deliver(packet, tcp);
+            if (!paste) Receiver.Deliver(packet, tcp);
             if (followed && Alive) DeliverMotion(position);
         }
     }

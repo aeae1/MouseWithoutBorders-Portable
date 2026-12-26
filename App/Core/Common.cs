@@ -747,32 +747,14 @@ internal static class Common
         SendPackage(src, PackageType.ClipboardCapture);
     }
 
-    internal static void ShowToolTip(string tip, int timeOutInMilliseconds = 5000, ToolTipIcon icon = ToolTipIcon.Info, bool showBalloonTip = true, bool forceEvenIfHidingOldUI = false)
+    // Status is opt-in and tray-only. Never anchor network events to Settings,
+    // which may have moved, lost focus or closed before a retry completes.
+    internal static void ShowToolTip(string tip, int timeOutInMilliseconds = 5000,
+        ToolTipIcon icon = ToolTipIcon.Info, bool showBalloonTip = true)
     {
-        if (!Common.RunOnLogonDesktop && !Common.RunOnScrSaverDesktop)
-        {
-            DoSomethingInUIThread(() =>
-            {
-                if (Setting.Values.FirstRun)
-                {
-                    MachineStuff.Settings?.ShowTip(icon, tip, timeOutInMilliseconds);
-                }
-
-                Common.MatrixForm?.ShowTip(icon, tip, timeOutInMilliseconds);
-
-                if (showBalloonTip)
-                {
-                    if (MainForm != null)
-                    {
-                        MainForm.ShowToolTip(tip, timeOutInMilliseconds, forceEvenIfHidingOldUI: forceEvenIfHidingOldUI);
-                    }
-                    else
-                    {
-                        Logger.Log(tip);
-                    }
-                }
-            });
-        }
+        if (!showBalloonTip || !Setting.Values.ShowClipNetStatus || RunOnLogonDesktop || RunOnScrSaverDesktop)
+            return;
+        DoSomethingInUIThread(() => MainForm?.ShowToolTip(tip, timeOutInMilliseconds, icon));
     }
 
     private static FrmMessage topMostMessageForm;

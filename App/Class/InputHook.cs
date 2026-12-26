@@ -360,7 +360,9 @@ namespace MouseWithoutBorders.Class
 
             if (nCode >= 0 && KeyboardEvent != null)
             {
-                if (!ProcessKeyEx(keyboardHookStruct.VkCode, keyboardHookStruct.Flags, hookCallbackKeybdData))
+                if (!ProcessKeyEx(keyboardHookStruct.VkCode, keyboardHookStruct.Flags, hookCallbackKeybdData) ||
+                    (FilePaste.Chord(hookCallbackKeybdData, CtrlDown, shiftDown, altDown, winDown) &&
+                     MachineStuff.NewDesMachineID == Common.MachineID && Core.Clipboard.TryKeyboardPaste(ID.NONE)))
                 {
                     shortcuts.Capture(keyboardHookStruct.VkCode);
                     return 1;

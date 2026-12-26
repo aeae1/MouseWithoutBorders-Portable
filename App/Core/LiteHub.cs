@@ -49,7 +49,17 @@ internal sealed class LiteHub
         }
     }
 
-    private void Refresh() => active = closed ? Array.Empty<LiteLink>() : links.Where(l => l.Alive).DistinctBy(l => l.Peer).ToArray();
+    private void Refresh()
+    {
+        var previous = active;
+        active = closed ? Array.Empty<LiteLink>() : links.Where(l => l.Alive).DistinctBy(l => l.Peer).ToArray();
+        ConnectionActivity.Current.RoutesChanged(previous, active, closed);
+    }
+
+    internal bool ReportFailure(string name, string reason)
+    {
+        lock (links) return !closed && ConnectionActivity.Current.Failure(active, name, reason);
+    }
 
     internal void Detach(LiteLink link)
     {
@@ -69,7 +79,7 @@ internal sealed class LiteHub
     internal void Close()
     {
         LiteLink[] snapshot;
-        lock (links) { closed = true; snapshot = links.ToArray(); active = Array.Empty<LiteLink>(); }
+        lock (links) { closed = true; snapshot = links.ToArray(); Refresh(); }
         foreach (var link in snapshot) link.Stop();
     }
 
@@ -114,6 +124,29 @@ internal sealed class HeldInput
 {
     private readonly Dictionary<int, KEYBDDATA> keys = new();
     private readonly Dictionary<int, MOUSEDATA> buttons = new();
+    private int pasteKeys;
+
+    // Match only this peer's modifiers. Consume repeats and the corresponding
+    // up even after Ctrl/Shift is released or the clipboard changes.
+    internal bool ConsumePaste(DATA p, ID peer, Func<ID, bool> paste)
+    {
+        int bit = p.Kd.wVk switch { 'V' => 1, (int)VK.INSERT => 2, _ => 0 };
+        if (bit == 0) return false;
+        if ((pasteKeys & bit) != 0)
+        {
+            if ((p.Kd.dwFlags & (int)WM.LLKHF.UP) != 0) pasteKeys &= ~bit;
+            return true;
+        }
+        if (p.Src != peer || p.Des == ID.ALL || keys.ContainsKey(p.Kd.wVk)) return false;
+        bool Down(VK key) => keys.ContainsKey((int)key);
+        if (!FilePaste.Chord(p.Kd,
+                Down(VK.LCONTROL) || Down(VK.RCONTROL) || Down(VK.CONTROL),
+                Down(VK.LSHIFT) || Down(VK.RSHIFT) || Down(VK.SHIFT),
+                Down(VK.LMENU) || Down(VK.RMENU) || Down(VK.MENU),
+                Down(VK.LWIN) || Down(VK.RWIN)) || !paste(peer)) return false;
+        pasteKeys |= bit;
+        return true;
+    }
     internal static int Button(MOUSEDATA m) => m.dwFlags switch
     {
         WM.WM_LBUTTONDOWN or WM.WM_LBUTTONUP => 1,
@@ -146,6 +179,7 @@ internal sealed class HeldInput
 
     internal void Clear()
     {
+        pasteKeys = 0;
         keys.Clear();
         buttons.Clear();
         source = null;
@@ -153,6 +187,7 @@ internal sealed class HeldInput
 
     internal void Release(Action<KEYBDDATA> keyUp, Action<MOUSEDATA> buttonUp)
     {
+        pasteKeys = 0;
         source = null;
         List<Exception> errors = null;
         foreach (var button in buttons.Values)
