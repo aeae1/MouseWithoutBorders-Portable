@@ -1,6 +1,10 @@
 # Mouse Without Borders Portable 1.2.4
 
+[Windows x64 EXE](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.4/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.4/MouseWithoutBorders.exe.sha256) · [Transfer controls and recovery](FILE_TRANSFERS.md)
+
 ## Glance at the tray
+
+<img src="images/tray-idle.png" width="24" alt="Solid green"> No other PCs connected &nbsp;&nbsp;&nbsp; <img src="images/tray-live.png" width="24" alt="Lime"> At least one PC connected
 
 The rounded arrows stay the same size. Solid green means no other PC is connected. Lime with a green edge means you’re connected to at least one other PC. Hover to see the live count and names. If you have three PCs and one laptop goes to sleep, the icon stays lime while the other PC remains connected.
 

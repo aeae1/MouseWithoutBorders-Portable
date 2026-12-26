@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest/download/MouseWithoutBorders.exe"><strong>Download MouseWithoutBorders.exe for Windows x64</strong></a><br>
-  One EXE · .NET 10 included<br>
+  Version 1.2.4 · One EXE · .NET 10 included<br>
   <a href="#getting-started">Setup</a> ·
   <a href="#everyday-use">Everyday use</a> ·
   <a href="#updating">Updating</a> ·
@@ -75,9 +75,14 @@ Once you see **Connected**, move the pointer through the shared edge. Move it ba
 
 ### Check which PCs are connected
 
-[What’s new in 1.2.4](docs/RELEASE_1.2.4.md)
+Look for the two arrows by the Windows clock. Hover to see which PCs are online.
 
-Look for the two arrows by the Windows clock. **Solid green** means no other PC is connected. **Lime with a green edge** means at least one is connected. Hover to see which PCs are online. If the last connection drops, the color waits three seconds before changing so a quick reconnect won’t make it flicker.
+| Tray icon | Connection |
+| :---: | --- |
+| <img src="docs/images/tray-idle.png" width="24" alt="Solid green arrows"> | **Solid green** means no other PC is connected. |
+| <img src="docs/images/tray-live.png" width="24" alt="Lime arrows with green edges"> | **Lime** means at least one other PC is connected. |
+
+When the last connection drops, the icon waits three seconds before changing color. A quick reconnect won’t make it flicker, and you can use your local mouse and keyboard right away.
 
 MWB runs quietly by default. Open **Settings → Network** to see the last 50 connection events, including retries for offline PCs. To get occasional Windows alerts, turn on **Show background notifications** under **Other Options**.
 
@@ -108,7 +113,7 @@ Pick a different receiving folder in **Settings → Other Options**. See the [fi
 Mouse Without Borders gives mouse and keyboard input priority while files are moving. **Settings → Network** shows how quickly each PC responds and how much file traffic is passing between them.
 
 <p align="center">
-  <a href="docs/images/network.png"><img src="docs/images/network.png" width="730" alt="Network tab with a sample connection and a one-minute latency graph"></a>
+  <a href="docs/images/network.png"><img src="docs/images/network.png" width="730" alt="Network tab showing a one-minute latency graph and recent connection activity"></a>
 </p>
 
 [How to read the Network tab](docs/RELEASE_1.2.1.md#reading-the-network-tab)

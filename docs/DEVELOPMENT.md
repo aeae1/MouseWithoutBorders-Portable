@@ -2,15 +2,13 @@
 
 This file is the working map for modification of the `main` product branch. A few imported source filenames and the `STANDALONE` build symbol remain internal compatibility identifiers; public documentation and release titles call the product **Portable**.
 
-## Building 1.2.4
+## Current stable baseline
 
 [Portable 1.2.4](RELEASE_1.2.4.md) adds a local tray indicator and recent connection history. The tray reads the hub’s authenticated route snapshot. Only the color change on final disconnect has a grace period. Switching can arm a live clipboard selection, while requesting and accepting it require separate actions. The wire format is unchanged.
 
 Verify a laptop sleeping and reconnecting with and without another PC still online. Compare the live hover list against the delayed color. Test a short reconnect and a sustained disconnect, including after locking and unlocking. Check local and remote paste, replacement and cancellation in Explorer, text and search fields, and on the desktop. Repeat with a minimized transfer window and both settings for automatic folder opening.
 
-## Previous baseline
-
-**[1.2.3](RELEASE_1.2.3.md)** is a self-contained .NET 10 Windows x64 release. The [transfer guide](FILE_TRANSFERS.md) explains folder groups, undo history and recovery. Windows CI checks host and clipboard helper startup, helper recovery, OLE file capture at a screen edge, and bidirectional frame exchange with 1.1.1, 1.2.0 and 1.2.1 in separate load contexts. For local interop tests, set `MWB_COMPAT_DLL`, `MWB_COMPAT_120_DLL` and `MWB_COMPAT_121_DLL` to the corresponding previously built application DLLs. Use two Windows desktops for physical input, sleep/wake and actual Explorer drop tests.
+The single Windows x64 EXE includes the .NET 10 desktop runtime. The [transfer guide](FILE_TRANSFERS.md) explains folder groups, undo history and recovery. Windows CI checks host and clipboard helper startup, helper recovery, OLE file capture at a screen edge, and bidirectional frame exchange with 1.1.1, 1.2.0 and 1.2.1 in separate load contexts. For local interop tests, set `MWB_COMPAT_DLL`, `MWB_COMPAT_120_DLL` and `MWB_COMPAT_121_DLL` to the corresponding previously built application DLLs. Use two Windows desktops for physical input, sleep/wake and actual Explorer drop tests.
 
 ## Branch convention
 
@@ -121,7 +119,7 @@ Keep Settings in the normal window order. When a transfer confirmation is open, 
 
 **Undo clear** restores display entries in memory on this PC. Keep the original group and item identities, and treat each confirmed **Clear finished** as one action. Restoring an entry must never enqueue work, replay an automatic Explorer request or restart a copy. Keep the undo history separate from the recovery journal.
 
-The portable build deliberately reconstructs the tray context menu in `frmScreen.Portable.cs`. Both modes expose Settings, File transfers, About, and Exit. Startup and uninstall controls belong in Settings → Installation; portable mode offers Install for me there. Do not restore the legacy screen-capture, all-computers broadcast, live machine-switching, generated-log, or empty Help entries without an explicit product decision; their supporting engine code remains available even though the commands are not shown.
+The portable build deliberately reconstructs the tray context menu in `frmScreen.Portable.cs`. Both modes expose Settings, File Transfers, About and Exit. Receive copied items appears while there is a valid offer. Startup and uninstall controls belong in Settings → Installation; portable mode offers Install for me there. Do not restore the legacy screen-capture, all-computers broadcast, live machine-switching, generated-log, or empty Help entries without an explicit product decision; their supporting engine code remains available even though the commands are not shown.
 
 The **Mini Log** link remains available in the Settings window as a support aid and opens one reusable, resizable/maximizable modeless `MiniLogForm`; do not use `ShowDialog`, because a modal owned form disables the main Settings window and looks like a hang even though connection and tray processing continue. `DiagnosticLog.Create` combines the existing configuration/connection snapshot with version, portable mode, paths, OS/runtime/process facts, key length/checksum, and at most the latest 96 KiB of the on-disk log. The report must redact the actual current key and warn that names, IP addresses, and paths can appear. Its read-only multiline text box supports scrolling, selection, Ctrl+C, and an explicit **Copy all** action. Repeated clicks refresh and activate the existing viewer rather than stacking windows. Opening the report must not overwrite the clipboard. The modeless Close button was deliberately removed because `DialogResult` does not close a modeless form; use the normal title-bar X.
 

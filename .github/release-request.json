@@ -1,19 +1,20 @@
 {
-  "tag": "mwb-v1.2.3",
-  "title": "Mouse Without Borders Portable 1.2.3",
+  "tag": "mwb-v1.2.4",
+  "title": "Mouse Without Borders Portable 1.2.4",
   "prerelease": false,
-  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.3/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.3/MouseWithoutBorders.exe.sha256)\n\nCleared the wrong transfer? **Undo clear** brings it back to File Transfers without copying it again. This release also fixes confirmation dialogs that could disappear behind other windows. The single EXE includes .NET 10 and the clipboard helper.\n\n![File Transfers grouped by PC and folder](https://raw.githubusercontent.com/aeae1/MouseWithoutBorders-Portable/mwb-v1.2.3/docs/images/file-transfers.png)",
+  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.4/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.4/MouseWithoutBorders.exe.sha256)\n\nClose your laptop or move out of Wi-Fi range without a yellow warning interrupting your work. The tray icon now shows whether any other PC is connected. The single EXE includes .NET 10 and the clipboard helper.",
   "changes": [
-    "Each click on **Undo clear** restores one action, starting with the most recent. That can be a single file, a finished folder group or everything removed by one **Clear finished**. The undo history stays in memory until you exit MWB.",
-    "**Clear finished** still asks first. Clear and cancel prompts stay visible even if a transfer starts or finishes while you decide. Automatic folder opening waits for your answer.",
-    "**Settings** now behaves like a regular Windows window. You can leave it open and bring other apps in front of it."
+    "Solid green means no other PC is connected. Lime means at least one is connected. Hover for names and a live count. Only the color waits three seconds after the last connection drops.",
+    "Routine alerts are off by default. See the last 50 connection events in **Settings → Network**, including offline PCs and grouped retries. For occasional Windows alerts, turn on **Show background notifications** in **Other Options**.",
+    "After copying a folder or multiple files, press **Ctrl+V** or **Shift+Insert** in an Explorer file list or on the desktop, or choose **Receive copied items…** from the tray. Review the configured receiving folder and accept within 30 seconds. Older receivers may still prompt when you switch PCs.",
+    "Additional transfers leave a minimized or background window alone. Recovered transfers stay paused until you choose **Resume**. Open **File Transfers** to review errors. Automatic folder opening remains a separate preference."
   ],
   "testing": [
-    "Finish transfers and exit MWB from the tray. For portable use, replace only the EXE and keep preferences and recovery files. For installed copies, choose **Install for me** and select your existing installation folder.",
-    "Confirm **1.2.3** under **Settings → About** on each PC. [Release guide](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.2.3/docs/RELEASE_1.2.3.md) · [Undo a clear](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.2.3/docs/FILE_TRANSFERS.md#undo-a-clear)"
+    "Finish transfers and exit MWB from the tray. For portable copies, replace only the EXE and keep your preferences and recovery files. For installed copies, launch the new EXE from another folder and choose **Install for me** with your existing installation folder.",
+    "Check **Settings → About** for **1.2.4**. You can update one PC at a time. [Release guide](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.2.4/docs/RELEASE_1.2.4.md) · [File transfers](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.2.4/docs/FILE_TRANSFERS.md)"
   ],
   "known_limitations": [
-    "The EXE is unsigned. Windows may show a SmartScreen warning. Protected UAC prompts and sign-in screens are unavailable.",
-    "The Windows checks use a controlled desktop and loopback connections. They do not cover every physical two-PC setup."
+    "The EXE is unsigned. Windows may show a SmartScreen warning. Protected UAC prompts and sign-in screens remain unavailable.",
+    "Windows automation covers a controlled desktop and loopback connections. Physical multi-PC switching, sleep and wake still need real-world testing."
   ]
 }
