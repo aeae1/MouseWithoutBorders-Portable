@@ -1,4 +1,6 @@
 // Licensed under the MIT license.
+using System.Reflection;
+using System.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using MouseWithoutBorders.Class;
 using MouseWithoutBorders.Core;
@@ -31,6 +33,65 @@ public sealed class ConnectionActivityTests
         Assert.AreEqual("Connection lost", entries[0].Message);
         Assert.AreEqual("LAPTOP", entries[0].Name);
         Assert.AreEqual("Connected", entries[1].Message);
+        CollectionAssert.AreEqual(new[] { "Disconnected", "Connected" },
+            log.Transitions().Select(e => e.Description).ToArray());
+    }
+
+    [TestMethod]
+    public void RetryBurstsDoNotDisplaceTheFiftyNewestRealTransitions()
+    {
+        var log = new ConnectionActivity();
+        for (int i = 0; i < 30; i++)
+        {
+            using var socket = new TcpSk(true, null, SocketStatus.Connected, $"PC-{i}") { MachineId = 12 };
+            var link = new LiteLink(null, socket, new PacketWindow(), 0);
+            log.RoutesChanged([], [link], false);
+            log.RoutesChanged([link], [], i % 2 == 0);
+        }
+        for (int i = 0; i < 75; i++)
+            log.Failure([], $"Offline-{i}", "Cannot resolve address");
+        log.Record("LOCAL", "Could not open network sockets");
+        var history = log.Transitions();
+        Assert.AreEqual(50, history.Length);
+        for (int i = 0; i < history.Length; i++)
+        {
+            Assert.AreEqual($"PC-{29 - i / 2}", history[i].Name);
+            Assert.AreEqual(i % 2 == 0 ? "Disconnected" : "Connected", history[i].Description);
+        }
+        history[0] = history[^1];
+        Assert.AreEqual("PC-29", log.Transitions()[0].Name);
+        Assert.AreEqual("Could not open network sockets", log.Snapshot()[0].Message);
+    }
+
+    [TestMethod]
+    public void MiniLogReportsDetailedCountersAndGroupedErrorsWithoutPollutingHistory()
+    {
+        var log = new ConnectionActivity();
+        using var socket = new TcpSk(true, null, SocketStatus.Connected, "LAPTOP") { MachineId = 12 };
+        var counters = new PacketWindow { UdpSent = 14, UdpReceived = 22, DisabledPositions = 2 };
+        var link = new LiteLink(null, socket, counters, 3);
+        var samples = (ProbeHistory)typeof(LiteLink).GetField("timing", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(link)!;
+        double now = ProbeHistory.Clock;
+        Assert.IsTrue(samples.Reply(samples.Begin(now - 10), now, out _));
+        log.RoutesChanged([], [link], false);
+        log.Failure([link], "OFFLINE", "Cannot resolve address");
+        log.Failure([link], "OFFLINE", "Cannot resolve address");
+
+        var report = new StringBuilder();
+        DiagnosticLog.AppendNetwork(report, [link], log.Snapshot(), automaticUdp: true, relative: false);
+        string text = report.ToString();
+        foreach (var fact in new[] { "LAPTOP", "Reconnects 3", "P95", "P99", "Queue", "TCP fallbacks",
+            "UDP moves 14 sent, 22 received", "2 disabled", "Last move sent none", "UDP probe loss unavailable",
+            "OFFLINE", "Cannot resolve address (×2)" })
+            StringAssert.Contains(text, fact);
+        Assert.AreEqual(1, log.Transitions().Length);
+        Assert.AreEqual("Connected", log.Transitions()[0].Message);
+
+        socket.Status = SocketStatus.Error;
+        report.Clear();
+        DiagnosticLog.AppendNetwork(report, [link], log.Snapshot(), automaticUdp: false, relative: false);
+        StringAssert.Contains(report.ToString(), "No connected computers.");
+        StringAssert.Contains(report.ToString(), "Cannot resolve address");
     }
 
     [TestMethod]

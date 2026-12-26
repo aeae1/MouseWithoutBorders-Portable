@@ -11,13 +11,13 @@ using System.Windows.Forms;
 namespace MouseWithoutBorders;
 
 /// <summary>
-/// Applies the icon embedded in MouseWithoutBorders.exe to every standalone UI surface.
-/// The build embeds App/ClassicGreen.ico, making that the single artwork source for the
-/// executable, title bars, and the dynamically updated tray icon.
+/// PineLime.ico uses flat frames through 40 px for title bars and dimensional
+/// artwork from 48 px up for Explorer and About. TrayConnection draws the tray
+/// separately so only a live connection can change its appearance.
 /// </summary>
 internal static class StandaloneBranding
 {
-    private const string ProductIconResourceName = "MouseWithoutBorders.ClassicGreen.ico";
+    private const string ProductIconResourceName = "MouseWithoutBorders.PineLime.ico";
 
     internal static Icon CreateProductIcon()
     {
@@ -53,15 +53,7 @@ internal static class StandaloneBranding
         return icon.ToBitmap();
     }
 
-    internal static void Apply(System.Windows.Forms.Form form, NotifyIcon notifyIcon = null)
-    {
-        form.Icon = CreateProductIcon();
-
-        if (notifyIcon != null)
-        {
-            notifyIcon.Icon = CreateProductIcon();
-        }
-    }
+    internal static void Apply(System.Windows.Forms.Form form) => form.Icon = CreateProductIcon();
 }
 
 internal partial class FrmScreen

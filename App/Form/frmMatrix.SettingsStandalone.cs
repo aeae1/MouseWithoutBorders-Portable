@@ -230,6 +230,22 @@ internal partial class FrmMatrix
             AddOption(mouse, checkBoxDrawMouse, "On", "Draw a replacement pointer when Windows reports that its cursor is invisible. Turn off if it conflicts with intentional cursor hiding.");
             checkBoxMouseMoveRelatively.Text = "Use relative mouse movement";
             AddOption(mouse, checkBoxMouseMoveRelatively, "Off", "Try this if pointer movement feels uneven between different screens.");
+
+            var automaticUdp = new CheckBox
+            {
+                Name = "automaticUdp", Text = "Automatically use UDP for movement",
+                Checked = Setting.Values.LiteUdp,
+            };
+            AddOption(mouse, automaticUdp, "On",
+                "Use UDP for absolute pointer movement when both PCs support it. MWB falls back to TCP if UDP stops responding.\n\n" +
+                "Clicks, drags, typing, scrolling and relative movement always use TCP. Turn this off to use TCP for all movement.");
+            automaticUdp.CheckedChanged += (_, _) =>
+            {
+                if (automaticUdp.Checked == Setting.Values.LiteUdp) return;
+                try { Setting.Values.SetLiteUdp(automaticUdp.Checked); }
+                catch (Exception error) { automaticUdp.Checked = Setting.Values.LiteUdp; SettingsError(error); }
+            };
+
             checkBoxBlockMouseAtCorners.Text = "Block switching at screen corners";
             AddOption(mouse, checkBoxBlockMouseAtCorners, "Off", "Reduce accidental switches near a corner.");
             AddOption(mouse, checkBoxBlockScreenSaver, "On", "Keep other PCs' screen savers from starting while you are actively using MWB.");
@@ -300,7 +316,7 @@ internal partial class FrmMatrix
                 catch (Exception error) { backgroundNotifications.Checked = Setting.Values.ShowClipNetStatus; SettingsError(error); }
             };
 
-            var columns = new SettingsStack(sideBySide: true) { Padding = new Padding(0) };
+            var columns = new SettingsStack(sideBySide: true, compact: true) { Padding = Padding.Empty };
             columns.Add(mouse); columns.Add(sharing);
 
             var shortcuts = new SettingsStack(compact: true);
@@ -319,11 +335,13 @@ internal partial class FrmMatrix
             shortcuts.Add(Actions(labelLockMachine, comboBoxLockMachine, labelSwitch2AllPCMode, comboBoxSwitchToAllPC));
             shortcuts.Add(Actions(labelReconnect, comboBoxReconnect, LabelToggleEasyMouse, comboBoxEasyMouse));
             groupBoxOtherOptions.Visible = groupBoxShortcuts.Visible = false;
-            var content = new SettingsStack();
+            // Avoid stacking outer margins on top of the two sections' own padding.
+            var content = new SettingsStack(compact: true) { Padding = new Padding(2, 0, 2, 0) };
             content.Add(columns);
             content.Add(new Panel { Name = "keyboardShortcutDivider", Height = 2, BackColor = SystemColors.ControlDark });
             content.Add(shortcuts);
             HostStack(tabPageOther, content);
+            tabPageOther.Padding = new Padding(4, 2, 4, 2);
 
             var network = Section("Connection troubleshooting");
             checkBoxReverseLookup.Text = "Check computer names against DNS" + (Setting.Values.ReverseLookupIsGpoConfigured ? " [Managed]" : "");

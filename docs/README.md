@@ -4,13 +4,13 @@ The `main` branch contains a portable Windows build of Mouse Without Borders der
 
 ## Current stable release
 
-**[Portable 1.2.5](RELEASE_1.2.5.md)** keeps Explorer file copies local. Drag files and folders to send them between PCs. Shared text and images still work across screens. The Windows x64 EXE includes .NET 10 and the clipboard helper.
+**[Portable 1.2.6](RELEASE_1.2.6.md)** puts all connected PCs on one graph and gives the app a new pine and lime icon. The tray still shows connection status. The Windows x64 EXE includes .NET 10 and the clipboard helper.
 
 - [Setup, screenshots and downloads](../README.md)
-- [Upgrading](RELEASE_1.2.5.md#upgrading)
-- [Network readings](RELEASE_1.2.1.md#reading-the-network-tab)
+- [Upgrading](RELEASE_1.2.6.md#upgrading)
+- [Network readings](RELEASE_1.2.6.md#reading-the-network-tab)
 - [File transfers and recovery](FILE_TRANSFERS.md) · [Undo a clear](FILE_TRANSFERS.md#undo-a-clear)
-- [Previous stable release](RELEASE_1.2.4.md)
+- [Previous stable release](RELEASE_1.2.5.md) · [Old clipboard copies](RELEASE_1.2.5.md#old-clipboard-copies)
 - [Development guide](DEVELOPMENT.md) and [upstream tracking](UPSTREAM_SYNC.md)
 - [Original 1.0 extraction notes](EXTRACTION_HISTORY.md) and [1.1.1 release notes](RELEASE_1.1.1.md)
 
@@ -80,11 +80,11 @@ Upstream PowerToys MWB requires at least 16 characters and its generator produce
 
 The underlying encryption remains the modern PowerToys-era implementation: AES-256 keys are derived using PBKDF2-SHA512 and encrypted connections use fresh random salt/IV material. A short human-chosen secret is still less resistant to guessing; the fork simply lets the user make that tradeoff.
 
-### Green classic branding
+### Application and tray icons
 
-This fork deliberately keeps the recognizable **classic MWB tray/title-bar icon shape** but changes its orange accent to green. The purpose is practical: a machine running this fork should be visually distinguishable from an old Microsoft build at a glance.
+Version 1.2.6 uses the dimensional pine and lime arrows for large desktop icons and a flat version for small icons and window title bars. Both designs are embedded in the EXE. See the [artwork notes](DEVELOPMENT.md#application-and-tray-icons) for source files and sizes.
 
-`App/ClassicGreen.svg` reproduces the original 32×32 artwork pixel-for-pixel; the transparent grid, black edging, and pale highlights are unchanged, while only the orange pixels are mechanically shifted to green. `App/ClassicGreen.ico` contains nine nearest-neighbor sizes from 16 through 256 pixels. The ICO is embedded into the EXE, and the title-bar and tray icons derive from it at runtime. The old `App/Icon/notify_default.bmp` remains only as the canonical shape reference.
+The tray icon has its own artwork. Solid green means no other PC is connected. Lime with a green edge means at least one other PC is connected.
 
 ## Extraction strategy
 

@@ -40,7 +40,7 @@ internal partial class FrmAbout
             "- Runs portably or installs a personal copy without a separate installer.\r\n" +
             "- Stores MouseWithoutBorders.prefs.json beside the active EXE.\r\n" +
             "- Removes PowerToys runtime dependencies and telemetry from this build.\r\n" +
-            "- Uses the classic MWB pixel icon recolored green.\r\n" +
+            "- Uses rounded pine and lime arrows for the app and a separate tray icon for connection status.\r\n" +
             "- Avoids recurring key-expiration prompts and keeps local logs bounded.\r\n\r\n" +
             "PROJECT ORIGINS AND CONTINUING WORK\r\n\r\n" +
             "Mouse Without Borders was created by Truong Do and developed with help from the Microsoft Garage community. It was later incorporated into Microsoft PowerToys, where Microsoft engineers and open-source contributors continued maintaining and improving it.\r\n\r\n" +

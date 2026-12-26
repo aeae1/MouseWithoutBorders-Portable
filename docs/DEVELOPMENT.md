@@ -4,7 +4,11 @@ This file is the working map for modification of the `main` product branch. A fe
 
 ## Current stable baseline
 
-[Portable 1.2.5](RELEASE_1.2.5.md) shares text and images through the clipboard. Files and folders cross PCs through drag and drop. The helper checks for a Windows file selection before reading text or bitmap previews. For local-only formats it sends just the clipboard sequence number to invalidate any delayed copy. The helper still passes explicit OLE drags through its drag handlers.
+[Portable 1.2.6](RELEASE_1.2.6.md) shows the last minute of TCP round trips for up to three remote PCs on one graph. The Network tab reads each link’s existing `ProbeHistory` against the same local clock. Keep the refresh timer active only while the tab is visible. Layout depends on window bounds and font size so a new reading cannot push controls off the page.
+
+Exercise the graph with multiple PCs and check that clicking a connected row toggles its highlight. Try a disconnect, a reconnect and a name lookup failure. Only the first two belong in **Recent connections**. Verify the failure appears in **Mini Log**. Check **Other Options** at 100%, 125%, 150% and 200% scale and confirm that toggling automatic UDP still saves `LiteUdp`.
+
+The [1.2.5 clipboard behavior](RELEASE_1.2.5.md) remains in place. Files and folders cross PCs through drag and drop. The helper checks for a Windows file selection before reading text or bitmap previews. For local-only formats it sends just the clipboard sequence number to invalidate any delayed copy. The helper still passes explicit OLE drags through its drag handlers.
 
 Large clipboard data and legacy single-file drops share a socket. Only text and image headers are valid for an ordinary clipboard request. Preserve the original action across the handshake, including the reverse push path. Ignore older file-list announcements and reject a file header on the ordinary clipboard path before creating a transfer. Keep the existing drag protocol and durable recovery journal intact.
 
@@ -77,6 +81,9 @@ The underlying modern MWB AES/PBKDF2 implementation remains intact.
 - `App/Class/TcpServer.cs` — inbound TCP listener.
 - `App/Class/MachinePool.cs` — peer state.
 - `App/Core/Encryption.cs` — key validation/generation and stream encryption.
+- `App/Form/frmMatrix.Network.cs` reads per-PC timing snapshots and displays connection history. `App/Form/frmMatrix.LatencyPlot.cs` draws the graph and computer rows.
+- `App/Core/ConnectionActivity.cs` tracks the last 50 connections and disconnections separately from diagnostic events. Repeated errors cannot displace those 50 entries.
+- `App/Core/DiagnosticLog.cs` collects errors and detailed network readings when the user opens or refreshes Mini Log.
 
 ### Clipboard / file transfer
 
@@ -121,7 +128,7 @@ Keep Settings in the normal window order. When a transfer confirmation is open, 
 
 **Undo clear** restores display entries in memory on this PC. Keep the original group and item identities, and treat each confirmed **Clear finished** as one action. Restoring an entry must never enqueue work, replay an automatic Explorer request or restart a copy. Keep the undo history separate from the recovery journal.
 
-The portable build deliberately reconstructs the tray context menu in `frmScreen.Portable.cs`. Both modes expose Settings, File Transfers, About and Exit. Receive copied items appears while there is a valid offer. Startup and uninstall controls belong in Settings → Installation; portable mode offers Install for me there. Do not restore the legacy screen-capture, all-computers broadcast, live machine-switching, generated-log, or empty Help entries without an explicit product decision; their supporting engine code remains available even though the commands are not shown.
+The portable build constructs the tray menu in `frmScreen.Portable.cs`. Both modes expose **Settings**, **File Transfers**, **About** and **Exit**. **Open last received folder** appears after a transfer arrives. Startup and uninstall controls belong in **Settings → Installation**. Portable mode offers **Install for me** there. Keep the legacy screen capture, all-computers broadcast, machine switching, generated log and empty Help entries out of the menu.
 
 The **Mini Log** link remains available in the Settings window as a support aid and opens one reusable, resizable/maximizable modeless `MiniLogForm`; do not use `ShowDialog`, because a modal owned form disables the main Settings window and looks like a hang even though connection and tray processing continue. `DiagnosticLog.Create` combines the existing configuration/connection snapshot with version, portable mode, paths, OS/runtime/process facts, key length/checksum, and at most the latest 96 KiB of the on-disk log. The report must redact the actual current key and warn that names, IP addresses, and paths can appear. Its read-only multiline text box supports scrolling, selection, Ctrl+C, and an explicit **Copy all** action. Repeated clicks refresh and activate the existing viewer rather than stacking windows. Opening the report must not overwrite the clipboard. The modeless Close button was deliberately removed because `DialogResult` does not close a modeless form; use the normal title-bar X.
 
@@ -137,11 +144,15 @@ The portable build intentionally excludes the legacy one-minute security-key enf
 
 Startup must not access `Setting.Values` before `PortableApplication.PrepareFirstLaunch()` returns successfully. The settings singleton creates a default prefs file when none exists, so initializing it before the first-launch choice would bypass setup and could leave the first process hidden. `StandaloneBootstrap.InitializeAfterFirstLaunch()` deliberately runs immediately afterward.
 
-`App/Icon/notify_default.bmp` is the canonical 32×32 legacy-shape reference. `App/ClassicGreen.svg` expresses that exact pixel grid after a mechanical orange-to-green recolor; transparent pixels, black edging, and pale highlights stay unchanged. `App/ClassicGreen.ico` contains nearest-neighbor 16/20/24/32/40/48/64/128/256 pixel images with 32-bit transparency. MSBuild embeds the ICO in `MouseWithoutBorders.exe`, and title bars and the tray read the embedded product icon at runtime. When the green mapping changes, update the SVG and ICO together and verify the small tray sizes as well as the 256-pixel Explorer view. Do not repeat the rejected Test 5 experiment of replacing the smallest frames with a simplified silhouette; it removed black pixels that are part of the classic design. The accepted ICO was restored from the pre-Test-5 asset.
-
-The large monitor illustrations in the machine matrix are separate from that product icon. `App/Icon/MachineEnabled.png` and `App/Icon/MachineDisabled.png` are geometrically aligned 360×288 true-alpha sources. Portable-only layout code uses `PictureBoxSizeMode.Zoom`, condenses the legacy two-label status footer into one visible line, expands one-row tiles into available height, and calculates both two-row bounds from the matrix's current DPI-scaled client area. Preserve alpha and native proportions; do not flatten onto a background or restore the legacy width-based row spacing. Verify both states and both layouts at 100%, 125%, 150%, and 200% display scaling. Replacing these illustrations must not alter `ClassicGreen.svg`, `ClassicGreen.ico`, tray behavior, or machine connection-state logic.
-
 No Windows service is registered, so protected UAC and Windows sign-in-screen input are intentionally unsupported in the portable product.
+
+### Application and tray icons
+
+MSBuild embeds [PineLime.ico](../App/PineLime.ico) in `MouseWithoutBorders.exe`. The 16, 20, 24, 32 and 40 px frames use the flat [PineLime.svg](../App/PineLime.svg) design. The 48, 64, 128 and 256 px frames use the [dimensional artwork](images/app-icon.png) shown in the README. Keep the two designs aligned. Run `validate-icon.ps1` to check the ICO structure, then check a title bar, About and Explorer at small and large icon sizes.
+
+`App/Standalone/Branding.cs` supplies the window icons. `TrayConnection` draws the status icon separately. Verify both tray states and the brief grace period when the last PC disconnects.
+
+The machine matrix uses separate 360×288 images with transparency in `App/Icon/MachineEnabled.png` and `App/Icon/MachineDisabled.png`. Keep them aligned and preserve their aspect ratio with `PictureBoxSizeMode.Zoom`. The portable layout uses one status line per tile, expands one-row tiles into available height and calculates both rows from the matrix’s DPI-scaled client area. Check both states and layouts at 100%, 125%, 150% and 200% display scaling.
 
 ## Build validation
 

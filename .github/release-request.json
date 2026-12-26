@@ -1,20 +1,21 @@
 {
-  "tag": "mwb-v1.2.5",
-  "title": "Mouse Without Borders Portable 1.2.5",
+  "tag": "mwb-v1.2.6",
+  "title": "Mouse Without Borders Portable 1.2.6",
   "prerelease": false,
-  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.5/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.5/MouseWithoutBorders.exe.sha256)\n\nDrag files and folders between PCs when you want to send them. Copying a file in Explorer and moving the mouse to another screen leaves the file on the original PC. The single EXE includes .NET 10 and the clipboard helper.",
+  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.6/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.6/MouseWithoutBorders.exe.sha256)\n\nCompare all your PCs in one Network view. The Windows x64 download is a single EXE with .NET 10 included.",
   "changes": [
-    "Share copied text and images as usual. Copy a screenshot to paste it on another PC, or drag a saved image file to send the file itself.",
-    "File and folder selections stay on the PC where you copied them. MWB no longer stages clipboard files in the background, offers copied folders, or intercepts **Ctrl+V** and **Shift+Insert** for transfers.",
-    "Drag files or folders into Explorer or drop them on the other desktop to use its receiving folder. Your transfer queue, resume options and saved preferences carry over.",
-    "Previous temporary copies stay untouched. On each receiving PC, paste `%LOCALAPPDATA%\\MouseWithoutBorders\\Clipboard` into Explorer to review them. Save anything you want to keep before removing old copies."
+    "See the last minute of round-trip times on one graph. Select a computer to highlight its line and select it again to restore all lines. Offline PCs stay in their usual rows.",
+    "The live table shows connection quality, pointer transport, ping, jitter and estimated UDP probe loss. Fixed rows keep the page steady as the readings change.",
+    "Recent connections shows the last 50 connections and disconnections since startup, three at a time. Open Mini Log for errors and detailed counters.",
+    "The automatic UDP setting now lives under **Other Options**, alongside relative mouse movement. Your saved preference carries over.",
+    "New pine and lime icons for the desktop and windows. The green and lime connection indicators in the Windows tray stay the same."
   ],
   "testing": [
-    "Finish transfers and exit MWB from the tray. For portable copies, replace only the EXE and keep your preferences and recovery files. For installed copies, launch the new EXE from another folder and choose **Install for me** with your existing installation folder.",
-    "Check **Settings → About** for **1.2.5**. Update every PC for consistent clipboard behavior. Older builds can still start sending a copied file. [Release guide](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.2.5/docs/RELEASE_1.2.5.md) · [File transfers](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.2.5/docs/FILE_TRANSFERS.md)"
+    "Finish transfers and exit MWB from the tray. For portable copies, replace just the EXE and keep your preferences. For an installed copy, run the download from another folder and choose **Install for me** with your existing installation folder.",
+    "Check **Settings → About** for **1.2.6**. [Network guide and release notes](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.2.6/docs/RELEASE_1.2.6.md)"
   ],
   "known_limitations": [
     "The EXE is unsigned. Windows may show a SmartScreen warning. Protected UAC prompts and sign-in screens remain unavailable.",
-    "Windows automation covers a controlled desktop and loopback connections. Physical multi-PC switching, sleep and wake still need real-world testing."
+    "Windows checks use a controlled desktop, simulated scaling and loopback connections. Physical multi-PC switching, sleep and wake still need real-world testing."
   ]
 }

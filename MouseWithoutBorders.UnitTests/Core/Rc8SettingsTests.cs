@@ -186,8 +186,16 @@ public sealed class Rc8SettingsTests
                 Assert.IsTrue(PortableSettingsStore.Read(path).Properties.ShowBackgroundNotifications);
                 background.Checked = false;
                 Assert.IsFalse(Setting.Values.ShowClipNetStatus);
-                var activity = controls.OfType<ListView>().Single(c => c.Name == "recentConnections");
-                Assert.AreEqual(3, activity.Columns.Count);
+                var automatic = Descendants(other).OfType<CheckBox>().Single(c => c.Name == "automaticUdp");
+                var relative = controls.Single(c => c.Name == "checkBoxMouseMoveRelatively");
+                Assert.AreSame(relative.Parent, automatic.Parent);
+                Assert.IsTrue(automatic.Top >= relative.Bottom && automatic.Visible);
+                StringAssert.Contains(tips.GetToolTip(automatic)!, "Clicks, drags");
+                Assert.IsTrue(automatic.Checked);
+                automatic.Checked = false;
+                Assert.IsFalse(Setting.Values.LiteUdp);
+                automatic.Checked = true;
+                Assert.IsTrue(Setting.Values.LiteUdp);
                 Assert.IsFalse(other.VerticalScroll.Visible, "Other Options should fit the original window at the normal font size. "
                     + $"Client: {other.ClientSize}; content: {other.DisplayRectangle}. "
                     + string.Join("; ", Descendants(other).Where(c => c.Visible).Select(c => $"{c.GetType().Name}/{c.Name}: {c.Bounds}")));
@@ -263,42 +271,16 @@ public sealed class Rc8SettingsTests
                 Assert.IsFalse(PortableSettingsStore.Read(path).Properties.EmergencyReturnEnabled);
                 var network = tabs.TabPages.Cast<TabPage>().Single(t => t.Text == "Network");
                 tabs.SelectedTab = network; Application.DoEvents();
-                var automatic = Descendants(network).OfType<CheckBox>().Single(c => c.Name == "automaticUdp");
-                Assert.IsTrue(automatic.Checked);
-                automatic.Checked = false;
-                Assert.IsFalse(Setting.Values.LiteUdp);
-                automatic.Checked = true;
-                Assert.IsTrue(Setting.Values.LiteUdp);
+                Assert.IsFalse(Descendants(network).Any(c => c is CheckBox or ComboBox));
+                var view = network.Controls.OfType<FrmMatrix.NetworkView>().Single();
+                view.Display(SamplePeers(), 2.83, SampleEvents());
                 var chart = Descendants(network).OfType<FrmMatrix.LatencyPlot>().Single();
-                var probes = new ProbeHistory(3200);
-                for (int i = 0; i < 120; i++)
-                {
-                    double stamp = 500 * i;
-                    Assert.IsTrue(probes.Reply(probes.Begin(stamp), stamp + 3 + Math.Sin(i * 0.3) + (i % 23 == 0 ? 9 : 0), out _));
-                }
-                var history = probes.Read(60000);
-                chart.UpdateHistory(history, "");
-                var summary = Descendants(network).Single(c => c.Name == "latencySummary");
-                summary.Text = FrmMatrix.Summary(history);
-                Assert.IsTrue(chart.AccessibleDescription!.Contains("P99"));
-                Assert.IsTrue(chart.Height >= chart.Font.Height * 7);
+                StringAssert.Contains(chart.AccessibleDescription!, "P99");
+                StringAssert.Contains(chart.AccessibleDescription!, "LAPTOP");
+                Assert.IsTrue(chart.Height >= chart.Font.Height * 5);
                 using (var bitmap = new Bitmap(network.Width, network.Height))
                 {
-                    // Synthetic data only. Exercise the custom renderer on Windows.
                     var preview = Environment.GetEnvironmentVariable("MWB_NETWORK_PREVIEW");
-                    if (!string.IsNullOrWhiteSpace(preview))
-                    {
-                        var selector = Descendants(network).OfType<ComboBox>().Single();
-                        selector.Items.Add(new FrmMatrix.PeerChoice((ID)3, "TEST-PC"));
-                        selector.Enabled = true;
-                        selector.SelectedIndex = 0;
-                        chart.UpdateHistory(history, "");
-                        summary.Text = FrmMatrix.Summary(history);
-                        Descendants(network).Single(c => c.Name == "udpLoss").Text = "Estimated UDP probe loss 0.5%  (1/200)     UDP moves  3,270 sent, 152 received";
-                        Descendants(network).Single(c => c.Name == "networkDetails").Text = "Queue 2 ms  (peak 8 ms)     174 moves combined     Reconnects 1";
-                        Descendants(network).Single(c => c.Name == "motionDetails").Text = "Last move sent  UDP now     Received  TCP 2 s ago     TCP fallbacks 0";
-                        Descendants(network).Single(c => c.Name == "connectionStatus").Text = "Good    UDP ready    2.9 ms round trip    1 ms jitter";
-                    }
                     network.PerformLayout();
                     network.DrawToBitmap(bitmap, new Rectangle(Point.Empty, network.ClientSize));
                     if (!string.IsNullOrWhiteSpace(preview)) bitmap.Save(preview, System.Drawing.Imaging.ImageFormat.Png);
@@ -319,6 +301,75 @@ public sealed class Rc8SettingsTests
             }
             finally { Setting.Values = original; Common.MachineName = originalName; }
         });
+    }
+
+    private static FrmMatrix.Reading[] SamplePeers()
+    {
+        var readings = new List<FrmMatrix.Reading>();
+        string[] names = ["LAPTOP", "STUDIO", "OFFICE"];
+        for (int row = 0; row < names.Length; row++)
+        {
+            var samples = new ProbeHistory(3200);
+            for (int i = 0; i < 120; i++)
+            {
+                if (row == 2 && i is > 35 and < 42) continue;
+                double stamp = 500 * i;
+                double ms = 4 + 6 * row + Math.Sin(i * .26 + row) * (1 + row)
+                    + (i % (27 + row * 3) == 8 ? 7 + row * 9 : 0);
+                samples.Reply(samples.Begin(stamp), stamp + ms, out _);
+            }
+            readings.Add(new(names[row], row == 2 ? "Variable" : "Good", row == 2 ? "TCP" : "UDP",
+                samples.Read(60000), row == 2 ? 16 : row + 1, row == 2 ? null : row * .5));
+        }
+        return readings.ToArray();
+    }
+
+    private static ConnectionActivity.Entry[] SampleEvents() => Enumerable.Range(0, 50).Select(i =>
+        new ConnectionActivity.Entry(new DateTime(2026, 1, 1, 9, 41, 5).AddSeconds(-83 * i),
+            i % 4 < 2 ? "LAPTOP" : "OFFICE", i % 2 == 0 ? "Connected" : "Disconnected", 1)).ToArray();
+
+    private static void CheckNetworkLayout(TabPage page, FrmMatrix.NetworkView view, int scale)
+    {
+        var all = SamplePeers();
+        var events = SampleEvents();
+        var rows = view.Controls.OfType<FrmMatrix.PeerRow>().Where(r => r.Index >= 0).OrderBy(r => r.Index).ToArray();
+        Assert.AreEqual(3, rows.Length);
+        var bounds = view.Controls.Cast<Control>().Select(c => c.Bounds).ToArray();
+        foreach (int count in new[] { 0, 3, 1, 2, 0, 3 })
+        {
+            var data = all.Select((r, i) => i < count ? r :
+                new FrmMatrix.Reading(r.Name, "Offline", null, null, null, null)).ToArray();
+            view.Display(data, count == 0 ? 0 : 1134.25, count == 0 ? [] : events);
+            view.PerformLayout();
+            Assert.IsFalse(page.AutoScroll || page.HorizontalScroll.Visible || page.VerticalScroll.Visible);
+            Assert.IsTrue(page.ClientRectangle.Contains(view.Bounds));
+            CollectionAssert.AreEqual(bounds, view.Controls.Cast<Control>().Select(c => c.Bounds).ToArray());
+            Assert.AreEqual(count, rows.Count(r => r.TabStop));
+            foreach (Control c in view.Controls)
+            {
+                Assert.IsTrue(view.ClientRectangle.Contains(c.Bounds) && c.Height >= c.Font.Height,
+                    $"{scale}% {c.Name}: {c.Bounds} outside {view.ClientRectangle} or below font height {c.Font.Height}");
+            }
+            Assert.AreEqual(0, view.Controls.OfType<ScrollableControl>().Count(c => c.VerticalScroll.Visible || c.HorizontalScroll.Visible));
+        }
+        rows[1].PerformClick();
+        Assert.AreEqual("STUDIO", view.Highlight);
+        view.Display(all, 4.5, events);
+        Assert.AreEqual("STUDIO", view.Highlight);
+        rows[1].PerformClick();
+        Assert.IsNull(view.Highlight);
+        rows[2].PerformClick();
+        view.Display(all[..2], 0, events);
+        Assert.IsNull(view.Highlight, "Dropping a selected PC must restore all traces.");
+        var older = (IButtonControl)view.Controls["olderConnections"]!;
+        var newer = (IButtonControl)view.Controls["newerConnections"]!;
+        for (int i = 0; i < 16; ++i) older.PerformClick();
+        Assert.AreEqual("49–50 of 50", view.Controls["eventRange"]!.Text);
+        Assert.AreEqual("", view.Controls["event2column1"]!.Text);
+        Assert.IsFalse(view.Controls["olderConnections"]!.Enabled);
+        for (int i = 0; i < 16; ++i) newer.PerformClick();
+        Assert.AreEqual("1–3 of 50", view.Controls["eventRange"]!.Text);
+        Assert.IsFalse(view.Controls["newerConnections"]!.Enabled);
     }
 
     [DataTestMethod]
@@ -473,36 +524,10 @@ public sealed class Rc8SettingsTests
                 StringAssert.Contains(report.Text, "(1) " + home.Text);
                 log.Close();
                 Assert.IsTrue(form.Visible);
-                if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MWB_SETTINGS_PREVIEWS")))
-                {
-                    var selector = Descendants(network).OfType<ComboBox>().Single();
-                    selector.Items.Add(new FrmMatrix.PeerChoice((ID)3, "LAPTOP"));
-                    selector.SelectedIndex = selector.Items.Count - 1;
-                    selector.Enabled = true;
-                    var samples = new ProbeHistory(3200);
-                    for (int i = 0; i < 120; i++)
-                    {
-                        double stamp = 500 * i;
-                        samples.Reply(samples.Begin(stamp), stamp + 3 + Math.Sin(i * 0.3) + (i % 23 == 0 ? 9 : 0), out _);
-                    }
-                    var history = samples.Read(60000);
-                    Descendants(network).OfType<FrmMatrix.LatencyPlot>().Single().UpdateHistory(history, "");
-                    Descendants(network).Single(c => c.Name == "latencySummary").Text = FrmMatrix.Summary(history);
-                    Descendants(network).Single(c => c.Name == "connectionStatus").Text = "Good    UDP ready    2.9 ms round trip    1 ms jitter";
-                    Descendants(network).Single(c => c.Name == "udpLoss").Text = "Estimated UDP probe loss 0.5%  (1/200)     UDP moves  3,270 sent, 152 received";
-                    Descendants(network).Single(c => c.Name == "networkDetails").Text = "Queue 2 ms  (peak 8 ms)     174 moves combined     Reconnects 1";
-                    Descendants(network).Single(c => c.Name == "motionDetails").Text = "Last move sent  UDP now     Received  TCP 2 s ago     TCP fallbacks 0";
-                    var events = Descendants(network).OfType<ListView>().Single(c => c.Name == "recentConnections");
-                    events.Items.Clear();
-                    events.Items.Add(new ListViewItem(new[] { "09:41:05", "LAPTOP", "Connected" }));
-                    events.Items.Add(new ListViewItem(new[] { "09:40:59", "LAPTOP", "Connection lost" }));
-                    events.Items.Add(new ListViewItem(new[] { "09:31:17", "OFFICE", "Connected" }));
-                    network.PerformLayout();
-                    Inspect(network, mini, "connected");
-                    var firstEvent = network.PointToClient(events.PointToScreen(events.Items[0].Bounds.Location));
-                    Assert.IsTrue(firstEvent.Y >= 0 && firstEvent.Y + events.Items[0].Bounds.Height <= network.ClientSize.Height,
-                        $"No recent event fits in the initial Network view at {scalePercent}%");
-                }
+                var view = network.Controls.OfType<FrmMatrix.NetworkView>().Single();
+                CheckNetworkLayout(network, view, scalePercent);
+                view.Display(SamplePeers(), 2.83, SampleEvents());
+                Inspect(network, mini, "connected");
                 DurableTransfers.ConfigureForTests(Path.Combine(folder, "review.json"));
                 using var session = new FileTransferSession("FromDrop.txt", 1024, true);
                 using var viewer = TransferCenter.ShowClipboard(new[] { session });

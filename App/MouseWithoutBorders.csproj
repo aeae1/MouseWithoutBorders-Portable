@@ -14,7 +14,7 @@
     <DisableWinExeOutputInference>true</DisableWinExeOutputInference>
     <ImportWindowsDesktopTargets>true</ImportWindowsDesktopTargets>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <ApplicationIcon>ClassicGreen.ico</ApplicationIcon>
+    <ApplicationIcon>PineLime.ico</ApplicationIcon>
     <NoWin32Manifest>true</NoWin32Manifest>
     <ErrorOnDuplicatePublishOutputFiles>false</ErrorOnDuplicatePublishOutputFiles>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
@@ -43,7 +43,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="ClassicGreen.ico" LogicalName="MouseWithoutBorders.ClassicGreen.ico" />
+    <EmbeddedResource Include="PineLime.ico" LogicalName="MouseWithoutBorders.PineLime.ico" />
 
     <Compile Update="Properties\Images.Designer.cs">
       <DesignTime>true</DesignTime>

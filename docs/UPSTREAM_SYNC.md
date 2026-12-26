@@ -46,9 +46,10 @@ Do not overwrite these choices during a future sync:
 - no Windows service, protected-UAC control, or sign-in-screen control;
 - no PowerToys runner lifecycle dependency or PowerToys telemetry;
 - local settings, policy, logging, and runtime compatibility layers instead of PowerToys project references;
-- green classic branding;
 - manually chosen keys require at least four characters and generated keys use twelve easy-to-type characters;
 - keys do not expire and the legacy timed generated-key/expiry enforcement is disabled.
+
+Preserve the [1.2.6 application and tray icons](DEVELOPMENT.md#application-and-tray-icons) independently. The tray shows connection status. Keep the shared Network graph, per-PC readings and connection history in Settings. Detailed counters and failed connection attempts belong in Mini Log.
 
 ## Future review procedure
 

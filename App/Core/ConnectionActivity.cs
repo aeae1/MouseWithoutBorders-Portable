@@ -12,8 +12,12 @@ internal sealed class ConnectionActivity
     internal static readonly ConnectionActivity Current = new();
     internal const int Capacity = 50;
     internal const string Connected = "Connected";
+    internal const string Disconnected = "Disconnected";
     internal const string KeyMismatch = "Security keys do not match";
     private readonly List<Entry> recent = new(Capacity);
+    // Share immutable entries with Mini Log. A burst of retries must never
+    // evict a connection or disconnection from the Network tab.
+    private readonly List<Entry> transitions = new(Capacity);
 
     internal sealed record Entry(DateTime Time, string Name, string Message, int Count)
     {
@@ -25,6 +29,11 @@ internal sealed class ConnectionActivity
         lock (recent) return recent.ToArray();
     }
 
+    internal Entry[] Transitions()
+    {
+        lock (recent) return transitions.ToArray();
+    }
+
     // The hub publishes one route per PC. A standby becoming primary should
     // never look like losing and reconnecting the same PC. Do not recheck the
     // old link's Alive property here, it can already have been stopped.
@@ -32,10 +41,10 @@ internal sealed class ConnectionActivity
     {
         foreach (var old in before)
             if (!after.Any(l => l.Peer == old.Peer))
-                Record(old.ConnectedName, closing ? "Disconnected" : "Connection lost");
+                Record(old.ConnectedName, closing ? Disconnected : "Connection lost", transition: Disconnected);
         foreach (var link in after)
             if (!before.Any(l => l.Peer == link.Peer))
-                Record(link.ConnectedName, Connected);
+                Record(link.ConnectedName, Connected, transition: Connected);
     }
 
     internal bool Failure(LiteLink[] active, string name, string message)
@@ -49,7 +58,9 @@ internal sealed class ConnectionActivity
         return true;
     }
 
-    internal void Record(string name, string message)
+    internal void Record(string name, string message) => Record(name, message, transition: null);
+
+    private void Record(string name, string message, string transition)
     {
         name = name?.Trim();
         if (string.IsNullOrEmpty(name) || name == "$*NotUsed*$" || name.Any(char.IsControl)) return;
@@ -59,13 +70,17 @@ internal sealed class ConnectionActivity
             // A change of state for this PC always starts a new entry.
             int index = recent.FindIndex(e => e.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
             int count = 1;
-            if (index >= 0 && recent[index].Message == message)
+            if (transition == null && index >= 0 && recent[index].Message == message)
             {
                 count += recent[index].Count;
                 recent.RemoveAt(index);
             }
             if (recent.Count == Capacity) recent.RemoveAt(Capacity - 1);
-            recent.Insert(0, new Entry(DateTime.Now, name, message, count));
+            var entry = new Entry(DateTime.Now, name, message, count);
+            recent.Insert(0, entry);
+            if (transition == null) return;
+            if (transitions.Count == Capacity) transitions.RemoveAt(Capacity - 1);
+            transitions.Insert(0, transition == message ? entry : entry with { Message = transition });
         }
     }
 }

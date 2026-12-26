@@ -2,10 +2,8 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Windows.Forms;
-using Interlocked = System.Threading.Interlocked;
 using MouseWithoutBorders.Class;
 using MouseWithoutBorders.Core;
 
@@ -24,171 +22,209 @@ internal partial class FrmMatrix
             .Where(c => !string.IsNullOrWhiteSpace(c.Name) && !c.Name.Equals(local, StringComparison.OrdinalIgnoreCase))
             .DistinctBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ToArray();
 
+    internal sealed record Reading(string Name, string Status, string Pointer, ProbeHistory.Snapshot Timing,
+        int? Jitter, double? Loss)
+    {
+        internal bool Online => Pointer != null;
+        internal bool HasSamples => Timing?.Matched > 0;
+        internal string[] Cells => [Name, Status, Pointer ?? "—",
+            HasSamples ? $"{Timing.Samples[^1].Elapsed:N1} ms" : "—",
+            Jitter.HasValue ? $"{Jitter} ms" : "—", Loss.HasValue ? $"{Loss:N1}%" : "—"];
+    }
+
+    // The matrix has one local slot and up to three remotes. Give each remote a
+    // stable row and pen, even when a PC disconnects or reconnects with a new ID.
+    internal static Reading[] ReadNetwork(LiteLink[] links, string[] matrix, string local, double now)
+    {
+        int Slot(PeerChoice choice)
+        {
+            int i = Array.FindIndex(matrix, n => choice.Name.Equals(n?.Trim(), StringComparison.OrdinalIgnoreCase));
+            return i < 0 ? int.MaxValue : i;
+        }
+        Reading Read(PeerChoice choice)
+        {
+            var link = links.FirstOrDefault(l => l.Peer == choice.Peer && l.Alive);
+            if (link == null) return new(choice.Name, "Offline", null, null, null, null);
+            var timing = link.Timing(now);
+            double? loss = Setting.Values.LiteUdp ? link.UdpChecks(now)?.Loss : null;
+            bool udp = link.UdpReady && !Setting.Values.MoveMouseRelatively;
+            int delay = link.Delay;
+            string status = !link.Lite || timing.Matched == 0 ? "Connected" :
+                ConnectionQuality(delay, link.Rtt, link.Jitter, Math.Max(delay, link.RecentPeak),
+                    timing.Percentile(99), loss, link.RecentFallback);
+            return new(choice.Name, status, udp ? "UDP" : "TCP", timing,
+                timing.Matched > 1 ? link.Jitter : null, loss);
+        }
+        return NetworkPeers(links, matrix, local).Take(NetworkView.PeerCount).OrderBy(Slot).Select(Read).ToArray();
+    }
+
     private void AddNetworkTab()
     {
         var tab = new TabPage { Text = "Network", Name = "networkTab", BackColor = tabPageOther.BackColor };
-        var content = new SettingsStack(compact: true);
-        var header = new TableLayoutPanel { AutoSize = true, RowCount = 1, ColumnCount = 2 };
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        header.Controls.Add(new Label { Name = "networkHeading", Text = "Computer connections",
-            AutoSize = true, ForeColor = Color.DarkGreen, Margin = Padding.Empty }, 0, 0);
-        linkLabelMiniLog.Margin = Padding.Empty;
-        toolTip.SetToolTip(linkLabelMiniLog, "Open or refresh the diagnostic log in a separate window.");
-        header.Controls.Add(linkLabelMiniLog, 1, 0);
-        content.Add(header);
-        var rates = new Label { Name = "networkActivity", AutoSize = true, UseMnemonic = false };
-        var selector = new ComboBox { Name = "networkPeer", DropDownStyle = ComboBoxStyle.DropDownList,
-            AccessibleName = "Computer to inspect", Width = 170 };
-        var state = new Label { Name = "connectionStatus", AutoSize = true, UseMnemonic = false, Padding = new Padding(0, 4, 0, 0) };
-        var details = new Label { Name = "networkDetails", AutoSize = true, UseMnemonic = false };
-        var plot = new LatencyPlot { Name = "latencyHistory", AutoSize = true, TabStop = false };
-        var percentiles = new Label { AutoSize = true, Name = "latencySummary", UseMnemonic = false };
-        var loss = new Label { AutoSize = true, Name = "udpLoss", UseMnemonic = false };
-        var motion = new Label { AutoSize = true, Name = "motionDetails", UseMnemonic = false };
-        content.Add(rates);
-        content.Add(Actions(selector, state));
-        content.Add(details);
-        content.Add(plot);
-        content.Add(percentiles);
-        content.Add(loss);
-        content.Add(motion);
-        toolTip.SetToolTip(details, "Queue peak covers the last minute. Reconnects count new sessions with this PC since startup.");
-        toolTip.SetToolTip(motion, "Most recent movement in each direction. TCP also sends periodic position updates. Fallbacks count lost UDP readiness on this connection. Skipped positions arrived out of order, too late or after UDP was disabled.");
-        toolTip.SetToolTip(plot, "TCP round trips over the last 60 seconds. Gaps indicate missing samples. Lower is better.");
-        toolTip.SetToolTip(percentiles, "P95 is the time within which 95% of measured replies arrived. Small samples can make P99 equal to the maximum.");
-        toolTip.SetToolTip(loss, "Estimated from unanswered UDP round trips after 750 ms. Congestion, filtering and late replies count as misses. Pending probes are excluded.");
-        content.Add(new Label { Text = "Recent connection activity", AutoSize = true, ForeColor = Color.DarkGreen, Padding = new Padding(0, 5, 0, 0) });
-        var activity = new ListView
-        {
-            Name = "recentConnections", AccessibleName = "Recent connection activity, newest first",
-            View = View.Details, HeaderStyle = ColumnHeaderStyle.Nonclickable,
-            FullRowSelect = true, MultiSelect = false, Height = Font.Height * 6,
-        };
-        activity.Columns.Add("Time");
-        activity.Columns.Add("Computer");
-        activity.Columns.Add("Event");
-        void SizeColumns()
-        {
-            int width = activity.ClientSize.Width - SystemInformation.VerticalScrollBarWidth;
-            if (width < 100) return;
-            int time = Math.Min(width / 4, activity.Font.Height * 5);
-            int name = Math.Min(width / 3, activity.Font.Height * 10);
-            activity.Columns[0].Width = time;
-            activity.Columns[1].Width = name;
-            activity.Columns[2].Width = width - time - name;
-        }
-        activity.SizeChanged += (_, _) => SizeColumns();
-        activity.FontChanged += (_, _) => { activity.Height = activity.Font.Height * 6; SizeColumns(); };
-        content.Add(activity);
-        toolTip.SetToolTip(activity, "Latest 50 events across all PCs since startup. Repeated failures on the same PC are combined.");
-        var option = new CheckBox { Name = "automaticUdp", Text = "Automatically use UDP for absolute pointer movement", Checked = Setting.Values.LiteUdp };
-        AddOption(content, option, "On", "Falls back to TCP if either PC lacks support or UDP stops responding. Turn off to force TCP.");
-        content.Add(Explanation("Clicks, drags, typing, scrolling and relative motion always use TCP."));
-        var recent = Array.Empty<ConnectionActivity.Entry>();
-        void RefreshActivity()
-        {
-            var entries = ConnectionActivity.Current.Snapshot();
-            if (recent.SequenceEqual(entries)) return;
-            recent = entries;
-            activity.BeginUpdate();
-            try
-            {
-                activity.Items.Clear();
-                foreach (var entry in recent)
-                    activity.Items.Add(new ListViewItem(new[] { entry.Time.ToString("HH:mm:ss"), entry.Name, entry.Description }));
-            }
-            finally { activity.EndUpdate(); }
-        }
-        bool updating = false;
-        void DisplayPeer()
-        {
-            if (updating) return;
-            var choice = selector.SelectedItem as PeerChoice;
-            var link = Common.Sk?.Hub.Active.FirstOrDefault(l => l.Peer == choice?.Peer && l.Alive);
-            if (link == null)
-            {
-                state.Text = choice == null ? "Waiting for a paired computer" : "Offline";
-                var last = recent.FirstOrDefault(e => e.Name.Equals(choice?.Name, StringComparison.OrdinalIgnoreCase));
-                details.Text = last == null || last.Message == ConnectionActivity.Connected ? "" :
-                    $"Last event at {last.Time:HH:mm:ss}    {last.Description}";
-                percentiles.Text = loss.Text = motion.Text = "";
-                plot.UpdateHistory(null, "Round-trip history will appear when a compatible PC connects.");
-                return;
-            }
-            double now = ProbeHistory.Clock;
-            var rtt = link.Timing(now);
-            bool ready = link.UdpReady;
-            string mode = ready ? (Setting.Values.MoveMouseRelatively ? "TCP (relative mouse)" : "UDP ready") : "TCP";
-            var checks = link.UdpChecks(now);
-            int peak = Math.Max(link.Delay, link.RecentPeak);
-            string status = !link.Lite ? "Connected" : ConnectionQuality(link.Delay, link.Rtt, link.Jitter, peak,
-                rtt.Percentile(99), checks?.Loss, link.RecentFallback);
-            state.Text = status + "    " + mode + (rtt.Matched == 0 ? "" :
-                $"    {rtt.Samples[^1].Elapsed:N1} ms round trip    {link.Jitter} ms jitter");
-            details.Text = $"Queue {link.Delay} ms  (peak {peak} ms)     {link.Combined:N0} moves combined     Reconnects {link.Reconnects:N0}";
-            plot.UpdateHistory(rtt, "This PC has not reported timing data. Portable 1.1.1 uses TCP.");
-            percentiles.Text = rtt.Matched == 0 ? "No round-trip samples yet" : Summary(rtt);
-            var peer = link.Received;
-            long tick = Environment.TickCount64;
-            string sent = LastMovement(Interlocked.Read(ref peer.LastMotionSent), tick);
-            string received = LastMovement(Interlocked.Read(ref peer.LastMotionReceived), tick);
-            long disabled = Interlocked.Read(ref peer.DisabledPositions);
-            motion.Text = $"Last move sent  {sent}     Received  {received}     TCP fallbacks {link.Fallbacks:N0}";
-            if (peer.Motion.Skipped + disabled + peer.Motion.Recovered > 0)
-                motion.Text += $"\nUDP positions   {peer.Motion.Skipped:N0} late or superseded   {disabled:N0} disabled   {peer.Motion.Recovered:N0} recovered";
-            string note = !Setting.Values.LiteUdp ? "UDP off" : checks?.Loss is double pct
-                ? $"Estimated UDP probe loss {pct:N1}%  ({checks.Missed}/{checks.Total})"
-                : "UDP probe loss unavailable";
-            loss.Text = $"{note}     UDP moves  {link.UdpSent:N0} sent, {link.UdpReceived:N0} received";
-        }
-        option.CheckedChanged += (_, _) =>
-        {
-            if (option.Checked == Setting.Values.LiteUdp) return;
-            try { Setting.Values.SetLiteUdp(option.Checked); DisplayPeer(); }
-            catch (Exception error) { option.Checked = Setting.Values.LiteUdp; SettingsError(error); }
-        };
-        selector.SelectedIndexChanged += (_, _) => DisplayPeer();
-        var clock = Stopwatch.StartNew();
-        long mouse = LinkMetrics.Mouse, bytes = LinkMetrics.Bytes;
+        var view = new NetworkView(linkLabelMiniLog, toolTip) { Dock = DockStyle.Fill };
+        tab.Controls.Add(view);
+        var clock = new Stopwatch();
+        long bytes = 0;
         void RefreshStats()
         {
             var links = Common.Sk?.Hub.Active ?? Array.Empty<LiteLink>();
-            long newMouse = LinkMetrics.Mouse, newBytes = LinkMetrics.Bytes;
-            double seconds = Math.Max(0.001, clock.Elapsed.TotalSeconds);
-            rates.Text = $"All PCs    {(newMouse - mouse) / seconds:N0} mouse events/s     {(newBytes - bytes) / seconds / 1048576:N2} MiB/s file traffic     " +
-                (LinkMetrics.Busy ? "Input priority" : "Normal transfer speed");
-            clock.Restart(); mouse = newMouse; bytes = newBytes;
-            RefreshActivity();
-            var choices = NetworkPeers(links, MachineStuff.MachineMatrix, Common.MachineName);
-            if (!selector.Items.Cast<PeerChoice>().SequenceEqual(choices))
-            {
-                // The same PC can be unavailable or have a new ID after a reconnect.
-                var previous = (selector.SelectedItem as PeerChoice)?.Name;
-                updating = true;
-                try
-                {
-                    selector.Items.Clear();
-                    selector.Items.AddRange(choices);
-                    selector.DropDownWidth = Math.Max(selector.Width, selector.Font.Height * 14);
-                    if (choices.Length != 0)
-                        selector.SelectedIndex = Math.Max(0, Array.FindIndex(choices, c => c.Name.Equals(previous, StringComparison.OrdinalIgnoreCase)));
-                }
-                finally { updating = false; }
-            }
-            selector.Enabled = choices.Length > 0;
-            DisplayPeer();
+            long current = LinkMetrics.Bytes;
+            double rate = clock.IsRunning ? (current - bytes) / Math.Max(0.001, clock.Elapsed.TotalSeconds) / 1048576 : 0;
+            bytes = current;
+            clock.Restart();
+            view.Display(ReadNetwork(links, MachineStuff.MachineMatrix, Common.MachineName, ProbeHistory.Clock),
+                rate, ConnectionActivity.Current.Transitions());
         }
         var timer = new Timer(components) { Interval = 1000 };
         timer.Tick += (_, _) => RefreshStats();
         tab.VisibleChanged += (_, _) =>
         {
             timer.Enabled = tab.Visible;
-            if (tab.Visible) { clock.Restart(); mouse = LinkMetrics.Mouse; bytes = LinkMetrics.Bytes; RefreshStats(); }
+            clock.Reset();
+            if (tab.Visible) RefreshStats();
         };
-        RefreshStats();
-        HostStack(tab, content);
         tabControlSetting.TabPages.Add(tab);
+    }
+
+    // Only bounds and font changes affect geometry. A reading never resizes
+    // a row or the page, even when a counter gains a digit or a peer drops.
+    internal sealed class NetworkView : Panel
+    {
+        internal const int PeerCount = 3;
+        private const int PageSize = 3;
+        private readonly Label heading = Caption("Round trip · last 60 seconds", "networkHeading");
+        private readonly Label rate = Caption("", "fileTraffic");
+        private readonly Label recent = Caption("Recent connections", "recentConnections");
+        private readonly Label range = Caption("", "eventRange");
+        private readonly LinkLabel miniLog;
+        private readonly LinkLabel newer = new() { Text = "Newer", Name = "newerConnections" };
+        private readonly LinkLabel older = new() { Text = "Older", Name = "olderConnections" };
+        private readonly PeerRow[] rows = new PeerRow[PeerCount];
+        private readonly PeerRow columns = new() { Name = "peerColumns" };
+        private readonly Label[,] history = new Label[PageSize, 3];
+        private readonly LatencyPlot graph = new() { Name = "latencyHistory", TabStop = false };
+        private ConnectionActivity.Entry[] events = [];
+        private int offset;
+        internal string Highlight { get; private set; }
+        private Reading[] readings = [];
+
+        private static Label Caption(string text, string name) => new()
+        {
+            Name = name, Text = text, AutoSize = false, AutoEllipsis = true, UseMnemonic = false,
+            TextAlign = ContentAlignment.MiddleLeft,
+        };
+
+        internal NetworkView(LinkLabel log, ToolTip tips)
+        {
+            SuspendLayout();
+            DoubleBuffered = true;
+            miniLog = log;
+            miniLog.AutoSize = false;
+            miniLog.TextAlign = older.TextAlign = newer.TextAlign = ContentAlignment.MiddleRight;
+            heading.ForeColor = recent.ForeColor = SystemInformation.HighContrast ? SystemColors.ControlText : Color.DarkGreen;
+            rate.TextAlign = range.TextAlign = ContentAlignment.MiddleRight;
+            Controls.AddRange([heading, rate, miniLog, graph, columns, recent, range, newer, older]);
+            tips.SetToolTip(miniLog, "Open or refresh the diagnostic log, including connection errors and detailed network readings.");
+            tips.SetToolTip(graph, "TCP round trips. Lower is better. Gaps mean no timing data. Select a computer below to highlight its line.");
+            tips.SetToolTip(rate, "Total file traffic across all connections.");
+            tips.SetToolTip(columns, "Ping is the latest TCP round trip. Jitter measures variation. UDP loss estimates unanswered test packets. A dash means no reading.");
+            newer.LinkClicked += (_, _) => ShowPage(offset - PageSize);
+            older.LinkClicked += (_, _) => ShowPage(offset + PageSize);
+            for (int i = 0; i < PeerCount; ++i)
+            {
+                var row = rows[i] = new PeerRow { Name = "peer" + i, Index = i };
+                row.Click += (_, _) => SelectPeer(row.Data);
+                Controls.Add(row);
+            }
+            for (int i = 0; i < PageSize; ++i)
+                for (int j = 0; j < 3; ++j)
+                {
+                    var cell = Caption("", $"event{i}column{j}");
+                    cell.BackColor = SystemColors.Window;
+                    cell.ForeColor = SystemColors.WindowText;
+                    Controls.Add(history[i, j] = cell);
+                }
+            ResumeLayout(false);
+        }
+
+        private void SelectPeer(Reading item)
+        {
+            if (item?.Online != true) return;
+            Highlight = item.Name == Highlight ? null : item.Name;
+            UpdateEmphasis();
+        }
+
+        private void UpdateEmphasis()
+        {
+            foreach (var row in rows) row.Emphasize(Highlight);
+            graph.UpdateHistory(readings, Highlight);
+        }
+
+        internal void Display(Reading[] values, double traffic, ConnectionActivity.Entry[] activity)
+        {
+            readings = values;
+            if (!values.Any(x => x.Online && x.Name == Highlight)) Highlight = null;
+            rate.Text = $"Files  {traffic:N2} MiB/s";
+            for (int i = 0; i < rows.Length; ++i) rows[i].Bind(values.ElementAtOrDefault(i));
+            UpdateEmphasis();
+            if (!events.SequenceEqual(activity) || range.Text.Length == 0)
+            {
+                events = activity;
+                ShowPage(offset);
+            }
+        }
+
+        private void ShowPage(int first)
+        {
+            offset = Math.Clamp(first, 0, Math.Max(0, (events.Length - 1) / PageSize * PageSize));
+            newer.Enabled = offset > 0;
+            older.Enabled = offset + PageSize < events.Length;
+            range.Text = events.Length == 0 ? "0" : $"{offset + 1}–{Math.Min(events.Length, offset + PageSize)} of {events.Length}";
+            for (int i = 0; i < PageSize; ++i)
+            {
+                var entry = events.ElementAtOrDefault(offset + i);
+                history[i, 0].Text = entry?.Time.ToString("HH:mm:ss") ?? "";
+                history[i, 1].Text = entry?.Name ?? (i == 0 ? "No connections yet" : "");
+                history[i, 2].Text = entry?.Message ?? "";
+            }
+        }
+
+        protected override void OnLayout(LayoutEventArgs e)
+        {
+            base.OnLayout(e);
+            if (history?[PageSize - 1, 2] == null) return;
+            int h = Font.Height;
+            int inset = Math.Max(3, h / 2), gap = Math.Max(2, h / 3);
+            int w = Math.Max(1, ClientSize.Width - inset * 2);
+            int height = Math.Max(1, ClientSize.Height - gap * 2);
+            int line = Math.Min(h + h / 3, height / 13);
+            int header = line + gap;
+            int plotHeight = Math.Max(1, height - header * 2 - (1 + PeerCount + PageSize) * line - gap * 2);
+            int right = inset + w;
+            int link = Math.Min(w / 5, TextRenderer.MeasureText("Mini Log", Font).Width + gap);
+            int y = gap;
+            heading.SetBounds(inset, y, w / 2, header);
+            rate.SetBounds(inset + w / 2, y, w - w / 2 - link - inset, header);
+            miniLog.SetBounds(right - link, y, link, header);
+            y += header;
+            graph.SetBounds(inset, y, w, plotHeight);
+            y += plotHeight + gap;
+            columns.SetBounds(inset, y, w, line);
+            foreach (var row in rows) row.SetBounds(inset, y += line, w, line);
+            y += line + gap;
+            recent.SetBounds(inset, y, w / 2, header);
+            range.SetBounds(inset + w / 2, y, w - w / 2 - link * 2, header);
+            newer.SetBounds(right - link * 2, y, link, header);
+            older.SetBounds(right - link, y, link, header);
+            y += header;
+            int time = w / 4, name = w * 2 / 5;
+            for (int i = 0; i < PageSize; ++i, y += line)
+            {
+                history[i, 0].SetBounds(inset, y, time, line);
+                history[i, 1].SetBounds(inset + time, y, name, line);
+                history[i, 2].SetBounds(inset + time + name, y, w - time - name, line);
+            }
+        }
     }
 
     internal static string LastMovement(long stamp, long now)
@@ -206,69 +242,4 @@ internal partial class FrmMatrix
     internal static string Summary(ProbeHistory.Snapshot rtt) =>
         $"Median {rtt.Percentile(50):N1} ms     P95 {rtt.Percentile(95):N1} ms     P99 {rtt.Percentile(99):N1} ms     {rtt.Matched} replies";
 
-    internal sealed class LatencyPlot : Control
-    {
-        private ProbeHistory.Snapshot data;
-        private string empty = "";
-        internal LatencyPlot()
-        {
-            DoubleBuffered = true;
-            ResizeRedraw = true;
-            BackColor = SystemColors.Window;
-            AccessibleName = "TCP round-trip latency, last minute";
-            AccessibleRole = AccessibleRole.Graphic;
-        }
-        public override Size GetPreferredSize(Size proposedSize) =>
-            new(Math.Max(80, proposedSize.Width), Font.Height * 7);
-        internal void UpdateHistory(ProbeHistory.Snapshot snapshot, string message)
-        {
-            data = snapshot;
-            empty = message;
-            AccessibleDescription = data?.Matched > 0 ? Summary(data) : empty;
-            Invalidate();
-        }
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            base.OnPaint(e);
-            var g = e.Graphics;
-            int h = Font.Height;
-            if (data == null || data.Matched == 0 || Width < h * 10)
-            {
-                TextRenderer.DrawText(g, empty, Font, ClientRectangle, SystemColors.WindowText,
-                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak);
-                return;
-            }
-            int left = h * 4, right = Width - h, top = h, bottom = Height - 2 * h;
-            if (bottom <= top) return;
-            double peak = data.Samples.Max(p => p.Elapsed);
-            double unit = Math.Pow(10, Math.Floor(Math.Log10(Math.Max(1, peak))));
-            double ceiling = Math.Max(5, Math.Ceiling(peak / unit) * unit);
-            using var grid = new Pen(SystemColors.ControlLight, 1);
-            using var pen = new Pen(SystemInformation.HighContrast ? SystemColors.Highlight : Color.FromArgb(0, 113, 70), Math.Max(1.5f, h / 8f));
-            using var dot = new SolidBrush(pen.Color);
-            for (int i = 0; i < 3; i++)
-            {
-                int y = top + (bottom - top) * i / 2;
-                g.DrawLine(grid, left, y, right, y);
-                TextRenderer.DrawText(g, $"{ceiling * (2 - i) / 2:0.#} ms", Font, new Rectangle(0, y - h, left, 2*h),
-                    SystemColors.WindowText, TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
-            }
-            var flags = TextFormatFlags.VerticalCenter;
-            TextRenderer.DrawText(g, "60 s ago", Font, new Rectangle(left, bottom, right - left, 2*h), SystemColors.WindowText, flags);
-            TextRenderer.DrawText(g, "Now", Font, new Rectangle(left, bottom, right - left, 2*h), SystemColors.WindowText, flags | TextFormatFlags.Right);
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            PointF? previous = null;
-            double stamp = 0;
-            foreach (var point in data.Samples)
-            {
-                float x = right - (float)((data.Time - point.Sent) / ProbeHistory.Window * (right - left));
-                float y = bottom - (float)(point.Elapsed / ceiling * (bottom - top));
-                var current = new PointF(x, y);
-                if (previous.HasValue && point.Sent - stamp <= 800) g.DrawLine(pen, previous.Value, current);
-                else g.FillEllipse(dot, x - pen.Width, y - pen.Width, 2 * pen.Width, 2 * pen.Width);
-                previous = current;
-                stamp = point.Sent;
-            }
-        }
-    }
 }

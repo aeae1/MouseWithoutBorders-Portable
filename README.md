@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="App/ClassicGreen.svg" width="96" alt="">
+  <img src="docs/images/app-icon.png" width="112" alt="Mouse Without Borders pine and lime arrows">
 </p>
 
 <h1 align="center">Mouse Without Borders Portable</h1>
@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest/download/MouseWithoutBorders.exe"><strong>Download MouseWithoutBorders.exe for Windows x64</strong></a><br>
-  Version 1.2.5 · One EXE · .NET 10 included<br>
+  Version 1.2.6 · One EXE · .NET 10 included<br>
   <a href="#getting-started">Setup</a> ·
   <a href="#everyday-use">Everyday use</a> ·
   <a href="#updating">Updating</a> ·
@@ -84,7 +84,7 @@ Look for the two arrows by the Windows clock. Hover to see which PCs are online.
 
 When the last connection drops, the icon waits three seconds before changing color. A quick reconnect won’t make it flicker, and you can use your local mouse and keyboard right away.
 
-MWB runs quietly by default. Open **Settings → Network** to see the last 50 connection events, including retries for offline PCs. To get occasional Windows alerts, turn on **Show background notifications** under **Other Options**.
+MWB runs quietly by default. Open **Settings → Network** to see which PCs connected or disconnected and when. For occasional Windows alerts, turn on **Show background notifications** under **Other Options**.
 
 Right-click the tray icon for **Settings**, **File Transfers**, **About**, or **Exit**. After you receive files, **Open last received folder** takes you straight to them.
 
@@ -110,13 +110,13 @@ Pick a different receiving folder in **Settings → Other Options**. See the [fi
 <details>
 <summary>Curious about your connection?</summary>
 
-Mouse Without Borders gives mouse and keyboard input priority while files are moving. **Settings → Network** shows how quickly each PC responds and how much file traffic is passing between them.
+Open **Settings → Network** to compare response times over the last minute. Each connected PC has its own color. Click a row to highlight that PC’s line, then click the same row again to clear the highlight.
 
 <p align="center">
-  <a href="docs/images/network.png"><img src="docs/images/network.png" width="730" alt="Network tab showing a one-minute latency graph and recent connection activity"></a>
+  <a href="docs/images/network.png"><img src="docs/images/network.png" width="730" alt="One shared round-trip graph, a row of readings for each PC and recent connections"></a>
 </p>
 
-[How to read the Network tab](docs/RELEASE_1.2.1.md#reading-the-network-tab)
+**Mini Log** has connection errors and detailed readings. You’ll find **Automatically use UDP for movement** in **Settings → Other Options**. [How to read the Network tab](docs/RELEASE_1.2.6.md#reading-the-network-tab)
 
 </details>
 

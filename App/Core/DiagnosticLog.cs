@@ -9,6 +9,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
+using Interlocked = System.Threading.Interlocked;
 
 using MouseWithoutBorders.Class;
 
@@ -52,6 +53,9 @@ internal static class DiagnosticLog
         report.AppendLine(new string('-', 64));
         report.AppendLine(Helper.GetMiniLog(optionControls));
         report.AppendLine();
+        AppendNetwork(report, Common.Sk?.Hub.Active ?? Array.Empty<LiteLink>(), ConnectionActivity.Current.Snapshot(),
+            Setting.Values.LiteUdp, Setting.Values.MoveMouseRelatively);
+        report.AppendLine();
         report.AppendLine(DurableTransfers.DiagnosticSummary());
         report.AppendLine();
         report.AppendLine("RECENT PROGRAM EVENTS");
@@ -59,6 +63,49 @@ internal static class DiagnosticLog
         report.AppendLine(ReadRecentProgramEvents());
 
         return RedactSecurityKey(report.ToString());
+    }
+
+    // Read the existing per-link counters only when Mini Log is opened or
+    // refreshed. No new probes, timers or per-packet logging.
+    internal static void AppendNetwork(StringBuilder report, LiteLink[] links, ConnectionActivity.Entry[] events,
+        bool automaticUdp, bool relative)
+    {
+        report.AppendLine("NETWORK DIAGNOSTICS");
+        report.AppendLine(new string('-', 64));
+        report.AppendLine($"Automatic UDP: {(automaticUdp ? "on" : "off")}    Relative mouse: {(relative ? "on" : "off")}");
+        double now = ProbeHistory.Clock;
+        long tick = Environment.TickCount64;
+        bool connected = false;
+        foreach (var link in links)
+        {
+            if (!link.Alive) continue;
+            connected = true;
+            var rtt = link.Timing(now);
+            var checks = link.UdpChecks(now);
+            int delay = link.Delay, peak = Math.Max(delay, link.RecentPeak);
+            var quality = !link.Lite ? "Connected" : FrmMatrix.ConnectionQuality(delay, link.Rtt, link.Jitter, peak,
+                rtt.Percentile(99), checks?.Loss, link.RecentFallback);
+            var mode = relative ? "TCP (relative mouse)" : automaticUdp && link.UdpReady ? "UDP ready" : "TCP";
+            report.AppendLine($"{link.ConnectedName}    {quality}    {mode}    Reconnects {link.Reconnects:N0}");
+            report.AppendLine(rtt.Matched == 0 ? "  No TCP round-trip samples in the last minute" :
+                $"  TCP round trip {rtt.Samples[^1].Elapsed:N1} ms    Jitter {link.Jitter} ms    {FrmMatrix.Summary(rtt)}");
+            report.AppendLine($"  Queue {delay} ms (60 s peak {peak} ms)    {link.Combined:N0} moves combined");
+            string loss = !automaticUdp ? "UDP off" : checks?.Loss is double pct
+                ? $"Estimated UDP probe loss {pct:N1}% ({checks.Missed}/{checks.Total})"
+                : "UDP probe loss unavailable";
+            report.AppendLine($"  {loss}    UDP moves {link.UdpSent:N0} sent, {link.UdpReceived:N0} received");
+            var peer = link.Received;
+            string sent = FrmMatrix.LastMovement(Interlocked.Read(ref peer.LastMotionSent), tick);
+            string received = FrmMatrix.LastMovement(Interlocked.Read(ref peer.LastMotionReceived), tick);
+            report.AppendLine($"  Last move sent {sent}    Received {received}    TCP fallbacks {link.Fallbacks:N0}");
+            report.AppendLine($"  UDP positions {peer.Motion.Skipped:N0} late or superseded    {Interlocked.Read(ref peer.DisabledPositions):N0} disabled    {peer.Motion.Recovered:N0} recovered");
+        }
+        if (!connected) report.AppendLine("No connected computers.");
+        report.AppendLine();
+        report.AppendLine("RECENT CONNECTION EVENTS AND ERRORS");
+        if (events.Length == 0) report.AppendLine("No connection events this session.");
+        foreach (var entry in events)
+            report.AppendLine($"{entry.Time:yyyy-MM-dd HH:mm:ss}    {entry.Name}    {entry.Description}");
     }
 
     private static string ReadRecentProgramEvents()

@@ -42,7 +42,7 @@ internal sealed class FirstLaunchForm : System.Windows.Forms.Form
 
         try
         {
-            Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            StandaloneBranding.Apply(this);
         }
         catch
         {
