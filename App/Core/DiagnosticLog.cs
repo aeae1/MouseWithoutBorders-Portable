@@ -73,6 +73,7 @@ internal static class DiagnosticLog
         report.AppendLine("NETWORK DIAGNOSTICS");
         report.AppendLine(new string('-', 64));
         report.AppendLine($"Automatic UDP: {(automaticUdp ? "on" : "off")}    Relative mouse: {(relative ? "on" : "off")}");
+        report.AppendLine($"Mouse events since startup: {LinkMetrics.Mouse:N0}    Transfer priority: {(LinkMetrics.Busy ? "input" : "normal")}");
         double now = ProbeHistory.Clock;
         long tick = Environment.TickCount64;
         bool connected = false;
@@ -83,8 +84,8 @@ internal static class DiagnosticLog
             var rtt = link.Timing(now);
             var checks = link.UdpChecks(now);
             int delay = link.Delay, peak = Math.Max(delay, link.RecentPeak);
-            var quality = !link.Lite ? "Connected" : FrmMatrix.ConnectionQuality(delay, link.Rtt, link.Jitter, peak,
-                rtt.Percentile(99), checks?.Loss, link.RecentFallback);
+            var quality = !link.Lite || rtt.Matched == 0 ? "Connected" : FrmMatrix.ConnectionQuality(delay, link.Rtt, link.Jitter, peak,
+                rtt.Percentile(99), automaticUdp ? checks?.Loss : null, link.RecentFallback);
             var mode = relative ? "TCP (relative mouse)" : automaticUdp && link.UdpReady ? "UDP ready" : "TCP";
             report.AppendLine($"{link.ConnectedName}    {quality}    {mode}    Reconnects {link.Reconnects:N0}");
             report.AppendLine(rtt.Matched == 0 ? "  No TCP round-trip samples in the last minute" :

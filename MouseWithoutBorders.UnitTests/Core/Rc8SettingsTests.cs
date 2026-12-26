@@ -361,6 +361,20 @@ public sealed class Rc8SettingsTests
         rows[2].PerformClick();
         view.Display(all[..2], 0, events);
         Assert.IsNull(view.Highlight, "Dropping a selected PC must restore all traces.");
+        // A legacy PC stays visibly connected over TCP but has no series to select.
+        using var socket = new TcpSk(true, null, SocketStatus.Connected, "STUDIO") { MachineId = 12 };
+        var legacy = new LiteLink(null, socket, new PacketWindow(), 0);
+        string[] matrix = ["DESKTOP", "LAPTOP", "STUDIO", "OFFICE"];
+        var mixed = FrmMatrix.ReadNetwork([legacy], matrix, "DESKTOP", ProbeHistory.Clock);
+        CollectionAssert.AreEqual(matrix[1..], mixed.Select(item => item.Name).ToArray());
+        Assert.IsTrue(mixed[1].Online && !mixed[1].HasSamples);
+        Assert.AreEqual("TCP", mixed[1].Pointer);
+        rows[1].PerformClick();
+        Assert.AreEqual("STUDIO", view.Highlight);
+        view.Display([all[0], mixed[1], mixed[2]], 0, events);
+        Assert.IsNull(view.Highlight);
+        rows[1].PerformClick();
+        Assert.IsNull(view.Highlight);
         var older = (IButtonControl)view.Controls["olderConnections"]!;
         var newer = (IButtonControl)view.Controls["newerConnections"]!;
         for (int i = 0; i < 16; ++i) older.PerformClick();

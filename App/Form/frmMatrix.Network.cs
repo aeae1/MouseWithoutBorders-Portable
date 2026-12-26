@@ -149,7 +149,7 @@ internal partial class FrmMatrix
 
         private void SelectPeer(Reading item)
         {
-            if (item?.Online != true) return;
+            if (item?.HasSamples != true) return;
             Highlight = item.Name == Highlight ? null : item.Name;
             UpdateEmphasis();
         }
@@ -163,7 +163,7 @@ internal partial class FrmMatrix
         internal void Display(Reading[] values, double traffic, ConnectionActivity.Entry[] activity)
         {
             readings = values;
-            if (!values.Any(x => x.Online && x.Name == Highlight)) Highlight = null;
+            if (!values.Any(x => x.HasSamples && x.Name == Highlight)) Highlight = null;
             rate.Text = $"Files  {traffic:N2} MiB/s";
             for (int i = 0; i < rows.Length; ++i) rows[i].Bind(values.ElementAtOrDefault(i));
             UpdateEmphasis();

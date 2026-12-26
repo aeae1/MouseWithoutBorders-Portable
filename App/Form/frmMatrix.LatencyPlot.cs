@@ -34,7 +34,7 @@ internal partial class FrmMatrix
         internal void Bind(Reading value)
         {
             Data = value;
-            TabStop = value?.Online == true;
+            TabStop = value?.HasSamples == true;
             Cursor = TabStop ? Cursors.Hand : Cursors.Default;
             AccessibleRole = TabStop ? AccessibleRole.PushButton : AccessibleRole.StaticText;
             cells = value?.Cells;
@@ -55,7 +55,7 @@ internal partial class FrmMatrix
             bool header = Index < 0;
             Color back = header ? SystemColors.ControlLight : selected ? SystemColors.Highlight : SystemColors.Window;
             Color ink = header ? SystemColors.ControlText : selected ? SystemColors.HighlightText :
-                TabStop ? SystemColors.WindowText : SystemColors.GrayText;
+                Data?.Online == true ? SystemColors.WindowText : SystemColors.GrayText;
             g.Clear(back);
             string[] values = header ? Headers : cells;
             if (values == null) return;
@@ -63,7 +63,7 @@ internal partial class FrmMatrix
             int dot = Font.Height / 2;
             if (!header)
             {
-                using var brush = new SolidBrush(!TabStop || SystemInformation.HighContrast ? ink : PeerColors[Index]);
+                using var brush = new SolidBrush(!Data.Online || SystemInformation.HighContrast ? ink : PeerColors[Index]);
                 if (selected) g.FillEllipse(SystemBrushes.HighlightText, pad - 1, (Height - dot) / 2 - 1, dot + 2, dot + 2);
                 g.FillEllipse(brush, pad, (Height - dot) / 2, dot, dot);
             }
@@ -107,7 +107,7 @@ internal partial class FrmMatrix
         {
             // Round up in small steps so a 101 ms spike doesn't require 200 ms of space.
             double step = Math.Pow(10, Math.Floor(Math.Log10(Math.Max(1, peak)))) / 2;
-            if (peak <= 2 * step * 2) step /= 2;
+            if (peak <= 4 * step) step /= 2;
             return Math.Max(5, Math.Ceiling(peak / step) * step);
         }
 
