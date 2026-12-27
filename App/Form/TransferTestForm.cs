@@ -199,14 +199,14 @@ internal sealed class TransferTestForm : System.Windows.Forms.Form
     private static string Meaning(string mode) => mode switch
     {
         "Idle" => "Reference latency with no transfer.",
-        "1.2.8" => "Released pacing with continuous input assumed.",
+        "1.2.8" => "1.2.8 pacing with continuous input assumed.",
         "Fixed" => "Fixed limit in MiB/s.",
         "Open" => "Unpaced transfer with a receipt per block.",
         "Stream" => "Unpaced encrypted memory transfer with one final receipt to estimate peak speed.",
         "Precise" => "The same pacing requests as 1.2.8 with a more precise timer when available.",
         "Adaptive" => "First experimental controller, responding to input latency.",
-        "Balanced" => "New controller balancing transfer speed and input latency.",
-        "Latency" => "New controller favoring low input latency.",
+        "Balanced" => "Benchmark with frequent probes. Regular file sends use normal connection checks.",
+        "Latency" => "Experimental pacing favoring low input latency.",
         "Switch 1.2.8" or "Switch Balanced" or "Switch Latency" =>
             "A schedule switches between busy and idle pacing without generating mouse or keyboard events.",
         "Live" => "Balanced pacing responds to real remote input. Running without input is fine.",

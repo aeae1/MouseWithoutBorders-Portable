@@ -1,22 +1,21 @@
 {
-  "tag": "mwb-v1.2.8",
-  "title": "Mouse Without Borders Portable 1.2.8",
+  "tag": "mwb-v1.2.9",
+  "title": "Mouse Without Borders Portable 1.2.9",
   "prerelease": false,
-  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.8/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.8/MouseWithoutBorders.exe.sha256)\\n\\nDragging remote windows is smoother when the receiving PC falls behind. Copying text now clears the other clipboard sooner, reducing the chance of pasting the previous item. Update both PCs to use the new clipboard behavior.",
+  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.9/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.9/MouseWithoutBorders.exe.sha256)\n\nMWB now adjusts file sending speed while you use the remote mouse or keyboard. It speeds up on a healthy connection and slows down when input starts to fall behind.",
   "changes": [
-    "MWB skips redundant queued positions during a left-button drag while keeping the final position and button events in order. File and folder transfers still use drag and drop.",
-    "A newer copy supersedes an older transfer. If you paste while the receiving clipboard is empty, wait a moment and paste again.",
-    "Share up to 8 million plain-text characters, with an 8.8 million combined limit including RTF and HTML. An oversized copy leaves the receiving clipboard empty once cleared. The source copy stays intact.",
-    "Larger text copies can reuse a separate connection. Image handling reduces temporary memory use and releases bitmap resources promptly.",
-    "Open **Settings → Network → Mini Log → Test clipboard…** on both PCs and start on one. Tests replace both clipboards with generated samples. Mini Log buttons now resize with the text, and Copy all shares the full report when sharing is enabled."
+    "File sends use more precise timing where Windows supports it. The sender checks existing connection measurements and queued input, then lifts the extra speed limit shortly after input stops.",
+    "File checks, pause and resume, clipboard sharing and mouse handling keep their existing behavior.",
+    "Open **Settings → Network → Mini Log → Test transfers…** on both PCs. Start **Quick test** on one to compare throughput, input round trips and adapter link speeds. Generated samples stay out of your transfer list and receiving folder."
   ],
   "testing": [
-    "A two-PC test of the development builds verified 11,050 transfers and 72 simulations, followed by 82 successful clear-timing transfers.",
-    "Finish transfers and exit MWB from the tray. For a portable copy, replace only the EXE. For an installed copy, run the download from another folder and choose **Install for me** with your existing folder. Keep your preferences and recovery files.",
-    "Check **Settings → About** for **1.2.8**. [Clipboard behavior, tests and upgrade guide](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.2.8/docs/RELEASE_1.2.8.md)"
+    "Development builds compared pacing strategies on two Windows PCs. Automated Windows tests cover the release controller, loopback sends, cancellation and recovery from delays.",
+    "Finish transfers and exit MWB from the tray. For portable use, replace only the EXE. Update both PCs to get adaptive sending in both directions. Check **Settings → About** for **1.2.9**.",
+    "[Transfer tests and upgrade instructions](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.2.9/docs/RELEASE_1.2.9.md)"
   ],
   "known_limitations": [
-    "The previous clipboard item can still paste before the clear arrives, or if a lost connection or another app prevents the clear.",
+    "Results depend on the network, disks and both PCs. Wi-Fi roaming or a dropped connection can still interrupt input.",
+    "Optional benchmarks can saturate the network. Quick can transfer up to 2 GiB and Full up to 12 GiB. Neither changes your settings.",
     "The EXE is unsigned. Windows may show a SmartScreen warning. Protected UAC prompts and sign-in screens remain unavailable."
   ]
 }

@@ -41,7 +41,8 @@ public sealed class TransferReportTests
             Add("Latency", 6);
             Add("Live", 80);
         }
-        return new TransferView(false, true, true, true, "PRIVATE_PC", "PRIVATE_TEXT", rows.Count, rows.Count, rows.ToArray());
+        return new TransferView(false, true, true, true, "PRIVATE_PC", "PRIVATE_TEXT", rows.Count, rows.Count, rows.ToArray())
+            { Succeeded = true };
     }
 
     private static TransferTrial Second(TransferView v, string mode = "Fixed") =>
@@ -192,7 +193,7 @@ public sealed class TransferReportTests
         var link = new TransferAdapter { Kind = "Wi-Fi", Up = true, TxBps = 300_000_000, RxBps = 150_000_000 };
         var view = new TransferView(false, true, true, true, "", "", rows.Length, rows.Length, rows)
         {
-            AdapterA = link, EndA = link, AdapterB = link, EndB = link with { TxBps = 120_000_000 },
+            Succeeded = true, AdapterA = link, EndA = link, AdapterB = link, EndB = link with { TxBps = 120_000_000 },
         };
         string text = TransferReport.Build(view);
         Assert.IsTrue(text.Length < 14000);
@@ -209,6 +210,19 @@ public sealed class TransferReportTests
         Assert.AreEqual("6.4", cells[Array.IndexOf(labels, "Active MiB/s")]);
         Assert.AreEqual("8", cells[Array.IndexOf(labels, "Active TCP p95 ms")]);
         Assert.AreEqual("6", cells[Array.IndexOf(labels, "Onset UDP p95 ms")]);
+    }
+
+    [TestMethod]
+    public void InterruptedFinalExchangeKeepsAllRowsWithoutClaimingSuccess()
+    {
+        var v = Runs();
+        StringAssert.Contains(TransferReport.Build(v), $"Complete {v.Total}/{v.Total}");
+        var interrupted = v with { Succeeded = false };
+        var text = TransferReport.Build(interrupted);
+        StringAssert.Contains(text, $"Partial {v.Total}/{v.Total}");
+        StringAssert.Contains(text, "AB/1 F16");
+        StringAssert.Contains(TransferReport.Summary(interrupted), "No rate recommendation");
+        Assert.IsFalse(text.Contains("Estimated start"));
     }
 
     [TestMethod]

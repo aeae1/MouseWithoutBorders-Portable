@@ -100,7 +100,7 @@ public sealed class TransferTestFormTests
 
         var pinned = list.Items[3].Tag;
         list.Items[3].Selected = true;
-        var finished = running with { Running = false, CanStart = true, Rows = rows, Done = rows.Length, Status = "Complete" };
+        var finished = running with { Succeeded = true, Running = false, CanStart = true, Rows = rows, Done = rows.Length, Status = "Complete" };
         form.Display(finished);
         Assert.AreSame(pinned, list.SelectedItems[0].Tag);
         list.Items[0].Selected = true;

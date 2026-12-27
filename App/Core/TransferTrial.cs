@@ -31,5 +31,6 @@ internal sealed record TransferTrial
 internal sealed record TransferView(bool Running, bool CanStart, bool Full, bool Initiator,
     string Partner, string Status, int Done, int Total, TransferTrial[] Rows)
 {
+    public bool Succeeded;
     public TransferAdapter AdapterA, AdapterB, EndA, EndB;
 }

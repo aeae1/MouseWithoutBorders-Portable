@@ -29,6 +29,10 @@ internal sealed class LiteLink
     private int stopped;
     private long lastReply, lastPing = -10000, maxDelay;
     private readonly ProbeHistory timing = new(3200);
+    private readonly FilePacing files = new();
+    internal FilePacing Files => files;
+    internal double ReserveFile(double now, int count, int delay) =>
+        files.Reserve(now, count, delay, timing, motion?.TransferFeedback);
     internal ProbeHistory.Snapshot Timing(double now) => timing.Read(now);
     internal ProbeHistory.Snapshot UdpChecks(double now) => motion?.Checks(now);
     private int remotePort, txEpoch, buttons;

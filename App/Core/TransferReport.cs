@@ -29,7 +29,7 @@ internal static class TransferReport
     private static TransferLatency Sample(TransferTrial r) => Segment(r) ? r.Active : r.Latency;
     private static double Speed(TransferTrial r) => !Segment(r) ? r.Rate :
         r.ActiveMs > 0 && r.ActiveBytes > 0 ? r.ActiveBytes * 1000d / 1048576 / r.ActiveMs : -1;
-    private static bool Complete(TransferView v) => !v.Running && v.Total > 0 && v.Total == v.Done &&
+    private static bool Complete(TransferView v) => v.Succeeded && !v.Running && v.Total > 0 && v.Total == v.Done &&
         v.Rows.Length == v.Total && v.Rows.Select(r => r.Step).Order().SequenceEqual(Enumerable.Range(1, v.Total));
 
     private static string Quality(TransferLatency x, bool idle)

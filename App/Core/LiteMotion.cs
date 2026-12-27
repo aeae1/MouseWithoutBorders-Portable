@@ -69,6 +69,7 @@ internal sealed class LiteMotion : IDisposable
     private readonly IPEndPoint peer;
     private long lastEcho = -5000;
     private readonly ProbeHistory probes = new(750);
+    internal ProbeHistory TransferFeedback => CanReceive ? probes : null;
     internal ProbeHistory.Snapshot Checks(double now) => probes.Read(now);
     private long lastProbe = -5000;
     private volatile bool stopped, connected;

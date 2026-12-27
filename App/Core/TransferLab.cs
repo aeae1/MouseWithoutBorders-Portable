@@ -14,7 +14,7 @@ namespace MouseWithoutBorders.Core;
 
 // Discovery rides the existing input channel. Opening the tester on BOTH
 // endpoints grants a short-lived invitation to run one of two fixed plans.
-// Only the experiment owns the cancellation token and temporary file.
+// Only the experiment owns its cancellation token.
 internal static class TransferLab
 {
     internal const string HelloOp = "TransferSweep2";
@@ -27,7 +27,7 @@ internal static class TransferLab
     private static LiteLink advertised;
     private static TransferAdapter firstA, firstB, endA, endB;
     private static Run active;
-    private static bool full, starter;
+    private static bool full, starter, succeeded;
     private static string status = "", lastName = "";
 
     private sealed record Run(LiteLink Link, int Id, int Local, int Remote, bool Starter, bool Full)
@@ -133,7 +133,7 @@ internal static class TransferLab
             string name = active?.Link.ConnectedName ?? (ready ? link.ConnectedName : total > 0 ? lastName : "");
             string message = active == null && reason.Length > 0 ? reason : status;
             return new(active != null, ready, full, starter, name, message, Rows.Count, total, Rows.ToArray())
-                { AdapterA = firstA, AdapterB = firstB, EndA = endA, EndB = endB };
+                { Succeeded = succeeded, AdapterA = firstA, AdapterB = firstB, EndA = endA, EndB = endB };
         }
     }
 
@@ -142,6 +142,7 @@ internal static class TransferLab
         active = new(link, id, nonce, other, initiator, runFull);
         starter = initiator;
         full = runFull;
+        succeeded = false;
         lastName = link.ConnectedName;
         status = "Connecting the two test windows…";
         total = active.Plan.Length;
@@ -251,8 +252,9 @@ internal static class TransferLab
 
     private static void Execute(Run run, Action action)
     {
+        bool finished = false;
         string result = "Complete. Use Copy results on either PC.";
-        try { action(); }
+        try { action(); finished = true; }
         catch (InvalidDataException) { result = "Peer declined or test data did not match. Check both builds and retry."; }
         catch (OperationCanceledException) { result = "Test stopped. Check sharing, connection and regular transfers."; }
         catch (Exception e) { result = $"Test interrupted ({e.GetType().Name}). Check both PCs. Partial results kept."; }
@@ -260,7 +262,10 @@ internal static class TransferLab
         {
             lock (Gate)
             {
-                if (!run.Limit.IsCancellationRequested) status = result;
+                // The last row arrives before the final adapter exchange can fail or be cancelled.
+                bool cancelled = run.Limit.IsCancellationRequested;
+                succeeded = finished && !cancelled;
+                if (!cancelled) status = result;
                 else if (!status.StartsWith("Stopped", StringComparison.Ordinal)) status = "Stopped at the test time limit.";
                 active = null;
                 ResetPeer();
@@ -279,5 +284,10 @@ internal static class TransferLab
     internal static void Stop()
     {
         lock (Gate) Cancel(active, "Test cancelled.");
+    }
+
+    internal static void NotifyActivity()
+    {
+        lock (Gate) Cancel(active, "A regular transfer or clipboard test started.");
     }
 }

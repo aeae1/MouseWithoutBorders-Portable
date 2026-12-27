@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest/download/MouseWithoutBorders.exe"><strong>Download MouseWithoutBorders.exe for Windows x64</strong></a><br>
-  Version 1.2.8 · One EXE · .NET 10 included<br>
+  Version 1.2.9 · One EXE · .NET 10 included<br>
   <a href="#getting-started">Setup</a> ·
   <a href="#everyday-use">Everyday use</a> ·
   <a href="#updating">Updating</a> ·
@@ -77,7 +77,7 @@ If MWB can’t find a PC by name, you can [enter its local IP address](docs/RELE
 
 ### Copying text between PCs
 
-With 1.2.8 on both PCs, MWB asks the other PC to clear its clipboard as soon as it detects a new text copy. If you paste while the clipboard is empty, wait a moment and press **Ctrl+V** again. An early paste won’t run automatically later.
+With 1.2.8 or later on both PCs, MWB asks the other PC to clear its clipboard as soon as it detects a new text copy. If you paste while the clipboard is empty, wait a moment and press **Ctrl+V** again. An early paste won’t run automatically later.
 
 MWB shares up to 8 million text characters, with room for formatting. If the copy exceeds the [limits](docs/RELEASE_1.2.8.md#text-limits), the original stays on the sending PC and the receiving clipboard stays empty after it clears. Use drag and drop to send a large document as a file.
 
@@ -113,6 +113,8 @@ Choose **Open** to view a finished file or **Open folder** to find it in Explore
 
 Click anywhere during the countdown to keep the window open, or choose **File Transfers** in Settings to bring it back. If you restart MWB with unfinished transfers, open that same window and choose **Resume** when you’re ready.
 
+While you use the remote mouse or keyboard, 1.2.9 adjusts the sending speed to keep input responsive. When input stops, the extra speed limit lifts automatically. [How file transfer pacing works](docs/RELEASE_1.2.9.md#transfer-speed)
+
 Pick a different receiving folder in **Settings → Other Options**. See the [file transfer guide](docs/FILE_TRANSFERS.md) for pausing, resuming, and recovering interrupted copies.
 
 <details>
@@ -126,6 +128,8 @@ Open **Settings → Network** to compare response times over the last minute. Ea
 
 **Mini Log** has connection errors and detailed readings. You’ll find **Automatically use UDP for movement** in **Settings → Other Options**. [How to read the Network tab](docs/RELEASE_1.2.6.md#reading-the-network-tab)
 
+To [measure file transfer speed and input latency](docs/RELEASE_1.2.9.md#transfer-tests), open **Mini Log → Test transfers…** on both PCs and start **Quick test** on one. This optional test can temporarily use most of your network bandwidth.
+
 To [test clipboard sharing](docs/RELEASE_1.2.8.md#clipboard-tests), open **Mini Log → Test clipboard…** on both PCs. Choose **Quick test** on just one. Tests replace both clipboards with generated samples.
 
 </details>
@@ -137,7 +141,7 @@ Check **Settings → About → Check for updates** or visit [GitHub Releases](ht
 - For a **portable copy**, replace only `MouseWithoutBorders.exe` in its existing folder.
 - For an **installed copy**, run the new EXE from a different folder, choose **Install for me**, and select the existing installation folder.
 
-You can update one PC at a time. Update both ends for [1.2.8 clipboard handling and tests](docs/RELEASE_1.2.8.md). [Where to find temporary copies from earlier versions](docs/RELEASE_1.2.5.md#old-clipboard-copies).
+You can update one PC at a time. Update both PCs for [adaptive file sending in both directions and the transfer tests](docs/RELEASE_1.2.9.md). [Where to find temporary copies from earlier versions](docs/RELEASE_1.2.5.md#old-clipboard-copies).
 
 Leave each PC’s `MouseWithoutBorders.prefs.json` and recovery files in place. The preferences contain that PC’s identity and shared key.
 

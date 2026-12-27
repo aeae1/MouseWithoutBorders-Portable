@@ -99,7 +99,7 @@ internal static partial class Clipboard
         for (int offset = 0; offset < copy.Bytes.Length; offset += slice)
         {
             if (!copy.Available) throw new OperationCanceledException();
-            TransferPacing.Write(output, copy.Bytes.AsSpan(offset, Math.Min(slice, copy.Bytes.Length - offset)), lifetime.Token, peer);
+            TransferPacing.WriteClipboard(output, copy.Bytes.AsSpan(offset, Math.Min(slice, copy.Bytes.Length - offset)), lifetime.Token, peer);
         }
         if (!copy.Available) throw new OperationCanceledException();
         FileTransferEngine.WritePadding(output, copy.Bytes.Length);

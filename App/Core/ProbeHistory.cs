@@ -52,6 +52,47 @@ internal sealed class ProbeHistory(int timeoutMs)
         }
     }
 
+    internal readonly record struct Load(int Replies, int Misses, bool Fresh, double NewPeak, bool Slow, bool HeardRecently);
+
+    // Read at most twice a second on the file worker. A normal peer sends
+    // about 3 TCP and 5 UDP heartbeats per window. Exclude pending requests,
+    // and count a timeout in the window where it actually expired.
+    internal Load Feedback(double now, double since)
+    {
+        double low = 22, peak = 0;
+        int replies = 0, missed = 0;
+        bool fresh = false, heard = false;
+        Span<double> recent = stackalloc double[12];
+        lock (entries)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                var item = entries[unchecked(sequence - i) & (Capacity - 1)];
+                double age = now - item.Sent;
+                if (age > Window) break;
+                if (age < 0) continue;
+                if (item.Elapsed < 0)
+                {
+                    if (age > timeoutMs && age <= timeoutMs + 1500) missed++;
+                    continue;
+                }
+                double reply = item.Sent + item.Elapsed;
+                if (reply > now) continue;
+                if (reply > now - 2500) heard = true;
+                low = Math.Min(low, item.Elapsed);
+                if (reply <= now - 1500) continue;
+                if (replies < recent.Length) recent[replies++] = item.Elapsed;
+                if (reply > since) { fresh = true; peak = Math.Max(peak, item.Elapsed); }
+            }
+        }
+        // Use a recent low as the latency floor. An isolated outlier doesn't
+        // mean sustained congestion, even on a sparsely sampled connection.
+        int high = 0;
+        foreach (double value in recent[..replies])
+            if (value > low + 10) high++;
+        return new(replies, missed, fresh, peak, high >= 2 && high * 2 > replies, heard);
+    }
+
     internal Snapshot Read(double now)
     {
         var samples = new List<Sample>();
