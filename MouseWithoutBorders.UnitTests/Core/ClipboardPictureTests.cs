@@ -78,8 +78,10 @@ public sealed class ClipboardPictureTests
         Assert.IsFalse(ClipboardPicture.TrySample(genuine, out _), "Token zero is invalid even with its complement.");
     }
 
-    [STATestMethod]
-    public void WindowsClipboardPreservesBothSamplesThroughPngEncoding()
+    [TestMethod]
+    public Task WindowsClipboardPreservesBothSamplesThroughPngEncoding() => ClipboardTestDesktop.Run(WindowsClipboardPreservesBothSamplesThroughPngEncodingCore);
+
+    private static void WindowsClipboardPreservesBothSamplesThroughPngEncodingCore()
     {
         if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
             Environment.GetEnvironmentVariable("MWB_EXPLORER_SMOKE") != "github-hosted" ||

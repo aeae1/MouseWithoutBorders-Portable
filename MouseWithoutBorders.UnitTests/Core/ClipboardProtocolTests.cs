@@ -37,8 +37,10 @@ public sealed class ClipboardProtocolTests
         }).WaitAsync(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult();
     }
 
-    [STATestMethod]
-    public void GeneratedTextCrossesTheHelperPipeOnceAndFileSelectionsStayLocal()
+    [TestMethod]
+    public Task GeneratedTextCrossesTheHelperPipeOnceAndFileSelectionsStayLocal() => ClipboardTestDesktop.Run(GeneratedTextCrossesTheHelperPipeOnceAndFileSelectionsStayLocalCore);
+
+    private static void GeneratedTextCrossesTheHelperPipeOnceAndFileSelectionsStayLocalCore()
     {
         if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
             Environment.GetEnvironmentVariable("MWB_EXPLORER_SMOKE") != "github-hosted" ||
@@ -206,8 +208,10 @@ public sealed class ClipboardProtocolTests
         Assert.IsFalse(protocol.WaitForEmpty(copy));
     }
 
-    [STATestMethod]
-    public void EmptyClipboardRejectsStaleOrDisabledRequests()
+    [TestMethod]
+    public Task EmptyClipboardRejectsStaleOrDisabledRequests() => ClipboardTestDesktop.Run(EmptyClipboardRejectsStaleOrDisabledRequestsCore);
+
+    private static void EmptyClipboardRejectsStaleOrDisabledRequestsCore()
     {
         if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
             Environment.GetEnvironmentVariable("MWB_EXPLORER_SMOKE") != "github-hosted" ||
@@ -238,6 +242,104 @@ public sealed class ClipboardProtocolTests
             Assert.AreEqual("new", WindowsClipboard.GetText());
         }
         finally { WindowsClipboard.Clear(); }
+    }
+
+    [TestMethod]
+    public Task NewReceiverClearsBeforePayloadAndConfirmsOnlyCommittedWrites() => ClipboardTestDesktop.Run(NewReceiverClearsBeforePayloadAndConfirmsOnlyCommittedWritesCore);
+
+    private static void NewReceiverClearsBeforePayloadAndConfirmsOnlyCommittedWritesCore()
+    {
+        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
+            Environment.GetEnvironmentVariable("MWB_EXPLORER_SMOKE") != "github-hosted" ||
+            System.Diagnostics.Process.GetCurrentProcess().SessionId != NativeMethods.WTSGetActiveConsoleSessionId())
+            Assert.Inconclusive("Requires a disposable hosted Windows desktop.");
+
+        var savedMatrix = MachineStuff.MachineMatrix;
+        using var scope = new TestScope();
+        using var tcp = new TcpSk(true, null, SocketStatus.Connected, "Peer") { MachineId = 72 };
+        var owner = (SocketStuff)RuntimeHelpers.GetUninitializedObject(typeof(SocketStuff));
+        var link = tcp.Link = new LiteLink(owner, tcp, new PacketWindow(), 0);
+        var queue = (InputQueue)typeof(LiteLink).GetField("queue",
+            BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(link)!;
+        var main = Common.MainForm;
+        var thread = Common.UIThreadID;
+        var previous = SharedClipboard.Published;
+        var drag = SharedClipboard.LastDragDropFile;
+        long copied = SharedClipboard.clipboardCopiedTime;
+        using var window = new FrmScreen();
+        void Control(int kind, int id, int y, int z) =>
+            link.Control(new DATA { Type = PackageType.Hi, Src = link.Peer, Des = Common.MachineID,
+                Md = new MOUSEDATA { dwFlags = kind, X = id, Y = y, WheelDelta = z } });
+        MOUSEDATA Expect(int kind, int id)
+        {
+            InputQueue.Entry reply = default;
+            Assert.IsTrue(SpinWait.SpinUntil(() =>
+            {
+                Application.DoEvents();
+                return queue.Take(0, out reply);
+            }, 5000), $"Missing clipboard reply {kind:X8} for {id}.");
+            Assert.AreEqual(kind, reply.Packet.Md.dwFlags);
+            Assert.AreEqual(id, reply.Packet.Md.X);
+            return reply.Packet.Md;
+        }
+        try
+        {
+            // An unshown window provides only an STA dispatcher, without running
+            // the app's Load handler, clipboard listener or network services.
+            _ = window.Handle;
+            Common.MainForm = null;
+            MachineStuff.MachineMatrix = ["Here", "Peer", "", ""];
+            Common.MainForm = window;
+            Common.UIThreadID = Environment.CurrentManagedThreadId;
+            Setting.Values.ShareClipboard = true;
+            SharedClipboard.Published = null;
+            ClipboardTrial.Open = false;
+            Control(LiteLink.Ping, 1, 0, ClipboardProtocol.Enabled);
+            Expect(LiteLink.Pong, 1);
+            WindowsClipboard.SetText("old");
+            var sample = new ClipboardSample(403, 100_000, 0);
+            string text = sample.Generate();
+            var packed = SharedClipboard.CompressText("TXT" + text + SharedClipboard.TEXT_TYPE_SEP, true);
+            Control(ClipboardProtocol.Offer, 2, sample.Token, 0);
+            Expect(ClipboardProtocol.Empty, 2);
+            Assert.IsFalse(WindowsClipboard.ContainsText());
+            SharedClipboard.Incoming(link.Peer, 2, packed, false, "Inline", 1);
+            Expect(ClipboardProtocol.Read, 2);
+            Assert.AreEqual(sample.Characters, Expect(ClipboardProtocol.Ready, 2).Y);
+            Assert.AreEqual(text, WindowsClipboard.GetText());
+            Assert.IsFalse(SharedClipboard.IsExpected(link.Peer, 2));
+
+            Control(ClipboardProtocol.Offer, 3, sample.Token, 0);
+            Expect(ClipboardProtocol.Empty, 3);
+            WindowsClipboard.SetText("newer local text");
+            SharedClipboard.Incoming(link.Peer, 3, packed, false, "Persistent", 1);
+            Expect(ClipboardProtocol.Declined, 3);
+            Assert.AreEqual("newer local text", WindowsClipboard.GetText());
+
+            var picture = new ClipboardSample(404, 640 * 360, 3);
+            using var image = ClipboardPicture.Generate(picture);
+            using var png = new MemoryStream();
+            image.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+            Control(ClipboardProtocol.Offer, 4, picture.Token, 1);
+            Expect(ClipboardProtocol.Empty, 4);
+            SharedClipboard.Incoming(link.Peer, 4, png.ToArray(), true, "Inline", 1);
+            Expect(ClipboardProtocol.Read, 4);
+            Assert.AreEqual(picture.Characters, Expect(ClipboardProtocol.Ready, 4).Y);
+            using var actual = WindowsClipboard.GetImage() as System.Drawing.Bitmap;
+            Assert.IsNotNull(actual);
+            Assert.IsTrue(ClipboardPicture.Matches(actual, picture));
+        }
+        finally
+        {
+            Common.MainForm = null;
+            MachineStuff.MachineMatrix = savedMatrix;
+            Common.MainForm = main;
+            Common.UIThreadID = thread;
+            SharedClipboard.Published = previous;
+            SharedClipboard.LastDragDropFile = drag;
+            SharedClipboard.clipboardCopiedTime = copied;
+            WindowsClipboard.Clear();
+        }
     }
 
     private sealed class TestScope : IDisposable
@@ -271,5 +373,28 @@ public sealed class ClipboardProtocolTests
                 BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
             lock (list) list.AddRange(previous);
         }
+    }
+}
+
+// Throw UI errors to the test runner instead of displaying a modal
+// WinForms error dialog on unattended Windows desktops.
+internal static class ClipboardTestDesktop
+{
+    internal static Task Run(Action test)
+    {
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new System.Threading.Thread(() =>
+        {
+            try
+            {
+                Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException, true);
+                test();
+                done.SetResult();
+            }
+            catch (Exception ex) { done.SetException(ex); }
+        }) { IsBackground = true };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        return done.Task.WaitAsync(TimeSpan.FromSeconds(45));
     }
 }

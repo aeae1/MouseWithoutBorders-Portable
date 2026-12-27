@@ -89,7 +89,7 @@ public sealed class ClipboardInlineTests
         Reject(shortHeader); // Incorrect padding.
     }
 
-    [TestMethod]
+    [TestMethod, Timeout(45000)]
     public void EncryptedFourMiBCopyYieldsToDragPingAndReleaseAndRequiresNegotiation()
     {
         var settings = Setting.Values;

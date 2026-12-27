@@ -91,8 +91,10 @@ public sealed class ClipboardTestFormTests
         StringAssert.EndsWith(rows[2], ",0,,,,");
     }
 
-    [STATestMethod]
-    public void TesterReusesItsWindowSupportsCustomCountsAndKeepsTheSelectedTrial()
+    [TestMethod]
+    public Task TesterReusesItsWindowSupportsCustomCountsAndKeepsTheSelectedTrial() => ClipboardTestDesktop.Run(TesterReusesItsWindowSupportsCustomCountsAndKeepsTheSelectedTrialCore);
+
+    private static void TesterReusesItsWindowSupportsCustomCountsAndKeepsTheSelectedTrialCore()
     {
         using var owner = new MiniLogForm("Example diagnostics");
         owner.Show();
@@ -174,8 +176,10 @@ public sealed class ClipboardTestFormTests
         Assert.IsFalse(ClipboardTrial.Open);
     }
 
-    [STATestMethod]
-    public void ScaledBatteryLayoutAtOneHundredFortyPercent()
+    [TestMethod]
+    public Task ScaledBatteryLayoutAtOneHundredFortyPercent() => ClipboardTestDesktop.Run(ScaledBatteryLayoutAtOneHundredFortyPercentCore);
+
+    private static void ScaledBatteryLayoutAtOneHundredFortyPercentCore()
     {
         using var owner = new MiniLogForm("Synthetic settings");
         owner.Show();

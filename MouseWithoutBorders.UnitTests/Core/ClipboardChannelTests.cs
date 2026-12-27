@@ -14,7 +14,7 @@ namespace MouseWithoutBorders.UnitTests.Core;
 [TestClass, DoNotParallelize]
 public sealed class ClipboardChannelTests
 {
-    [TestMethod]
+    [TestMethod, Timeout(45000)]
     public void EncryptedCopiesReuseReconnectAndSupportOneShotWithoutReplayingALostReceipt()
     {
         var prior = Clipboard.Published;
@@ -125,6 +125,46 @@ public sealed class ClipboardChannelTests
         BitConverter.GetBytes(id).CopyTo(bytes, 8);
         bytes[12] = op;
         return bytes;
+    }
+
+    // TCP may deliver arbitrary short reads between pauses. Simulate that
+    // view of the stream, including closure partway through a large item.
+    private sealed class Fragmented(byte[] frame) : MemoryStream(frame, writable: false)
+    {
+        private int calls;
+        private int Fragment(int size)
+        {
+            if (++calls % 211 == 0) Thread.Sleep(3);
+            return Math.Min(size, 1 + calls * 173 % 1400);
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => base.Read(buffer, offset, Fragment(count));
+        public override int Read(Span<byte> buffer) => base.Read(buffer[..Fragment(buffer.Length)]);
+    }
+
+    [TestMethod]
+    public void FragmentedReadsSurvivePausesAndClosedStreamDoesNotCommit()
+    {
+        var bytes = new byte[1_000_001];
+        new Random(42).NextBytes(bytes);
+        byte[] frame = [.. Record(42, 2), .. new TransferHeader(bytes.Length, "text").Encode(), .. bytes, .. new byte[31]];
+        int deliveries = 0;
+        void Deliver(int id, byte[] data, bool image, string route, double ms)
+        {
+            Assert.AreEqual(42, id);
+            Assert.IsFalse(image);
+            CollectionAssert.AreEqual(bytes, data);
+            deliveries++;
+        }
+        using var broken = new Fragmented(frame[..^12345]);
+        using var replies = new MemoryStream();
+        Assert.ThrowsException<EndOfStreamException>(() => ClipboardChannel.ReceiveOne(broken, replies, _ => true, Deliver));
+        Assert.AreEqual(0, deliveries);
+        CollectionAssert.AreEqual(Record(42, 3), replies.ToArray());
+        using var complete = new Fragmented(frame);
+        Assert.IsTrue(ClipboardChannel.ReceiveOne(complete, replies, _ => true, Deliver));
+        Assert.AreEqual(1, deliveries);
+        Assert.AreEqual(complete.Length, complete.Position);
     }
 
     [TestMethod]

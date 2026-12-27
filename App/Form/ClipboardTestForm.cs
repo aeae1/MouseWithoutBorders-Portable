@@ -269,9 +269,19 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
         ForeColor = accent && !SystemInformation.HighContrast ? Color.DarkGreen : SystemColors.ControlText,
     };
 
+    private bool sizingColumns;
     private void FitColumns()
     {
-        if (!history.IsHandleCreated || history.ClientSize.Width <= 0) return;
+        // Changing a width can synchronously show/hide a scrollbar and
+        // trigger a nested resize while the other columns still have old widths.
+        if (sizingColumns || !history.IsHandleCreated || history.ClientSize.Width <= 0) return;
+        sizingColumns = true;
+        try { SetColumnWidths(); }
+        finally { sizingColumns = false; }
+    }
+
+    private void SetColumnWidths()
+    {
         int available = history.ClientSize.Width;
         string[] samples = ["00000000", "Random text", "32,000,000", "64,000,000", "Background", "Optimal", "99,999.9", "99,999.9"];
         for (int i = 0; i < samples.Length; ++i)
