@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [pipe, pipe-lean, receive, receive-lean, plain, text, images]
+        mode: [img-write, img-read, img-gen, img-normal, img-altread, img-altwrite, img-both]
     steps:
       - uses: actions/checkout@v4
         with:

@@ -236,6 +236,81 @@ internal static class Benchmark
         ClipboardTrial.Clear(); ui.Display(ClipboardTrial.Snapshot());
         Collect(); Record("gcCleared");
     }
+    // Split image operations on a disposable runner. No app changes. Compare the
+    // WinForms writer and reader with CF_BITMAP for generated opaque RGB only.
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool OpenClipboard(IntPtr window);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool CloseClipboard();
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool EmptyClipboard();
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr SetClipboardData(uint type, IntPtr data);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetClipboardData(uint type);
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr handle);
+
+    static void Open(IntPtr window)
+    {
+        for(int i=0; i<8; i++)
+        {
+            if(OpenClipboard(window)) return;
+            System.Threading.Thread.Sleep(12);
+        }
+        throw new Exception("Clipboard busy");
+    }
+    static void WritePixels(IntPtr window, System.Drawing.Bitmap pixels)
+    {
+        var handle=pixels.GetHbitmap();
+        Check(handle!=IntPtr.Zero,"No bitmap");
+        try
+        {
+            Open(window);
+            try
+            {
+                Check(EmptyClipboard() && SetClipboardData(2,handle)!=IntPtr.Zero,"Write failed");
+                handle=IntPtr.Zero;
+            }
+            finally { CloseClipboard(); }
+        }
+        finally { if(handle!=IntPtr.Zero) DeleteObject(handle); }
+    }
+    static System.Drawing.Bitmap ReadPixels(IntPtr owner)
+    {
+        Open(owner);
+        try
+        {
+            var handle=GetClipboardData(2);
+            Check(handle!=IntPtr.Zero,"No image handle");
+            return System.Drawing.Image.FromHbitmap(handle);
+        }
+        finally { CloseClipboard(); }
+    }
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static void ImageCase(IntPtr owner, int i, ClipboardSample sample)
+    {
+        if(role!="img-read" || i==0)
+        {
+            using var pic=ClipboardPicture.Generate(sample);
+            if(role=="img-gen") return;
+            if(role=="img-write" || role=="img-normal" || role=="img-altread")
+                Check(Clip.CopyTestImage(pic,sample,0,null,"Auto")!=0,"Image write failed");
+            else WritePixels(owner,pic);
+        }
+        if(role=="img-write") return;
+        using var result=(role=="img-altread" || role=="img-both") ? ReadPixels(owner) : Win.GetImage();
+        Check(result is System.Drawing.Bitmap b && ClipboardPicture.Matches(b,sample),"Pixel mismatch at "+i);
+    }
+    static void Images(IntPtr owner)
+    {
+        int count=0;
+        for(int round=0;round<=3;round++)
+        {
+            for(int i=0;i<(round==0?2:24);i++)
+            {
+                int pattern=role=="img-read" ? 4 : 3+i%4;
+                var sample=new ClipboardSample(role=="img-read" ? 999 : 999+count,ClipboardBattery.Picture(pattern).Characters,pattern);
+                ImageCase(owner,count++,sample);
+                Application.DoEvents();
+            }
+            Collect(); Record("pass"+round);
+        }
+    }
     [STAThread]
     static int Main(string[] args)
     {
@@ -260,7 +335,8 @@ internal static class Benchmark
             ClipboardTrial.Open=true;
             Win.SetText("Synthetic start");
             Record("start");
-            if(role=="history") History();
+            if(role.StartsWith("img-")) Images(form.Handle);
+            else if(role=="history") History();
             else if(role=="receive" || role=="plain") Receiver(form.Handle);
             else SendBlocks(role=="pipe");
             Win.Clear();
