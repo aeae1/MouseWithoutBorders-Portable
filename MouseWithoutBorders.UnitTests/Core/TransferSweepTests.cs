@@ -75,6 +75,13 @@ public sealed class TransferSweepTests
         var blind = new TrialGovernor(new TransferLatency());
         blind.Observe(Clear());
         Assert.IsTrue(blind.Rate < 8);
+        Assert.AreEqual(1, blind.Blind);
+        var mixed = new TrialGovernor(Clear());
+        mixed.Observe(Clear() with { Missed = 1, UdpMissed = 1, QueuePeak = 50 });
+        Assert.AreEqual(1, mixed.TcpPressure);
+        Assert.AreEqual(1, mixed.UdpPressure);
+        Assert.AreEqual(1, mixed.QueuePressure);
+        Assert.AreEqual(1, mixed.Cuts);
     }
 
     [TestMethod]
@@ -109,7 +116,7 @@ public sealed class TransferSweepTests
     }
 
     [TestMethod]
-    public async Task LoopbackChecksBothDirectionsDiskAndSmallChunks()
+    public async Task EncryptedLoopbackChecksBothDirectionsDiskAndSmallChunks()
     {
         TransferPhase[] plan =
         [
@@ -117,6 +124,7 @@ public sealed class TransferSweepTests
             new(2, 1, true, "Disk", 0, 10000, 4),
             new(3, 1, false, "Idle", 0, 10, 0),
             new(4, 1, false, "Small", 0, 10000, 1, 512 * 1024),
+            new(5, 1, false, "1.2.8", 0, 10000, 4),
         ];
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -130,17 +138,29 @@ public sealed class TransferSweepTests
             io.ReadTimeout = io.WriteTimeout = 10000;
             var rows = new List<TransferTrial>();
             int begin = 0, end = 0;
-            var sweep = new TransferSweepStream(io, io, initiator, CancellationToken.None,
+            using var output = Encryption.GetEncryptedStream(new NetworkStream(client.Client));
+            using var input = Encryption.GetDecryptedStream(new NetworkStream(client.Client));
+            var sweep = new TransferSweepStream(input, output, initiator, CancellationToken.None,
                 () => begin++, () => end++, _ => Clear() with { Median = initiator ? 1 : 2 },
-                () => 0, _ => { }, rows.Add);
+                () => 12, _ => { }, rows.Add);
             sweep.Run(plan);
-            Assert.AreEqual(2, begin);
+            Assert.AreEqual(initiator ? 2 : 3, begin);
             Assert.AreEqual(begin, end);
             return rows;
         }
-        var both = await Task.WhenAll(Task.Run(() => Run(a, true)), Task.Run(() => Run(b, false)));
+        var key = Encryption.MyKey;
+        List<TransferTrial>[] both;
+        try
+        {
+            Encryption.InitEncryption();
+            Encryption.MyKey = Encryption.CreateRandomKey();
+            both = await Task.WhenAll(Task.Run(() => Run(a, true)), Task.Run(() => Run(b, false)));
+        }
+        finally { Encryption.MyKey = key; }
         CollectionAssert.AreEqual(both[0], both[1]);
-        CollectionAssert.AreEqual(new[] { 0, 1, 0, 2 }, both[0].Select(r => r.Chunks).ToArray());
+        Assert.AreEqual(64, both[0].Last().Gap12);
+        Assert.IsFalse(TransferSweepStream.Matches(plan.Last(), both[0].Last() with { Gap4 = 1 }, 4194304));
+        CollectionAssert.AreEqual(new[] { 0, 1, 0, 2, 1 }, both[0].Select(r => r.Chunks).ToArray());
         foreach (var row in both[0])
         {
             var p = plan[row.Step - 1];
@@ -150,5 +170,26 @@ public sealed class TransferSweepTests
             Assert.IsFalse(TransferSweepStream.Matches(p, row with { Step = 42 }, p.Limit));
             Assert.IsFalse(TransferSweepStream.Matches(p, row with { Latency = Clear() with { Missed = 1 } }, p.Limit));
         }
+    }
+
+    [TestMethod]
+    public void DroppedDiskTransferDoesNotAcknowledgeOrRecordAnIncompleteBlock()
+    {
+        using var input = new MemoryStream();
+        using var output = new MemoryStream();
+        TransferWire.Write(input, new TransferMessage { Op = "Stage", Offer = 1 });
+        TransferWire.Write(input, new TransferMessage { Op = "Block", Offer = 1,
+            Size = TransferWire.Chunk, Hash = new string('A', 64) });
+        input.Write(new byte[8192]);
+        input.Position = 0;
+        var rows = new List<TransferTrial>();
+        var sweep = new TransferSweepStream(input, output, false, CancellationToken.None,
+            () => Assert.Fail(), () => Assert.Fail(), _ => Clear(), () => 4, _ => { }, rows.Add);
+        Assert.ThrowsException<EndOfStreamException>(() =>
+            sweep.Run([new TransferPhase(1, 1, true, "Disk", 0, 500, 4)]));
+        Assert.AreEqual(0, rows.Count);
+        output.Position = 0;
+        Assert.AreEqual("Ready", TransferWire.Read(output).Op);
+        Assert.AreEqual(output.Length, output.Position);
     }
 }

@@ -135,6 +135,7 @@ internal static class TransferReport
         text.AppendLine("1.2.8 models continuous input. Fixed targets in MiB/s. Open is unpaced. Disk adds writes and flushes. Small uses 512 KiB chunks.");
         text.AppendLine("Step dir/pass mode | MiB/s MiB seconds | TCP replies/missed median/p95/p99/max jitter queue | UDP replies/missed median/p95/max | mouse events | gate");
         text.AppendLine("Totals after gate in ms cover pacing/send/ack/hash/write/flush (overlap). Adaptive low/end/high MiB/s and cuts/raises. Dash = unavailable.");
+        text.AppendLine("Gap counts are 1.2.8 requests per 64 KiB at 4/12/30/100 ms, before smoothing. Pressure counts adaptive windows with sparse data/TCP delay or loss/queue/UDP issues (can overlap).");
         foreach (var r in view.Rows.OrderBy(r => r.Step))
         {
             var x = r.Latency;
@@ -147,7 +148,9 @@ internal static class TransferReport
             if (r.Mode != "Idle")
                 text.Append($" {F(r.WaitMs, "0")}/{F(r.SendMs, "0")}/{F(r.AckMs, "0")}/{F(r.HashMs, "0")}/{F(r.WriteMs, "0")}/{F(r.FlushMs, "0")}");
             if (r.Mode == "Adaptive")
-                text.Append(Invariant($" {F(r.LowRate)}/{F(r.EndRate)}/{F(r.HighRate)} {r.Cuts}/{r.Raises}"));
+                text.Append(Invariant($" {F(r.LowRate)}/{F(r.EndRate)}/{F(r.HighRate)} {r.Cuts}/{r.Raises} pressure {r.Blind}/{r.TcpPressure}/{r.QueuePressure}/{r.UdpPressure}"));
+            if (r.Mode == "1.2.8")
+                text.Append(Invariant($" gaps {r.Gap4}/{r.Gap12}/{r.Gap30}/{r.Gap100}"));
             text.AppendLine();
         }
         return text.ToString().TrimEnd();
@@ -157,7 +160,7 @@ internal static class TransferReport
     {
         static string N(double value) => Known(value) ? F(value, "0.######") : "";
         var text = new StringBuilder();
-        text.AppendLine("Step,Direction,Pass,Mode,Target MiB/s,Seconds,Bytes,Measured MiB/s,Chunks,Chunk KiB,Mouse events,TCP sent,TCP replies,TCP missed,TCP median ms,TCP p95 ms,TCP p99 ms,TCP max ms,Jitter ms,Queue peak ms,UDP sent,UDP replies,UDP missed,UDP median ms,UDP p95 ms,UDP max ms,Wait ms,Send ms,Ack ms,Hash ms,Write ms,Flush ms,Low MiB/s,End MiB/s,High MiB/s,Cuts,Raises,Check");
+        text.AppendLine("Step,Direction,Pass,Mode,Target MiB/s,Seconds,Bytes,Measured MiB/s,Chunks,Chunk KiB,Mouse events,TCP sent,TCP replies,TCP missed,TCP median ms,TCP p95 ms,TCP p99 ms,TCP max ms,Jitter ms,Queue peak ms,UDP sent,UDP replies,UDP missed,UDP median ms,UDP p95 ms,UDP max ms,Wait ms,Send ms,Ack ms,Hash ms,Write ms,Flush ms,Low MiB/s,End MiB/s,High MiB/s,Cuts,Raises,Check,Gap 4 ms,Gap 12 ms,Gap 30 ms,Gap 100 ms,Sparse windows,TCP pressure,Queue pressure,UDP pressure");
         foreach (var r in view.Rows.OrderBy(r => r.Step))
         {
             var t = r.Latency;
@@ -169,7 +172,8 @@ internal static class TransferReport
                 N(r.WaitMs), N(r.SendMs), N(r.AckMs), N(r.HashMs), N(r.WriteMs), N(r.FlushMs),
                 adaptive ? N(r.LowRate) : "", adaptive ? N(r.EndRate) : "", adaptive ? N(r.HighRate) : "",
                 adaptive ? r.Cuts.ToString(CultureInfo.InvariantCulture) : "", adaptive ? r.Raises.ToString(CultureInfo.InvariantCulture) : "",
-                Check(view.Rows, r)));
+                Check(view.Rows, r), r.Gap4, r.Gap12, r.Gap30, r.Gap100,
+                r.Blind, r.TcpPressure, r.QueuePressure, r.UdpPressure));
         }
         return text.ToString();
     }

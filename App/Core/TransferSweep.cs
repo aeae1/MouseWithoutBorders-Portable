@@ -55,6 +55,10 @@ internal sealed class TrialGovernor
     internal double Low { get; private set; } = 8;
     internal int Raises { get; private set; }
     internal int Cuts { get; private set; }
+    internal int Blind { get; private set; }
+    internal int TcpPressure { get; private set; }
+    internal int QueuePressure { get; private set; }
+    internal int UdpPressure { get; private set; }
 
     internal TrialGovernor(TransferLatency idle) => this.idle = idle;
 
@@ -62,11 +66,16 @@ internal sealed class TrialGovernor
     {
         bool udp = idle.UdpReplies >= 10 && idle.UdpP95 >= 0;
         bool blind = idle.Replies < 20 || idle.P95 < 0 || window.Replies < 6 || window.P95 < 0;
-        bool stalled = blind || window.Missed > 0 || window.QueuePeak >= 20 ||
-            window.P95 > idle.P95 + 8 || window.Max > idle.P99 + 20 ||
-            (udp && (window.UdpReplies < 3 || window.UdpMissed > 0 || window.UdpP95 > idle.UdpP95 + 8));
-        if (stalled)
+        bool tcp = window.Missed > 0 || (!blind && (window.P95 > idle.P95 + 8 || window.Max > idle.P99 + 20));
+        bool lostUdp = udp && (window.UdpReplies < 3 || window.UdpMissed > 0 || window.UdpP95 > idle.UdpP95 + 8);
+        bool queued = window.QueuePeak >= 20;
+        if (blind || tcp || lostUdp || queued)
         {
+            // Count overlapping causes even if already at the floor.
+            if (blind) Blind++;
+            if (tcp) TcpPressure++;
+            if (queued) QueuePressure++;
+            if (lostUdp) UdpPressure++;
             calm = 0;
             if (Rate > 1) Cuts++;
             Rate = Math.Max(1, Rate * 0.65);

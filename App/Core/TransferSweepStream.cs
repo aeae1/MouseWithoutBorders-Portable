@@ -89,6 +89,7 @@ internal sealed class TransferSweepStream(Stream input, Stream output, bool init
         var governor = p.Mode == "Adaptive" ? new TrialGovernor(idle) : null;
         long offset = 0, mouse = LinkMetrics.Mouse;
         double wait = 0, send = 0, ack = 0, hashing = 0;
+        int gap4 = 0, gap12 = 0, gap30 = 0, gap100 = 0;
         begin();
         double start = Now, check = start + 600;
         try
@@ -114,7 +115,15 @@ internal sealed class TransferSweepStream(Stream input, Stream output, bool init
                         check = Now + 600;
                     }
                     t = Now;
-                    throttle.Wait(p.Mode, governor?.Rate ?? p.Target, count, p.Mode == "1.2.8" ? currentGap() : 0, token);
+                    int gap = p.Mode == "1.2.8" ? currentGap() : 0;
+                    switch (gap)
+                    {
+                        case 4: gap4++; break;
+                        case 12: gap12++; break;
+                        case 30: gap30++; break;
+                        case 100: gap100++; break;
+                    }
+                    throttle.Wait(p.Mode, governor?.Rate ?? p.Target, count, gap, token);
                     wait += Now - t;
                     output.Write(data[..count]);
                     data = data[count..];
@@ -143,6 +152,9 @@ internal sealed class TransferSweepStream(Stream input, Stream output, bool init
             WriteMs = disk.WriteMs, FlushMs = disk.FlushMs, Latency = snapshot(0),
             Cuts = governor?.Cuts ?? 0, Raises = governor?.Raises ?? 0, LowRate = governor?.Low ?? 0,
             HighRate = governor?.High ?? 0, EndRate = governor?.Rate ?? 0,
+            Gap4 = gap4, Gap12 = gap12, Gap30 = gap30, Gap100 = gap100,
+            Blind = governor?.Blind ?? 0, TcpPressure = governor?.TcpPressure ?? 0,
+            QueuePressure = governor?.QueuePressure ?? 0, UdpPressure = governor?.UdpPressure ?? 0,
         };
         Put(p, "Row", offset, JsonConvert.SerializeObject(row));
         Read(p, offset, "Recorded");
@@ -209,6 +221,11 @@ internal sealed class TransferSweepStream(Stream input, Stream output, bool init
             row.ChunkKiB != p.Chunk / 1024 || row.Seconds is <= 0 or > 1200 || !double.IsFinite(row.Seconds) ||
             !TimeValid(row.Rate) || Math.Abs(row.Rate - offset / (double)TransferPhase.MiB / row.Seconds) > 0.001)
             return false;
+        int windows = p.Mode == "Adaptive" ? 2000 : 0;
+        if (row.Gap4 < 0 || row.Gap12 < 0 || row.Gap30 < 0 || row.Gap100 < 0 ||
+            (long)row.Gap4 + row.Gap12 + row.Gap30 + row.Gap100 != (p.Mode == "1.2.8" ? offset / TrialPacer.Slice : 0) ||
+            row.Blind < 0 || row.Blind > windows || row.TcpPressure < 0 || row.TcpPressure > windows ||
+            row.QueuePressure < 0 || row.QueuePressure > windows || row.UdpPressure < 0 || row.UdpPressure > windows) return false;
         return Counts(l.Sent, l.Replies, l.Missed) && Counts(l.UdpSent, l.UdpReplies, l.UdpMissed) &&
             Reading(l.Median) && Reading(l.P95) && Reading(l.P99) && Reading(l.Max) && Reading(l.Jitter) &&
             Reading(l.QueuePeak) && Reading(l.UdpMedian) && Reading(l.UdpP95) && Reading(l.UdpMax) &&

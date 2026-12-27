@@ -258,9 +258,12 @@ internal sealed class TransferTestForm : System.Windows.Forms.Form
             if (t.Bytes > 0) text += Environment.NewLine +
                 $"Totals (ms)  Pacing {Number(t.WaitMs)}   Send {Number(t.SendMs)}   Ack {Number(t.AckMs)}   Hash {Number(t.HashMs)}   " +
                 $"Write {Number(t.WriteMs)}   Flush {Number(t.FlushMs)}";
+            if (t.Mode == "1.2.8") text += Environment.NewLine +
+                $"Requested delays per 64 KiB before smoothing   4 ms × {t.Gap4}   12 ms × {t.Gap12}   30 ms × {t.Gap30}   100 ms × {t.Gap100}";
             if (t.Mode == "Adaptive") text += Environment.NewLine +
                 $"Adaptive (MiB/s)  Low {Number(t.LowRate)}   High {Number(t.HighRate)}   End {Number(t.EndRate)}   " +
-                $"Decreases {t.Cuts}   Increases {t.Raises}";
+                $"Decreases {t.Cuts}   Increases {t.Raises}" + Environment.NewLine +
+                $"Warnings per window (can overlap)   Sparse {t.Blind}   TCP {t.TcpPressure}   Queue {t.QueuePressure}   UDP {t.UdpPressure}";
             text += Environment.NewLine + Meaning(t.Mode);
         }
         if (details.Text == text) return;

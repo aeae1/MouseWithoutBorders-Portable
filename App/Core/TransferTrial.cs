@@ -17,6 +17,8 @@ internal sealed record TransferTrial
     public double Target, Seconds, Rate, WaitMs, SendMs, AckMs, HashMs, WriteMs, FlushMs;
     public double EndRate, LowRate, HighRate;
     public int Cuts, Raises;
+    public int Gap4, Gap12, Gap30, Gap100;
+    public int Blind, TcpPressure, QueuePressure, UdpPressure;
     public long Bytes, Mouse;
     public TransferLatency Latency = new();
 }
