@@ -266,13 +266,14 @@ namespace MouseWithoutBorders
             return ClipboardMMHelper.ShareableContent(ref details, snapshot, singleAttempt: true);
         }
 
-        internal static Image ReadImage(ref Core.ClipboardCapture details, out double capturedAt) =>
-            ReadImage(Core.Clipboard.GetClipboardSequenceNumber(), ref details, out capturedAt, out _);
+        internal static Image ReadImage(ref Core.ClipboardCapture details, out double capturedAt, IntPtr reader = default) =>
+            ReadImage(Core.Clipboard.GetClipboardSequenceNumber(), ref details, out capturedAt, out _, reader);
 
-        private static Bitmap ReadImage(uint sequence, ref Core.ClipboardCapture details, out double capturedAt, out int issue)
+        private static Bitmap ReadImage(uint sequence, ref Core.ClipboardCapture details, out double capturedAt, out int issue,
+            IntPtr reader)
         {
             double started = Core.ProbeHistory.Clock;
-            var image = Core.Clipboard.ReadBitmap(sequence, out issue);
+            var image = Core.Clipboard.ReadBitmap(sequence, out issue, reader);
             capturedAt = Core.ProbeHistory.Clock;
             details = details with { ImageMs = capturedAt - started };
             return image;
@@ -424,7 +425,7 @@ namespace MouseWithoutBorders
                     else if (content == ClipboardMMHelper.SharedContent.Image && ticket == 0)
                     {
                         issue = Issue.CaptureImage;
-                        using var image = ReadImage(sequence, ref capture, out imageRead, out int readIssue);
+                        using var image = ReadImage(sequence, ref capture, out imageRead, out int readIssue, Handle);
                         if (image == null) return readIssue;
                         if (!Current()) return Issue.Changed;
                         issue = Issue.BitmapPixels;

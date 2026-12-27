@@ -16,9 +16,9 @@ internal static class ClipboardVerification
     private const int WindowsBusy = unchecked((int)0x800700AA);
 
     internal static Task<(int Issue, int Retries)> ReadAsync(ClipboardSample sample, uint sequence,
-        CancellationToken token) =>
+        CancellationToken token, IntPtr reader = default) =>
         ReadAsync(sample, sequence, token, Clipboard.GetClipboardSequenceNumber,
-            static () => WindowsClipboard.GetText(TextDataFormat.UnicodeText), () => Clipboard.ReadBitmap(sequence), Task.Delay);
+            static () => WindowsClipboard.GetText(TextDataFormat.UnicodeText), () => Clipboard.ReadBitmap(sequence, out _, reader), Task.Delay);
 
     // Reads and retries stay on the caller's STA. Only the comparison of
     // captured data runs off-thread. Never write or re-request the sample.

@@ -81,7 +81,7 @@ public sealed class ClipboardProcessTests
                 {
                     var details = new ClipboardCapture(mode, ProbeHistory.Clock);
                     Assert.AreEqual(ClipboardMMHelper.SharedContent.Image, FormHelper.ReadContent(ref details, out _), $"{format} {mode}");
-                    using var copy = FormHelper.ReadImage(ref details, out _);
+                    using var copy = FormHelper.ReadImage(ref details, out _, owner);
                     Assert.IsTrue(copy is Bitmap image && ClipboardPicture.Matches(image, sample), $"{format} {mode} changed pixels.");
                     using var png = new MemoryStream();
                     copy.Save(png, ImageFormat.Png);

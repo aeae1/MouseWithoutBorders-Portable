@@ -19,12 +19,14 @@ internal static partial class Clipboard
     // The helper is a separate process from the native clipboard writer.
     // Ask Windows directly for CF_BITMAP (including synthesized DIBs). The
     // HBITMAP is borrowed only while open. FromHbitmap copies its pixels.
-    internal static Bitmap ReadBitmap(uint expected, out int issue)
+    internal static Bitmap ReadBitmap(uint expected, out int issue, IntPtr reader = default)
     {
         bool Current() => expected != 0 && expected == GetClipboardSequenceNumber();
         issue = ClipboardIssue.Changed;
         if (!Current()) return null;
-        if (!OpenClipboard(IntPtr.Zero))
+        // Supply the caller's own window so opening cannot be mistaken
+        // for another thread's existing anonymous clipboard open.
+        if (!OpenClipboard(reader))
         {
             issue = ClipboardIssue.BitmapBusy;
             return null;

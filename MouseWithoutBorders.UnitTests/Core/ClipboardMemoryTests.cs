@@ -137,7 +137,7 @@ public sealed class ClipboardMemoryTests
         try
         {
             Assert.IsTrue(opened.Wait(TimeSpan.FromSeconds(3)));
-            Assert.IsNull(SharedClipboard.ReadBitmap(sequence, out int issue));
+            Assert.IsNull(SharedClipboard.ReadBitmap(sequence, out int issue, owner));
             Assert.AreEqual(ClipboardIssue.BitmapBusy, issue);
         }
         finally
@@ -145,11 +145,11 @@ public sealed class ClipboardMemoryTests
             release.Set();
             holder.GetAwaiter().GetResult();
         }
-        using var recovered = SharedClipboard.ReadBitmap(sequence, out int result);
+        using var recovered = SharedClipboard.ReadBitmap(sequence, out int result, owner);
         Assert.AreEqual(0, result);
         Assert.IsTrue(ClipboardPicture.Matches(recovered, sample));
         WindowsClipboard.SetText("Newer copy");
-        Assert.IsNull(SharedClipboard.ReadBitmap(sequence, out int changed));
+        Assert.IsNull(SharedClipboard.ReadBitmap(sequence, out int changed, owner));
         Assert.AreEqual(ClipboardIssue.Changed, changed);
         Assert.AreEqual("Newer copy", WindowsClipboard.GetText());
     });

@@ -639,7 +639,7 @@ internal static class ClipboardRun
                     Token.ThrowIfCancellationRequested();
                 }
                 double start = ProbeHistory.Clock;
-                (issue, reads) = await ClipboardVerification.ReadAsync(Sample, written, Token);
+                (issue, reads) = await ClipboardVerification.ReadAsync(Sample, written, Token, window.Handle);
                 double verifyElapsed = ProbeHistory.Clock - start;
                 if (precursor != 0 && issue == 0)
                 {
@@ -648,7 +648,7 @@ internal static class ClipboardRun
                     await Task.Delay(150, Token);
                     Check();
                     start = ProbeHistory.Clock;
-                    var late = await ClipboardVerification.ReadAsync(Sample, written, Token);
+                    var late = await ClipboardVerification.ReadAsync(Sample, written, Token, window.Handle);
                     verifyElapsed += ProbeHistory.Clock - start;
                     issue = late.Issue;
                     reads += late.Retries;

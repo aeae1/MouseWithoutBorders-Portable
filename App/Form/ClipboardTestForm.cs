@@ -528,7 +528,7 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
                 result = "The clipboard contains files. Copy a test sample before verifying.";
             else if (ClipboardCaptureRecovery.Bitmap || WindowsClipboard.ContainsImage())
             {
-                using var image = Core.Clipboard.ReadBitmap(expected);
+                using var image = Core.Clipboard.ReadBitmap(expected, out _, Handle);
                 result = image is Bitmap bitmap ? await Task.Run(() => CheckImage(bitmap))
                     : "No test image found.";
             }
