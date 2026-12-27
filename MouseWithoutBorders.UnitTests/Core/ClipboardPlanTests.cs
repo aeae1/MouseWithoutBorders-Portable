@@ -109,9 +109,9 @@ public sealed class ClipboardPlanTests
     {
         foreach (var (kind, steps, count, simulate) in new[]
         {
-            (ClipboardPlan.Robust, ClipboardPlan.Robustness(), 192, true),
+            (ClipboardPlan.Robust, ClipboardPlan.Robustness(), 216, true),
             (ClipboardPlan.Endure, ClipboardPlan.Endurance(), 10_000, false),
-            (ClipboardPlan.All, ClipboardPlan.Everything(), 11_026, true),
+            (ClipboardPlan.All, ClipboardPlan.Everything(), 11_050, true),
         })
         {
             var plan = ClipboardPlan.Create(steps);
@@ -148,6 +148,10 @@ public sealed class ClipboardPlanTests
             Assert.AreEqual(plan.At(i), plan.At(i + 1));
         }
         Assert.AreEqual(64, plan.Steps.Count(s => s.Mode == "Queued"));
+        var images = plan.Steps.Where(s => s.Phase == "Image stress").ToArray();
+        Assert.AreEqual(24, images.Length);
+        Assert.IsTrue(images.All(s => s.Pattern == 6 && s.Characters == 1920 * 1080 && s.Compression == "PNG"));
+        Assert.AreEqual(12, images.Select(s => s.Group).Distinct().Count());
         Assert.IsTrue(plan.Steps.Any(s => s.Phase == "Alternating"));
         Assert.IsTrue(plan.Steps.Any(s => s.Unicode));
         Assert.IsTrue(plan.Steps.All(s => !s.Unicode || (s.Phase == "Unicode" && s.Pattern == 1)));
@@ -307,7 +311,7 @@ public sealed class ClipboardPlanTests
         LocalWriteMs = 0.125, NotificationMs = 0.25, EmptyMs = 4.25, CaptureMs = 2.75,
         CompressMs = 1.25, IpcMs = 0.375, ConnectMs = 0.5, SendMs = 3, ReceiveMs = 2,
         DecodeMs = 1.75, WriteMs = 0.625, Milliseconds = 29.125, VerifyMs = 0.875,
-        ReplacementMs = 25.5, ReplacedState = "In flight",
+        ReplacementMs = 25.5, ReplacedState = "In flight", CaptureRetries = 2, GdiCount = 133,
         Details = new ClipboardCapture("Snapshot", 987654321, .001, .002, .003, .004, .005, .006,
             .007, .008, .009, .010, .011, .012),
     };
@@ -318,7 +322,7 @@ public sealed class ClipboardPlanTests
         int[] expected =
         [
             12654, 2, 2, 9, 3, 8, 1, 125, 250, 4250, 2750, 1250, 375, 500, 3000, 2000, 1750, 625,
-            29125, 875, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 25500, 1, 1, -1, 0, 0, 0, 0x1234,
+            29125, 875, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 25500, 1, 1, -1, 0, 0, 0, 2, 133, 0x1234,
         ];
         Assert.AreEqual(expected.Length, ClipboardMeasurements.Count);
         var packed = ClipboardMeasurements.Pack(Measured);
@@ -349,7 +353,7 @@ public sealed class ClipboardPlanTests
         foreach (var (index, value) in new[]
         {
             (0, 0), (0, 68 * 1024 * 1024 + 1), (1, 0), (1, 4), (2, -1), (2, 3),
-            (6, -1), (6, 2), (18, -1), (33, -1), (33, 4), (34, 0), (34, 2), (35, 1_048_577), (36, int.MaxValue), (37, 11), (38, 6), (39, 0x1235),
+            (6, -1), (6, 2), (18, -1), (33, -1), (33, 4), (34, 0), (34, 2), (35, 1_048_577), (36, int.MaxValue), (37, 11), (38, 11), (41, 0x1235), (39, 5), (40, 65536),
         })
         {
             int[] bad = (int[])packed.Clone();
@@ -383,7 +387,7 @@ public sealed class ClipboardPlanTests
             Assert.ThrowsException<InvalidOperationException>(() =>
                 ClipboardMeasurements.ApplyReceipt(Measured, 11024, receipt, 304987));
         }
-        foreach (int invalid in new[] { 11 << 16, 6 << 20, ClipboardIssue.Busy << 24, -1 })
+        foreach (int invalid in new[] { 11 << 16, 11 << 20, ClipboardIssue.Busy << 24, -1 })
             Assert.ThrowsException<InvalidOperationException>(() =>
                 ClipboardMeasurements.ApplyReceipt(Measured, 0, invalid, 8));
         Assert.ThrowsException<InvalidOperationException>(() =>
@@ -394,7 +398,8 @@ public sealed class ClipboardPlanTests
     public void RecoverableFailuresPreserveTheReasonMemoryAndMissingTimings()
     {
         foreach (int issue in new[] { ClipboardIssue.Busy, ClipboardIssue.Decode, ClipboardIssue.Expired,
-            ClipboardIssue.Sender, ClipboardIssue.Helper, ClipboardIssue.Receipt, ClipboardIssue.Windows, ClipboardIssue.Clear })
+            ClipboardIssue.Sender, ClipboardIssue.Helper, ClipboardIssue.Receipt, ClipboardIssue.Windows, ClipboardIssue.Clear,
+            ClipboardIssue.CaptureText, ClipboardIssue.CaptureProbe, ClipboardIssue.CaptureImage, ClipboardIssue.CaptureLimit, ClipboardIssue.CapturePack })
         {
             var failed = Template.FailedResult(issue) with { MemoryMiB = 190 };
             var wire = ClipboardMeasurements.Pack(failed);
@@ -443,7 +448,7 @@ public sealed class ClipboardPlanTests
         using var parser = new TextFieldParser(new StringReader(csv));
         parser.SetDelimiters(",");
         var headers = parser.ReadFields()!;
-        Assert.AreEqual(62, headers.Length);
+        Assert.AreEqual(64, headers.Length);
         int empty = Array.IndexOf(headers, "Empty ms");
         Assert.AreEqual("Memory MiB", headers[empty - 2]);
         Assert.AreEqual("Failure", headers[empty - 1]);
@@ -467,6 +472,8 @@ public sealed class ClipboardPlanTests
         Assert.AreEqual("29.125", text["P95 ms"]);
         Assert.AreEqual("2", text["Write retries"]);
         Assert.AreEqual("5", text["Verify retries"]);
+        Assert.AreEqual("2", text["Capture retries"]);
+        Assert.AreEqual("133", text["Sender GDI objects"]);
         var png = Row();
         Assert.AreEqual("pixels", png["Unit"]);
         Assert.AreEqual("2073600", png["Size"]);
@@ -478,6 +485,8 @@ public sealed class ClipboardPlanTests
         Assert.AreEqual("", simulation["Ready ms"]);
         Assert.AreEqual("", simulation["Write retries"]);
         Assert.AreEqual("", simulation["Verify retries"]);
+        Assert.AreEqual("", simulation["Capture retries"]);
+        Assert.AreEqual("", simulation["Sender GDI objects"]);
         Assert.AreEqual("1.125", simulation["Simulation ms"]);
         Assert.AreEqual("0", simulation["Completed repeats"]);
         Assert.IsTrue(parser.EndOfData);

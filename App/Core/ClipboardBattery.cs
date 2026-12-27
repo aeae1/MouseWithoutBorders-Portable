@@ -73,7 +73,7 @@ internal static class ClipboardBattery
             "Direction,Step,Phase,Group,Repeat,Sample ID,Read mode,Connection,Validation,Verify ms,Write retries,Verify retries," +
             "Local write ms,Notification ms,Sequence ms,Choose mode ms,Snapshot ms,File check ms,Text check ms,Image check ms," +
             "Plain read ms,RTF read ms,HTML read ms,Image read ms,Assemble ms,Begin RPC ms,After capture to empty ms,Empty to ready ms," +
-            "Ping ms,Jitter ms,Queue ms,Recent input,First route,Replacement target ms,Actual replacement ms,First state,Simulation ms,Memory MiB,Failure," +
+            "Ping ms,Jitter ms,Queue ms,Recent input,First route,Replacement target ms,Actual replacement ms,First state,Simulation ms,Capture retries,Sender GDI objects,Memory MiB,Failure," +
             "Empty ms,Capture ms,IPC ms,Compress ms,Connect ms,Send ms,Receive ms,Decode ms,Write ms,Ready ms,Completed repeats,Min ms,Max ms,Average ms,P95 ms");
         var groups = rows.GroupBy(Key).ToDictionary(g => g.Key, g => Summarize(g));
         foreach (var t in rows.Reverse())
@@ -94,7 +94,10 @@ internal static class ClipboardBattery
                 Ms(d.BeginTextMs), t.CaptureMs >= 0 && t.Pattern < 3 ? Ms(t.EmptyMs - t.CaptureMs) : "",
                 t.EmptyMs < 0 ? "" : Ms(t.Milliseconds - t.EmptyMs), Ms(t.Ping), Ms(t.Jitter), Ms(t.QueueMs),
                 simulated ? "" : t.InputActive ? "Yes" : "No", Field(t.FirstRoute), Ms(t.ReplaceAfterMs), Ms(t.ReplacementMs),
-                Field(t.ReplacedState), Ms(t.SimulationMs), Ms(t.MemoryMiB), Field(t.Failure),
+                Field(t.ReplacedState), Ms(t.SimulationMs),
+                simulated ? "" : t.CaptureRetries.ToString(CultureInfo.InvariantCulture),
+                simulated || t.GdiCount < 0 ? "" : t.GdiCount.ToString(CultureInfo.InvariantCulture),
+                Ms(t.MemoryMiB), Field(t.Failure),
                 Ms(t.EmptyMs), Ms(t.CaptureMs), Ms(t.IpcMs), Ms(t.CompressMs), Ms(t.ConnectMs),
                 Ms(t.SendMs), Ms(t.ReceiveMs), Ms(t.DecodeMs), Ms(t.WriteMs), Ms(t.Milliseconds),
                 stats.Count.ToString(CultureInfo.InvariantCulture), stats.Count == 0 ? "" : Ms(stats.Min),

@@ -1742,7 +1742,7 @@ namespace MouseWithoutBorders.Class
                 try { _ = SendFile(s, ecStream, fileName, peer); }
                 finally { s.Close(); }
             }
-            else if (action == ClipboardPostAction.Other && Clipboard.Published is { Test: 0 } copy)
+            else if (action == ClipboardPostAction.Other && Clipboard.Published is { Test: 0, Extended: false } copy)
             {
                 double start = ProbeHistory.Clock;
                 try

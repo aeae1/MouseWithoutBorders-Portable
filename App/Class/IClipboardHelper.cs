@@ -29,6 +29,7 @@ using Clipboard = MouseWithoutBorders.Core.Clipboard;
 namespace MouseWithoutBorders
 {
     [JsonObject(MemberSerialization.OptIn)]
+    [MessagePack.MessagePackObject]
     public struct ByteArrayOrString
     {
         private enum ValueType
@@ -57,10 +58,24 @@ namespace MouseWithoutBorders
             _stringValue = str;
         }
 
+        // The legacy PublishCopy hook is still callable by local helpers. Bind
+        // both arms together so reading the unused null cannot switch types.
+        [MessagePack.SerializationConstructor]
+        public ByteArrayOrString(byte[] byteArray, string theString)
+        {
+            if ((byteArray == null) == (theString == null)) throw new ArgumentException("Expected one clipboard representation.");
+            _type = byteArray != null ? ValueType.ByteArray : ValueType.String;
+            _byteArrayValue = byteArray;
+            _stringValue = theString;
+        }
+
+        [MessagePack.IgnoreMember]
         public bool IsByteArray => _type == ValueType.ByteArray;
 
+        [MessagePack.IgnoreMember]
         public bool IsString => _type == ValueType.String;
 
+        [MessagePack.Key(0)]
         [JsonProperty("byteArray")]
         public byte[] ByteArray
         {
@@ -68,10 +83,11 @@ namespace MouseWithoutBorders
             set
             {
                 _byteArrayValue = value;
-                _type = ValueType.ByteArray;
+                if (value != null) _type = ValueType.ByteArray;
             }
         }
 
+        [MessagePack.Key(1)]
         [JsonProperty("string")]
         public string TheString
         {
@@ -79,7 +95,7 @@ namespace MouseWithoutBorders
             set
             {
                 _stringValue = value;
-                _type = ValueType.String;
+                if (value != null) _type = ValueType.String;
             }
         }
 
@@ -121,6 +137,9 @@ namespace MouseWithoutBorders
         void SendDragFiles(string[] fileNames);
         void CaptureRemoteDrag(int ticket, string[] paths);
 
+        Task<int> PrepareText(uint sequence);
+        Task ReportCaptureRetries(uint sequence, int retries);
+        void AbandonText(uint sequence, int ticket, int stage);
         Task<int> BeginText(uint sequence, int characters, int sample);
         Task<string> CaptureMode(uint sequence);
         void PackedTextTimed(uint sequence, int id, byte[] bytes, double capturedAt, double compressionMs,
@@ -171,6 +190,16 @@ namespace MouseWithoutBorders
         {
             SendDragFiles(new[] { fileName });
         }
+
+        public Task<int> PrepareText(uint sequence) => Task.FromResult(Clipboard.PrepareText(sequence));
+
+        public Task ReportCaptureRetries(uint sequence, int retries)
+        {
+            Clipboard.ReportCaptureRetries(sequence, retries);
+            return Task.CompletedTask;
+        }
+
+        public void AbandonText(uint sequence, int ticket, int stage) => Clipboard.AbandonText(sequence, ticket, stage);
 
         public Task<int> BeginText(uint sequence, int characters, int sample) =>
             Task.FromResult(Clipboard.BeginText(sequence, characters, sample));
@@ -247,7 +276,10 @@ namespace MouseWithoutBorders
                         using var server = CreateServer(pipeName);
                         await server.WaitForConnectionAsync(cancellationToken).ConfigureAwait(false);
                         LocalSelection.VerifyClient(server, typeof(T) == typeof(ClipboardHelper));
-                        using var rpc = JsonRpc.Attach(server, new T());
+                        // The installer and settings clients still speak JSON.
+                        using var rpc = typeof(T) == typeof(ClipboardHelper)
+                            ? ClipboardRpc.Serve(server, new T())
+                            : JsonRpc.Attach(server, new T());
                         await rpc.Completion.WaitAsync(cancellationToken).ConfigureAwait(false);
                     }
                     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { break; }
@@ -266,7 +298,7 @@ namespace MouseWithoutBorders
     internal sealed class IpcHelper
     {
         private const string ChannelName = "MouseWithoutBorders";
-        private const string RemoteObjectName = "ClipboardHelper";
+        private const string RemoteObjectName = "ClipboardHelper-v2";
 
 #if !MM_HELPER
         private static void CleanupStream()
@@ -318,7 +350,7 @@ namespace MouseWithoutBorders
                     stream.Connect(10000);
                     IpcChannel<object>.VerifyServerOwner(stream);
                     LocalSelection.VerifyServer(stream);
-                    return JsonRpc.Attach<IClipboardHelper>(stream);
+                    return ClipboardRpc.Connect(stream);
                 }
                 catch
                 {
@@ -467,13 +499,13 @@ namespace MouseWithoutBorders
             return ShareableContent(ref ignored);
         }
 
-        internal static SharedContent ShareableContent(ref ClipboardCapture details, IDataObject snapshot = null)
+        internal static SharedContent ShareableContent(ref ClipboardCapture details, IDataObject snapshot = null, bool singleAttempt = false)
         {
             double start = ProbeHistory.Clock, files = -1, text = -1, image = -1;
             bool textOnly = details.Mode is "Snapshot" or "Deferred";
             try
             {
-                return IpcChannelHelper.Retry(nameof(ShareableContent), () =>
+                SharedContent Inspect()
                 {
                     // A shell selection can also expose its names or a bitmap preview.
                     // Never read its paths or fall through to a secondary format.
@@ -494,9 +526,12 @@ namespace MouseWithoutBorders
                         snapshot.GetDataPresent(DataFormats.Bitmap, true);
                     image = ProbeHistory.Clock - afterText;
                     return hasImage ? SharedContent.Image : SharedContent.LocalOnly;
-                }, Log);
+                }
+                // The asynchronous helper loop performs its own short,
+                // sequence-bound retries without pumping messages.
+                return singleAttempt ? Inspect() : IpcChannelHelper.Retry(nameof(ShareableContent), Inspect, Log);
             }
-            catch (Exception e) when (e is ExternalException or ThreadStateException)
+            catch (Exception e) when (!singleAttempt && e is (ExternalException or ThreadStateException))
             {
                 Log(e);
                 ReHookClipboard();
@@ -578,17 +613,15 @@ namespace MouseWithoutBorders
             return rv;
         }
 
-        public static void SetImage(Image image)
+        public static void SetImage(Bitmap image)
         {
             try
             {
+                if (helperForm is not { IsHandleCreated: true, IsDisposed: false }) return;
+                uint expected = Core.Clipboard.GetClipboardSequenceNumber();
                 _ = IpcChannelHelper.Retry(
-                    nameof(SystemClipboard.SetImage),
-                    () =>
-                {
-                    SystemClipboard.SetImage(image);
-                    return true;
-                },
+                    nameof(Core.Clipboard.TryWriteBitmap),
+                    () => Core.Clipboard.TryWriteBitmap(helperForm.Handle, image, expected, out _),
                     (log) => Log(log));
             }
             catch (ExternalException e)

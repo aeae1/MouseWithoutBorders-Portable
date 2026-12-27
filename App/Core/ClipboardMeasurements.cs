@@ -8,13 +8,13 @@ namespace MouseWithoutBorders.Core;
 // The local recipe supplies labels and dimensions. Unknown fields fail closed.
 internal static class ClipboardMeasurements
 {
-    internal const int Count = 40;
+    internal const int Count = 42;
 
     // The test receipt fits one control message. The other word holds
     // the full duration in microseconds, including failed readbacks.
     internal static int Receipt(int index, int writes, int reads, int issue)
     {
-        if ((uint)index >= ClipboardTrial.Capacity || (uint)writes > 10 || (uint)reads > 5 ||
+        if ((uint)index >= ClipboardTrial.Capacity || (uint)writes > 10 || (uint)reads > 10 ||
             (issue != 0 && !ClipboardIssue.VerificationFailure(issue)))
             throw new InvalidOperationException("Invalid readback receipt.");
         return index | writes << 16 | reads << 20 | issue << 24;
@@ -51,7 +51,8 @@ internal static class ClipboardMeasurements
             Time(d.FileDropMs), Time(d.TextProbeMs), Time(d.ImageProbeMs), Time(d.PlainMs),
             Time(d.RtfMs), Time(d.HtmlMs), Time(d.ImageMs), Time(d.AssembleMs), Time(d.BeginTextMs),
             Time(t.ReplacementMs), t.ReplacedState == "In flight" ? 1 : t.ReplacedState == "Already ready" ? 2 : t.ReplacedState == "Before empty" ? 3 : 0,
-            t.Validation == "Verified" ? 1 : 0, t.MemoryMiB, t.FailureCode, t.WriteRetries, t.VerifyRetries, t.SampleId,
+            t.Validation == "Verified" ? 1 : 0, t.MemoryMiB, t.FailureCode, t.WriteRetries, t.VerifyRetries,
+            t.CaptureRetries, t.GdiCount, t.SampleId,
         ];
     }
 
@@ -64,7 +65,8 @@ internal static class ClipboardMeasurements
             ((!failed || readback) && (a[0] == 0 || a[1] == 0 || a[18] < 0 || a[19] < 0)) ||
             (failed && !readback && (!ClipboardIssue.Recoverable(issue) || a[18] != -1)) ||
             a[33] is < 0 or > 3 || a[34] != (failed ? 0 : 1) || a[35] > 1_048_576 ||
-            a[36] != issue || (uint)a[37] > 10 || (uint)a[38] > 5 || a[39] != template.SampleId ||
+            a[36] != issue || (uint)a[37] > 10 || (uint)a[38] > 10 || a[41] != template.SampleId ||
+            (uint)a[39] > 4 || a[40] > 65535 ||
             Array.Exists(a, n => n < -1)) throw new InvalidOperationException("Malformed test result.");
         var details = new ClipboardCapture(template.Mode, -1, Ms(a[20]), Ms(a[21]), Ms(a[22]),
             Ms(a[23]), Ms(a[24]), Ms(a[25]), Ms(a[26]), Ms(a[27]), Ms(a[28]), Ms(a[29]), Ms(a[30]), Ms(a[31]));
@@ -78,6 +80,7 @@ internal static class ClipboardMeasurements
             ReceiveMs = Ms(a[15]), DecodeMs = Ms(a[16]), WriteMs = Ms(a[17]), Milliseconds = Ms(a[18]),
             VerifyMs = Ms(a[19]), Details = details, ReplacementMs = Ms(a[32]),
             ReplacedState = a[33] == 1 ? "In flight" : a[33] == 2 ? "Already ready" : a[33] == 3 ? "Before empty" : "",
+            CaptureRetries = a[39], GdiCount = a[40],
             MemoryMiB = a[35], WriteRetries = a[37], VerifyRetries = a[38], FailureCode = issue, Failure = ClipboardIssue.Label(issue),
             Validation = failed ? "Failed" : "Verified", Status = failed ? "Failed" : "Received",
         };

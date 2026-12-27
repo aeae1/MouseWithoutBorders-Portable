@@ -113,6 +113,7 @@ internal sealed record ClipboardTrial(int Token, int Characters, int Pattern, in
     internal double DecodeMs { get; init; } = -1;
     internal double WriteMs { get; init; } = -1;
     internal const int Capacity = 12500;
+    internal int GdiCount { get; init; } = -1;
     internal int MemoryMiB { get; init; } = -1;
     internal string Failure { get; init; } = "";
     internal int FailureCode { get; init; }
@@ -130,6 +131,7 @@ internal sealed record ClipboardTrial(int Token, int Characters, int Pattern, in
     internal double SimulationMs { get; init; } = -1;
     internal double VerifyMs { get; init; } = -1;
     internal int VerifyRetries { get; init; }
+    internal int CaptureRetries { get; init; }
     internal int WriteRetries { get; init; }
     internal double ReplacementMs { get; init; } = -1;
     internal int ReplaceAfterMs { get; init; } = -1;
@@ -217,6 +219,9 @@ internal sealed record ClipboardTrial(int Token, int Characters, int Pattern, in
             if (i >= 0) trials[i] = change(trials[i]);
         }
     }
+
+    internal static void CaptureRetried(int token, int retries) =>
+        Update(token, t => t with { CaptureRetries = retries });
 
     internal static void CaptureDetails(uint sequence, int token, ClipboardCapture details)
     {

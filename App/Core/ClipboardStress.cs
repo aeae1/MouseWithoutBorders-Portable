@@ -18,6 +18,7 @@ internal static class ClipboardStress
         Normal, Bursts, Limited, Drop, Replace, Disable, Corrupt, Order, Reuse,
         Cancel, Late, Padding, Truncate, File, Duplicate, WrongReply, BadControl,
         Opposing, Busy, BusyChanged, Rich, Below, Exact, Above,
+        Replay, DelayedClear, NewLocal, Tie, Oversized, Aborted, RichExact, RichOver, Separator, BusyRead, BusyNew,
     }
 
     private sealed record Scenario(string Name, string Route, Mode Mode, string Outcome);
@@ -49,6 +50,16 @@ internal static class ClipboardStress
         new("65,535 packed bytes", "Inline", Mode.Below, "Inline data matched"),
         new("65,536 packed bytes", "Inline", Mode.Exact, "Inline data matched"),
         new("65,537 packed bytes", "Persistent", Mode.Above, "Persistent data matched"),
+        new("Delayed clear and replay", "Inline", Mode.DelayedClear, "Newer copy stayed available"),
+        new("Copy after remote clear", "Inline", Mode.NewLocal, "New local copy won"),
+        new("Simultaneous copies", "Local", Mode.Tie, "Both peers chose the same winner in 512 races"),
+        new("Oversize clear and replay", "Inline", Mode.Oversized, "No old text delivered"),
+        new("Abort after clear", "Persistent", Mode.Aborted, "No partial or late text delivered"),
+        new("8.8M formatted text", "Local", Mode.RichExact, "All formats matched"),
+        new("Above formatting allowance", "Local", Mode.RichOver, "No partial text encoded"),
+        new("Delimiter inside text", "Local", Mode.Separator, "Text and formatting preserved"),
+        new("Empty clipboard read", "Local", Mode.BusyRead, "Recovered after one retry"),
+        new("Copy during capture retry", "Local", Mode.BusyNew, "Abandoned outdated capture"),
     ];
 
     internal static int Count => Plan.Length;
@@ -206,6 +217,14 @@ internal static class ClipboardStress
         {
             current = first;
             var mode = scenario.Mode;
+            if (mode is Mode.DelayedClear or Mode.NewLocal or Mode.Tie or Mode.Oversized)
+            {
+                Ordering(mode);
+                return;
+            }
+            if (mode == Mode.Aborted) { AbortedTransfer(); return; }
+            if (mode is Mode.RichExact or Mode.RichOver or Mode.Separator) { Formats(mode); return; }
+            if (mode is Mode.BusyRead or Mode.BusyNew) { Capture(mode); return; }
             if (mode is Mode.Below or Mode.Exact or Mode.Above)
             {
                 Boundary(scenario);
@@ -237,6 +256,129 @@ internal static class ClipboardStress
                     Require(delivered == 0);
                     break;
             }
+        }
+
+        // Use the shipping clock and two independent endpoints. The pending
+        // data itself is handled by the production inline / stream readers.
+        private void Ordering(Mode mode)
+        {
+            var a = new ClipboardClock();
+            var b = new ClipboardClock();
+            var older = a.Local(8);
+            if (mode == Mode.Tie)
+            {
+                for (uint i = 1; i <= 512; i++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    uint sender = i % 2 == 0 ? 3u : 7u;
+                    uint other = 10 - sender;
+                    var left = new ClipboardClock();
+                    var right = new ClipboardClock();
+                    left.Synchronize(i);
+                    right.Synchronize(i);
+                    var x = left.Local(sender);
+                    var y = right.Local(other);
+                    bool xWon = right.Accept(x), yWon = left.Accept(y);
+                    Require(xWon == (sender > other) && yWon != xWon);
+                    Require(!left.Accept(y) && !right.Accept(x));
+                    var later = right.Local(other);
+                    Require(later.Counter > x.Counter && left.Accept(later));
+                    Require(!right.Accept(x) && !left.Accept(y));
+                }
+                return;
+            }
+            if (mode == Mode.DelayedClear)
+            {
+                var newer = a.Local(8);
+                Require(b.Accept(newer));
+                current = next;
+                Slices(Reader(), next, Mode.Normal);
+                Require(!b.Accept(older) && !b.Accept(newer));
+            }
+            else
+            {
+                Require(b.Accept(older));
+                if (mode == Mode.Oversized)
+                {
+                    var clear = a.Local(8);
+                    Require(!ClipboardTextPolicy.Fits(8_000_001, 0, 0));
+                    Require(b.Accept(clear) && !b.Accept(older));
+                    current = null;
+                }
+                else
+                {
+                    var local = b.Local(2);
+                    Require(a.Accept(local) && !b.Accept(older));
+                    current = next;
+                    Slices(Reader(), next, Mode.Normal);
+                }
+            }
+
+            // A late old frame must be drained without a second delivery.
+            Slices(Reader(), first, Mode.Replay);
+            if (mode == Mode.Oversized) Require(delivered == 0 && lastId == 0);
+            else Require(delivered == 1 && lastId == next.Id);
+        }
+
+        private void Formats(Mode mode)
+        {
+            if (mode == Mode.RichOver)
+            {
+                Require(!ClipboardTextPolicy.Fits(8_000_000, 400_000, 400_001));
+                Require(!ClipboardTextPolicy.Fits(128, int.MaxValue, int.MaxValue));
+                Expect<InvalidDataException>(() => ClipboardTextPolicy.Encode(
+                    new string('p', 8_000_000), new string('r', 400_000), new string('h', 400_001)));
+                return;
+            }
+            bool large = mode == Mode.RichExact;
+            string plain = large ? new string('p', 8_000_000) : "prefix" + Clipboard.TEXT_TYPE_SEP + "suffix";
+            string rich = large ? new string('r', 400_000) : @"{\rtf1 " + Clipboard.TEXT_TYPE_SEP + "}";
+            string html = large ? new string('h', 400_000) : "<b>Résumé</b>";
+            string wire = ClipboardTextPolicy.Encode(plain, rich, html);
+            var packed = Clipboard.CompressText(wire, fast: true);
+            Bytes = packed.Length;
+            var copy = ClipboardTextPolicy.Decode(ClipboardTextDecoder.Decode(packed, ClipboardTextPolicy.MaxWire));
+            Require(copy.Plain == plain && copy.Rtf == rich && copy.Html == html);
+        }
+
+        private void Capture(Mode mode)
+        {
+            int attempts = 0, waits = 0;
+            bool valid = true;
+            int result = ClipboardCaptureRecovery.RetryAsync(() => valid,
+                _ => ++attempts == 1 ? ClipboardIssue.CaptureText : 0,
+                ms =>
+                {
+                    waits++;
+                    Require(ms > 0);
+                    if (mode == Mode.BusyNew) valid = false;
+                    return System.Threading.Tasks.Task.CompletedTask;
+                }).GetAwaiter().GetResult();
+            Require(waits == 1);
+            if (mode == Mode.BusyNew) Require(attempts == 1 && result == ClipboardIssue.Changed);
+            else Require(attempts == 2 && result == 0);
+            uint seen = 18;
+            Require(ClipboardCaptureRecovery.Observe(ref seen, 19, true));
+            Require(!ClipboardCaptureRecovery.Observe(ref seen, 19, false));
+        }
+
+        private void AbortedTransfer()
+        {
+            // At the first pause revoke the active receive ID. The stream may
+            // still have queued bytes. Neither partial nor late data may land.
+            byte[] wire = Frame(first, true, Mode.Normal);
+            using var input = new Feed(wire, token, Mode.Bursts, count =>
+            {
+                Bytes += count;
+                if (Bytes >= 65536) current = null;
+            });
+            using var replies = new MemoryStream();
+            Require(!ClipboardChannel.ReceiveOne(input, replies, id => current?.Id == id,
+                (id, data, image, route, _) => Accept(id, data, image, route, "Persistent")));
+            Require(input.Position < wire.Length && delivered == 0);
+            Require(replies.ToArray().AsSpan().SequenceEqual(Ready(first.Id)));
+            Slices(Reader(), first, Mode.Replay);
+            Require(delivered == 0);
         }
 
         private void Boundary(Scenario scenario)
@@ -360,7 +502,8 @@ internal static class ClipboardStress
                         Y = mode == Mode.Order && offset == slice ? 2 * slice : offset,
                         WheelDelta = BinaryPrimitives.ReadInt32LittleEndian(hash) },
                 };
-                reader.ReadSlice(input, (ID)7, header, !(mode == Mode.Disable && offset == slice));
+                bool enabled = mode == Mode.Replay ? current?.Id == sample.Id : !(mode == Mode.Disable && offset == slice);
+                reader.ReadSlice(input, (ID)7, header, enabled);
             }
             Require(input.Position == input.Length);
         }

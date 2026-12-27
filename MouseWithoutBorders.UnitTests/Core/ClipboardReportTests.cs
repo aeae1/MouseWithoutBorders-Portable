@@ -176,6 +176,7 @@ public sealed class ClipboardReportTests
         string text = SuiteReport(plan);
         StringAssert.Contains(text, "PC A simulations  " + ClipboardStress.Count + "/" + ClipboardStress.Count + " passed, 0 failed");
         StringAssert.Contains(text, "PC B failed  " + ClipboardStress.Unpack(0, 1, 0).Scenario);
+        StringAssert.Contains(text, "Ordering and stale replay simulations  PASS");
         StringAssert.Contains(text, "Capture");
         StringAssert.Contains(text, "Snapshot");
         StringAssert.Contains(text, "Crossover");
@@ -198,6 +199,26 @@ public sealed class ClipboardReportTests
             Assert.AreEqual(2, text.Split("Retries (total/affected rows)").Length - 1);
             if (plan.Simulations) StringAssert.Contains(text, "PC B simulations");
         }
+    }
+
+    [TestMethod]
+    public void ReportShowsMeasuredResourceGrowthAndSeparatesUnverifiedReplacementsFromActualMismatches()
+    {
+        var rows = Enumerable.Range(1, 12).Select(i => Copy(i, 11) with
+        {
+            Phase = "Image stress", Pattern = 6, Characters = 1920 * 1080,
+            GdiCount = 40 + 2 * i, CaptureRetries = i == 1 ? 2 : 0,
+        }).Reverse().ToArray();
+        var text = ClipboardReport.Format(rows, "", rows.Length, rows.Length);
+        StringAssert.Contains(text, "Generated 1080p images 12/12 verified");
+        StringAssert.Contains(text, "GDI objects first 42, last 64, change 22, peak 64");
+        StringAssert.Contains(text, "Check image resource growth");
+        StringAssert.Contains(text, "Capture retries 2/1");
+        var burst = Copy(1, 8) with { ReplaceAfterMs = 25 };
+        string Summary(ClipboardTrial t) => ClipboardReport.Format([t], "", 1, 1);
+        StringAssert.Contains(Summary(burst), "Stale text check after 150 ms  PASS");
+        StringAssert.Contains(Summary(burst.FailedResult(ClipboardIssue.CaptureText)), "after 150 ms  Incomplete");
+        StringAssert.Contains(Summary(burst.FailedResult(ClipboardIssue.WrongReadId)), "after 150 ms  FAIL");
     }
 
     [TestMethod]

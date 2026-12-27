@@ -11,6 +11,10 @@ using System.Globalization;
 using System.IO;
 using System.Threading;
 using System.Windows.Forms;
+using System.Threading.Tasks;
+using Recovery = MouseWithoutBorders.Core.ClipboardCaptureRecovery;
+using Issue = MouseWithoutBorders.Core.ClipboardIssue;
+using WindowsClipboard = System.Windows.Forms.Clipboard;
 
 #if PORTABLE_SINGLE_FILE
 using NativeMethods = MouseWithoutBorders.HelperHost.NativeMethods;
@@ -27,9 +31,7 @@ namespace MouseWithoutBorders
         private uint lastSequence;
 
         private IClipboardHelper remoteClipboardHelper;
-        private const string TEXT_TYPE_SEP = "{4CFF57F7-BEDD-43d5-AE8F-27A61E886F2F}";
 
-        internal const int MAX_TEXT_SIZE = Core.ClipboardTextDecoder.MaxCharacters;
         private const int MAX_IMAGE_SIZE = 50 * 1024 * 1024;
 
         private struct FocusArea
@@ -60,7 +62,13 @@ namespace MouseWithoutBorders
             SetDPIAwareness();
             InitializeComponent();
             lastClipboardEventTime = GetTick();
+            // Start from the clipboard as it is now. Launching or restarting
+            // MWB must never send an old selection to a different computer.
+            lastSequence = Core.Clipboard.GetClipboardSequenceNumber();
             ClipboardMMHelper.HookClipboard(this);
+            var watchdog = new System.Windows.Forms.Timer(components) { Interval = 150 };
+            watchdog.Tick += (_, _) => ObserveClipboard(Core.ProbeHistory.Clock, polling: true);
+            watchdog.Start();
         }
 
         private void SetDPIAwareness()
@@ -202,28 +210,42 @@ namespace MouseWithoutBorders
             return GetClipboardText(null, ref ignored);
         }
 
-        internal static string GetClipboardText(IDataObject snapshot, ref Core.ClipboardCapture details)
+        // A missing advertised format is a transient failure, never a reason
+        // to silently convert formatted content into a plain-text selection.
+        // Empty means try again on this sequence. Null means above the cap.
+        internal static string GetClipboardText(IDataObject snapshot, ref Core.ClipboardCapture details,
+            bool requireRtf = false, bool requireHtml = false)
         {
-            // Only read standard text formats. Never request custom marker data.
-            string Read(TextDataFormat format, string name)
+            bool incomplete = false;
+            string Read(TextDataFormat format, string name, bool required)
             {
-                if (snapshot == null) return ClipboardMMHelper.GetText(format);
-                return snapshot.GetDataPresent(name, false) ? snapshot.GetData(name, false) as string : null;
+                if (snapshot != null)
+                {
+                    if (!snapshot.GetDataPresent(name, false))
+                    {
+                        if (required) incomplete = true;
+                        return null;
+                    }
+                }
+                else if (!required && !WindowsClipboard.ContainsText(format)) return null;
+                string value = snapshot == null ? WindowsClipboard.GetText(format) : snapshot.GetData(name, false) as string;
+                if (string.IsNullOrEmpty(value)) incomplete = true;
+                return value;
             }
             double start = Core.ProbeHistory.Clock;
-            string plain = Read(TextDataFormat.UnicodeText, DataFormats.UnicodeText);
+            string plain = Read(TextDataFormat.UnicodeText, DataFormats.UnicodeText, true);
+            if (incomplete) return string.Empty;
+            if (!Core.ClipboardTextPolicy.Fits(plain.Length, 0, 0)) return null;
             double plainDone = Core.ProbeHistory.Clock;
-            string rich = Read(TextDataFormat.Rtf, DataFormats.Rtf);
+            string rich = Read(TextDataFormat.Rtf, DataFormats.Rtf, requireRtf);
+            if (incomplete) return string.Empty;
+            if (!Core.ClipboardTextPolicy.Fits(plain.Length, rich?.Length ?? 0, 0)) return null;
             double richDone = Core.ProbeHistory.Clock;
-            string html = Read(TextDataFormat.Html, DataFormats.Html);
+            string html = Read(TextDataFormat.Html, DataFormats.Html, requireHtml);
+            if (incomplete) return string.Empty;
+            if (!Core.ClipboardTextPolicy.Fits(plain.Length, rich?.Length ?? 0, html?.Length ?? 0)) return null;
             double htmlDone = Core.ProbeHistory.Clock;
-
-            // Count the actual UTF-16 envelope including rich formats before joining.
-            static long Size(string text) => string.IsNullOrEmpty(text) ? 0 : 3L + text.Length + TEXT_TYPE_SEP.Length;
-            if (Size(plain) + Size(rich) + Size(html) > MAX_TEXT_SIZE) return null;
-            string wire = string.Concat(string.IsNullOrEmpty(plain) ? null : "TXT" + plain + TEXT_TYPE_SEP,
-                string.IsNullOrEmpty(rich) ? null : "RTF" + rich + TEXT_TYPE_SEP,
-                string.IsNullOrEmpty(html) ? null : "HTM" + html + TEXT_TYPE_SEP);
+            string wire = Core.ClipboardTextPolicy.Encode(plain, rich, html);
             details = details with { PlainMs = plainDone - start, RtfMs = richDone - plainDone,
                 HtmlMs = htmlDone - richDone, AssembleMs = Core.ProbeHistory.Clock - htmlDone };
             return wire;
@@ -241,13 +263,13 @@ namespace MouseWithoutBorders
                 // check FileDrop first, just as it would for a fresh copy.
                 if (snapshot == null && details.Mode != "Queued") return ClipboardMMHelper.SharedContent.LocalOnly;
             }
-            return ClipboardMMHelper.ShareableContent(ref details, snapshot);
+            return ClipboardMMHelper.ShareableContent(ref details, snapshot, singleAttempt: true);
         }
 
         internal static Image ReadImage(ref Core.ClipboardCapture details, out double capturedAt)
         {
             double started = Core.ProbeHistory.Clock;
-            var image = ClipboardMMHelper.GetImage();
+            var image = WindowsClipboard.GetImage();
             capturedAt = Core.ProbeHistory.Clock;
             details = details with { ImageMs = capturedAt - started };
             return image;
@@ -258,7 +280,10 @@ namespace MouseWithoutBorders
             double capturedAt = Core.ProbeHistory.Clock;
             Core.ClipboardTrial.TrySample(text, out var trial, requireWindow: false);
             double begin = Core.ProbeHistory.Clock;
-            int ticket = helper.BeginText(sequence, text.Length, trial.Token).GetAwaiter().GetResult();
+            // A negative length marks a length-delimited envelope, which may
+            // only be routed to a peer advertising clipboard.6 support.
+            int length = text.StartsWith("MW6", StringComparison.Ordinal) ? -text.Length : text.Length;
+            int ticket = helper.BeginText(sequence, length, trial.Token).GetAwaiter().GetResult();
             details = details with { BeginTextMs = Core.ProbeHistory.Clock - begin };
             if (ticket == 0 || sequence != Core.Clipboard.GetClipboardSequenceNumber()) return;
             double start = Core.ProbeHistory.Clock;
@@ -297,23 +322,8 @@ namespace MouseWithoutBorders
             {
                 _ = BeginInvoke((Action)(() =>
                 {
-                    if (IsDisposed || lastSequence != sequence || sequence != Core.Clipboard.GetClipboardSequenceNumber()) return;
-                    try
-                    {
-                        ReadSelection(sequence, details with { Mode = mode, ModeMs = Core.ProbeHistory.Clock - choiceAt });
-                    }
-                    catch (Exception ex) when (ex is System.Runtime.InteropServices.ExternalException
-                        or InvalidOperationException or ArgumentException or System.IO.IOException
-                        or System.Runtime.Serialization.SerializationException or NotSupportedException)
-                    {
-                        // Some third-party clipboard providers expose delayed formats
-                        // that cannot be read through one IDataObject. Keep the
-                        // normal reader and its retries available as a fallback.
-                        if (mode != "Queued" || lastSequence != sequence ||
-                            sequence != Core.Clipboard.GetClipboardSequenceNumber()) return;
-                        try { ReadSelection(sequence, details with { Mode = "Classic" }); }
-                        catch (Exception retry) { Debug.WriteLine("Clipboard unavailable: " + retry.GetType().Name); }
-                    }
+                    if (IsDisposed || Disposing || lastSequence != sequence) return;
+                    _ = ReadSelectionAsync(sequence, details with { Mode = mode, ModeMs = Core.ProbeHistory.Clock - choiceAt });
                 }));
             }
             catch (InvalidOperationException) when (IsDisposed || Disposing || !IsHandleCreated) { }
@@ -334,56 +344,128 @@ namespace MouseWithoutBorders
         private int screenLeft;
         private int screenTop;
 
-        private void ReadSelection(uint sequence, Core.ClipboardCapture details)
+        private void ObserveClipboard(double notifiedAt, bool polling)
         {
-            bool Current() => lastSequence == sequence && sequence == Core.Clipboard.GetClipboardSequenceNumber();
-            ByteArrayOrString? data = null;
-            double imageRead = 0, encoded = 0;
-            int imageToken = 0;
-            var content = ReadContent(ref details, out var snapshot);
-            if (!Current()) return;
-            if (content == ClipboardMMHelper.SharedContent.Text)
+            if (IsDisposed || Disposing || quitDueToCommunicationError) return;
+            uint sequence = Core.Clipboard.GetClipboardSequenceNumber();
+            if (!Recovery.Observe(ref lastSequence, sequence, polling)) return;
+            if (customScreenCaptureInProgress > 0)
             {
-                string captured = GetClipboardText(snapshot, ref details);
-                if (!string.IsNullOrEmpty(captured)) data = captured;
-                else if (captured == null) SendLog("Clipboard text exceeds the shared text limit.");
+                if (GetTick() - lastClipboardEventTime < 10000) return;
+                customScreenCaptureInProgress = 0;
             }
-            else if (content == ClipboardMMHelper.SharedContent.Image)
+            lastClipboardEventTime = GetTick();
+            double choiceAt = Core.ProbeHistory.Clock;
+            var details = new Core.ClipboardCapture("Classic", notifiedAt, choiceAt - notifiedAt);
+            _ = ReadQueuedAsync(sequence, details, choiceAt);
+        }
+
+        private async Task ReadSelectionAsync(uint sequence, Core.ClipboardCapture details)
+        {
+            bool Current() => !IsDisposed && !Disposing && lastSequence == sequence &&
+                sequence != 0 && sequence == Core.Clipboard.GetClipboardSequenceNumber();
+
+            int ticket = 0;
+            bool rtf = false, html = false;
+            int Attempt(int retry)
             {
-                using MemoryStream ms = new();
-                using Image im = ReadImage(ref details, out imageRead);
-                if (!Current()) return;
-                if (im == null) SendLog("ClipboardMMHelper image (GetImage) is null.");
-                else
+                // One ticket for the whole selection. Only the local read is
+                // retried. Never replay an announcement or a network send.
+                if (retry != 0) remoteClipboardHelper.ReportCaptureRetries(sequence, retry).GetAwaiter().GetResult();
+                if (!Current()) return Issue.Changed;
+                if (Recovery.Files)
                 {
-                    if (im is Bitmap bitmap && Core.ClipboardPicture.TrySample(bitmap, out var picture))
-                        imageToken = picture.Token;
-                    im.Save(ms, ImageFormat.Png);
-                    encoded = Core.ProbeHistory.Clock - imageRead;
-                    if (ms.Length == 0) SendLog("ClipboardMMHelper image is 0 in length.");
-                    else if (ms.Length > MAX_IMAGE_SIZE)
-                        SendLog("Image from clipboard, image too big: " + ms.Length.ToString(CultureInfo.InvariantCulture));
-                    else data = ms.ToArray();
+                    if (ticket != 0) return Issue.CaptureProbe;
+                    remoteClipboardHelper.InvalidateCopy(sequence);
+                    return 0;
                 }
+                // Announce before getting an IDataObject or rendering delayed
+                // formats. The native availability checks never read the data.
+                if (ticket == 0 && Recovery.Text && !Recovery.Files && Current())
+                {
+                    ticket = remoteClipboardHelper.PrepareText(sequence).GetAwaiter().GetResult();
+                    if (ticket == 0 || !Current()) return 0;
+                }
+                if (ticket != 0)
+                {
+                    rtf |= Recovery.Rtf;
+                    html |= Recovery.Html;
+                }
+
+                string text = null;
+                byte[] png = null;
+                double imageRead = 0, encoded = 0;
+                int imageToken = 0, issue = Issue.CaptureProbe;
+                // A delayed provider may require fresh WinForms reads instead
+                // of reading all three formats through one snapshot.
+                var capture = retry > 0 && details.Mode == "Queued" ? details with { Mode = "Classic" } : details;
+                try
+                {
+                    var content = ReadContent(ref capture, out var snapshot);
+                    if (!Current()) return Issue.Changed;
+                    if (content == ClipboardMMHelper.SharedContent.Text)
+                    {
+                        if (Recovery.Files) return Issue.CaptureProbe;
+                        if (ticket == 0)
+                        {
+                            ticket = remoteClipboardHelper.PrepareText(sequence).GetAwaiter().GetResult();
+                            if (ticket == 0 || !Current()) return 0;
+                        }
+                        issue = Issue.CaptureText;
+                        rtf |= Recovery.Rtf || (snapshot?.GetDataPresent(DataFormats.Rtf, false) ?? false);
+                        html |= Recovery.Html || (snapshot?.GetDataPresent(DataFormats.Html, false) ?? false);
+                        text = GetClipboardText(snapshot, ref capture, rtf, html);
+                        if (text == null) return Issue.CaptureLimit;
+                        if (text.Length == 0) return Issue.CaptureText;
+                    }
+                    else if (content == ClipboardMMHelper.SharedContent.Image && ticket == 0)
+                    {
+                        issue = Issue.CaptureImage;
+                        using var image = ReadImage(ref capture, out imageRead);
+                        if (image == null) return Issue.CaptureImage;
+                        if (!Current()) return Issue.Changed;
+                        if (image is Bitmap bitmap && Core.ClipboardPicture.TrySample(bitmap, out var picture))
+                            imageToken = picture.Token;
+                        issue = Issue.CapturePack;
+                        using var ms = new MemoryStream();
+                        image.Save(ms, ImageFormat.Png);
+                        encoded = Core.ProbeHistory.Clock - imageRead;
+                        if (ms.Length == 0) return Issue.CaptureImage;
+                        if (ms.Length > MAX_IMAGE_SIZE) return Issue.CaptureLimit;
+                        png = ms.ToArray();
+                    }
+                    else return Issue.CaptureProbe;
+                }
+                catch (InvalidDataException) { return Issue.CapturePack; }
+                catch (Exception ex) when (ex is System.Runtime.InteropServices.ExternalException
+                    or InvalidOperationException or ArgumentException or IOException
+                    or ThreadStateException
+                    or System.Runtime.Serialization.SerializationException or NotSupportedException)
+                {
+                    return issue;
+                }
+                if (!Current()) return Issue.Changed;
+                capture = capture with { Mode = details.Mode };
+                if (text != null) SendCapturedText(remoteClipboardHelper, sequence, text, capture);
+                else if (imageToken > 0)
+                    remoteClipboardHelper.PackedImageTimed(sequence, png, imageToken,
+                        imageRead, encoded, Core.ProbeHistory.Clock, capture.Mode, capture.ToArray());
+                else remoteClipboardHelper.PackedImage(sequence, png, imageToken,
+                    imageRead, encoded, Core.ProbeHistory.Clock);
+                return 0;
             }
 
-            // A retry can pump a newer clipboard message.
-            if (!Current()) return;
             try
             {
-                if (!data.HasValue) remoteClipboardHelper.InvalidateCopy(sequence);
-                else if (data.Value.IsString)
-                    SendCapturedText(remoteClipboardHelper, sequence, data.Value.GetString(), details);
-                else if (imageToken > 0)
-                    remoteClipboardHelper.PackedImageTimed(sequence, data.Value.GetByteArray(), imageToken,
-                        imageRead, encoded, Core.ProbeHistory.Clock, details.Mode, details.ToArray());
-                else
-                    remoteClipboardHelper.PackedImage(sequence, data.Value.GetByteArray(), imageToken,
-                        imageRead, encoded, Core.ProbeHistory.Clock);
+                int issue = await Recovery.RetryAsync(Current, Attempt, Task.Delay);
+                if (issue != 0 && issue != Issue.Changed && Current())
+                    remoteClipboardHelper.AbandonText(sequence, ticket, issue);
             }
             catch (Exception ex)
             {
-                EventLogger.LogEvent("WM_DRAWCLIPBOARD: " + ex.Message, EventLogEntryType.Error);
+                // Local pipe failures are handled by the existing helper
+                // restart. Do not include clipboard data in diagnostics.
+                EventLogger.LogEvent("Clipboard helper: " + ex.GetType().Name, EventLogEntryType.Error);
                 QuitDueToCommunicationError();
             }
         }
@@ -401,34 +483,7 @@ namespace MouseWithoutBorders
                     double notifiedAt = Core.ProbeHistory.Clock;
                     ClipboardMMHelper.PassMessageToTheNextViewer(m);
 
-                    uint sequence = Core.Clipboard.GetClipboardSequenceNumber();
-                    if (sequence != 0 && lastSequence == sequence) return;
-                    lastSequence = sequence;
-
-                    if (customScreenCaptureInProgress > 0)
-                    {
-                        // 10 secs timeout for a failed capture.
-                        if (GetTick() - lastClipboardEventTime < 10000)
-                        {
-                            return;
-                        }
-                        else
-                        {
-                            customScreenCaptureInProgress = 0;
-                        }
-                    }
-
-                    lastClipboardEventTime = GetTick();
-
-                    double choiceAt = Core.ProbeHistory.Clock;
-                    var details = new Core.ClipboardCapture("Classic", notifiedAt, choiceAt - notifiedAt);
-                    // All reads are posted after the notification, including the
-                    // two unmarked comparison arms. The actual clipboard item
-                    // is still inspected on the STA, with its sequence checked.
-                    if (sequence != 0)
-                        _ = ReadQueuedAsync(sequence, details, choiceAt);
-                    else
-                        ReadSelection(sequence, details with { ModeMs = Core.ProbeHistory.Clock - choiceAt });
+                    ObserveClipboard(notifiedAt, polling: false);
                     break;
 
                 case WM_CHANGECBCHAIN:

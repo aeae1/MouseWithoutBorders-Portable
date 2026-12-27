@@ -18,10 +18,19 @@ namespace MouseWithoutBorders.Core;
 // reader only dispatches to the form, never waits on clipboard work.
 internal static class ClipboardRun
 {
-    internal const int Hello = 0x43540500, Request = Hello + 1, Accept = Hello + 2,
+    internal const int Hello = 0x43540600, Request = Hello + 1, Accept = Hello + 2,
         Config = Hello + 3, Go = Hello + 4, Cue = Hello + 5, Armed = Hello + 6,
         Verified = Hello + 7, Ack = Hello + 8, Stop = Hello + 9, Final = Hello + 10, Skip = Hello + 11,
-        Row = Hello + 16, Simulation = Row + ClipboardMeasurements.Count / 2, Last = Simulation + 31;
+        Row = Hello + 16, Simulation = Row + ClipboardMeasurements.Count / 2, Last = Simulation + 47;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint GetGuiResources(IntPtr process, uint flags);
+    private static int ImageObjectCount()
+    {
+        using var process = Process.GetCurrentProcess();
+        uint count = GetGuiResources(process.Handle, 0);
+        return count is > 0 and <= 65535 ? (int)count : -1;
+    }
 
     private static volatile Control window;
     private static Timer clock;
@@ -46,9 +55,11 @@ internal static class ClipboardRun
             Launch(new Session(Random.Shared.Next(1, int.MaxValue), partner, plan, saved));
     }
 
-    private enum Stage { Pairing, Arm, Generate, Capture, Send, Receive, Verify, Results, Confirm, Simulate, Backup }
+    private enum Stage { Pairing, Arm, Generate, Capture, Send, Receive, Verify, Results, Confirm, Simulate, Backup, Acknowledged }
     private static string StopText(int step, int code, int stage) =>
-        $"Step {Math.Clamp(step, 0, ClipboardTrial.Capacity)} · {(Stage)Math.Clamp(stage, 0, (int)Stage.Backup)} · " +
+        stage == (int)Stage.Acknowledged && code == ClipboardIssue.Changed
+            ? $"Step {Math.Clamp(step, 0, ClipboardTrial.Capacity)} · Peer wrote the sample. Sender clipboard changed before verification."
+            : $"Step {Math.Clamp(step, 0, ClipboardTrial.Capacity)} · {(Stage)Math.Clamp(stage, 0, (int)Stage.Acknowledged)} · " +
         (ClipboardIssue.Label(code) is { Length: > 0 } label ? label : "Stopped");
     internal static bool Active => session != null;
     internal static int Progress { get; private set; }
@@ -301,6 +312,7 @@ internal static class ClipboardRun
             Compression = Step.Compression, ReplaceAfterMs = Step.ReplaceMs,
             FirstRoute = Step.ReplaceMs >= 0 ? Step.Route : "", ReplacedState = priorState,
             ReplacementMs = replaceElapsed, Ping = Link.Rtt, Jitter = Link.Jitter, QueueMs = Link.Delay,
+            GdiCount = Sending && Step.Phase == "Image stress" ? ImageObjectCount() : -1,
             InputActive = LinkMetrics.Busy, MemoryMiB = (int)(Environment.WorkingSet >> 20),
         };
 
@@ -449,7 +461,7 @@ internal static class ClipboardRun
             if (plan.Simulations)
             {
                 stage = Stage.Simulate;
-                Status = "Running local simulations of slow reads and interrupted transfers…";
+                Status = "Simulating delayed, interrupted and overlapping copies locally on both PCs…";
                 var results = await Task.Run(() =>
                 {
                     var list = new List<ClipboardStress.Result>();
@@ -514,10 +526,14 @@ internal static class ClipboardRun
             ClipboardTrial trial;
             while (true)
             {
-                Check();
+                // A write acknowledgement can arrive during the poll delay.
+                // Keep the stop's stage accurate even if the sender changed.
                 trial = ClipboardTrial.Find(Key);
+                if (trial is { Milliseconds: >= 0 }) stage = Stage.Acknowledged;
+                Check();
                 if (trial == null) throw new InvalidOperationException("Missing result.");
-                stage = trial.PackedBytes <= 0 ? Stage.Capture : Stage.Send;
+                stage = trial.Milliseconds >= 0 ? Stage.Acknowledged :
+                    trial.PackedBytes <= 0 ? Stage.Capture : Stage.Send;
                 if (!trial.Pending && trial.Milliseconds >= 0 && trial.SendMs >= 0) break;
                 bool expired = ProbeHistory.Clock - start > (trial.PackedBytes == 0 ? 30000 : 61000);
                 if ((!trial.Pending && trial.Milliseconds < 0) || expired)
@@ -545,7 +561,7 @@ internal static class ClipboardRun
                 }
                 await Task.Delay(15, Token);
             }
-            stage = Stage.Verify;
+            stage = Stage.Acknowledged;
             var verification = await Next(Verified, timeout: 30);
             Check();
             trial = ClipboardMeasurements.ApplyReceipt(trial, index, verification.Y, verification.WheelDelta);
@@ -624,14 +640,26 @@ internal static class ClipboardRun
                 }
                 double start = ProbeHistory.Clock;
                 (issue, reads) = await ClipboardVerification.ReadAsync(Sample, written, Token);
-                verifyUs = ClipboardProtocol.Micros(ProbeHistory.Clock - start);
+                double verifyElapsed = ProbeHistory.Clock - start;
+                if (precursor != 0 && issue == 0)
+                {
+                    // Check the actual contents again after the superseded
+                    // payload has had time to arrive, without writing anything.
+                    await Task.Delay(150, Token);
+                    Check();
+                    start = ProbeHistory.Clock;
+                    var late = await ClipboardVerification.ReadAsync(Sample, written, Token);
+                    verifyElapsed += ProbeHistory.Clock - start;
+                    issue = late.Issue;
+                    reads += late.Retries;
+                }
+                verifyUs = ClipboardProtocol.Micros(verifyElapsed);
                 if (issue == ClipboardIssue.Changed)
                 {
                     Interrupt("Clipboard changed during readback.", issue: issue);
                     Token.ThrowIfCancellationRequested();
                 }
                 if (issue == ClipboardIssue.Marker) issue = ClipboardIssue.WrongReadId;
-                if (precursor != 0) await Task.Delay(150, Token);
                 Check();
                 Send(Verified, ClipboardMeasurements.Receipt(index, WriteRetries, reads, issue), verifyUs);
             }

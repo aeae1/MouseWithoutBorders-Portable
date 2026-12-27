@@ -30,8 +30,8 @@ public sealed class ClipboardProtocolTests
             IpcChannel<object>.VerifyServerOwner(client);
             LocalSelection.VerifyServer(client);
             LocalSelection.VerifyClient(server, true);
-            using var service = StreamJsonRpc.JsonRpc.Attach(server, new ClipboardHelper());
-            var helper = StreamJsonRpc.JsonRpc.Attach<IClipboardHelper>(client);
+            using var service = ClipboardRpc.Serve(server, new ClipboardHelper());
+            var helper = ClipboardRpc.Connect(client);
             try { await check(helper); }
             finally { (helper as IDisposable)?.Dispose(); }
         }).WaitAsync(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult();
@@ -410,6 +410,56 @@ public sealed class ClipboardProtocolTests
                 Expect(ClipboardProtocol.Declined, id + 2);
                 Assert.AreEqual(final.Generate(), WindowsClipboard.GetText());
             }
+
+            // Actual Windows clipboard, negotiated ordinary offers. A late
+            // completion/clear must never erase the newer selection.
+            Control(ClipboardProtocol.Ordering, 1, 0, 0);
+            Assert.IsTrue(link.OrderedCopies);
+            Control(ClipboardProtocol.TextOffer, 501, 1, 0);
+            Control(ClipboardProtocol.LeaveEmpty, 501, 0, 0);
+            Expect(ClipboardProtocol.Empty, 501);
+            Assert.IsFalse(WindowsClipboard.ContainsText());
+            Assert.IsFalse(SharedClipboard.IsExpected(link.Peer, 501));
+            WindowsClipboard.SetText("new local value");
+            Control(ClipboardProtocol.LeaveEmpty, 501, 0, 0);
+            SharedClipboard.Incoming(link.Peer, 501, body, false, "Inline", 1);
+            Control(ClipboardProtocol.TextOffer, 502, 1, 0);
+            Expect(ClipboardProtocol.Declined, 502);
+            Assert.AreEqual("new local value", WindowsClipboard.GetText());
+
+            Control(ClipboardProtocol.TextOffer, 503, 2, 0);
+            Expect(ClipboardProtocol.Empty, 503);
+            string literal = "literal " + SharedClipboard.TEXT_TYPE_SEP + " separator";
+            var complete = SharedClipboard.CompressText(ClipboardTextPolicy.Encode(literal, null!, null!), true);
+            SharedClipboard.Incoming(link.Peer, 503, complete, false, "Persistent", 0);
+            Assert.IsTrue(SpinWait.SpinUntil(() =>
+            {
+                Application.DoEvents();
+                return !SharedClipboard.IsExpected(link.Peer, 503);
+            }, 5000));
+            Control(ClipboardProtocol.LeaveEmpty, 501, 0, 0);
+            Assert.AreEqual(literal, WindowsClipboard.GetText());
+
+            // An oversized explicit copy stays intact locally. Only its
+            // preflight and matching terminal message may leave the sender.
+            var testHub = new LiteHub();
+            const BindingFlags hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+            typeof(SocketStuff).GetField("Hub", hidden)!.SetValue(owner, testHub);
+            typeof(LiteHub).GetField("active", hidden)!.SetValue(testHub, new[] { link });
+            Common.Sk = owner;
+            try
+            {
+                var oversized = new string('x', ClipboardTextPolicy.PlainLimit + 1);
+                SharedClipboard.CopyUserText(oversized);
+                InputQueue.Entry frame = default;
+                Assert.IsTrue(SpinWait.SpinUntil(() => queue.Take(0, out frame), 5000));
+                Assert.AreEqual(ClipboardProtocol.TextOffer, frame.Packet.Md.dwFlags);
+                Assert.AreEqual(3, frame.Packet.Md.Y);
+                Expect(ClipboardProtocol.LeaveEmpty, frame.Packet.Md.X);
+                Assert.IsNull(SharedClipboard.Published);
+                Assert.AreEqual(oversized.Length, WindowsClipboard.GetText().Length);
+            }
+            finally { Common.Sk = null; }
         }
         finally
         {

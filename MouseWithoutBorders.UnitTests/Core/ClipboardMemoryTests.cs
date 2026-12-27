@@ -1,0 +1,160 @@
+// Licensed under the MIT license.
+using System.Diagnostics;
+using System.Drawing;
+using System.IO.Pipes;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using MouseWithoutBorders.Class;
+using MouseWithoutBorders.Core;
+using SharedClipboard = MouseWithoutBorders.Core.Clipboard;
+using WindowsClipboard = System.Windows.Forms.Clipboard;
+
+namespace MouseWithoutBorders.UnitTests.Core;
+
+[TestClass, DoNotParallelize]
+public sealed class ClipboardMemoryTests
+{
+    [DllImport("user32.dll")]
+    private static extern uint GetGuiResources(IntPtr process, uint flags);
+    [DllImport("user32.dll")]
+    private static extern bool IsClipboardFormatAvailable(uint format);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern uint RegisterClipboardFormat(string name);
+
+    private static Task OnDesktop(Action<IntPtr> test) => ClipboardTestDesktop.Run(() =>
+    {
+        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
+            Environment.GetEnvironmentVariable("MWB_EXPLORER_SMOKE") != "github-hosted" ||
+            Process.GetCurrentProcess().SessionId != NativeMethods.WTSGetActiveConsoleSessionId())
+            Assert.Inconclusive("Requires a disposable hosted Windows desktop.");
+
+        using var owner = new System.Windows.Forms.Form();
+        WindowsClipboard.SetText("Generated test selection");
+        try { test(owner.Handle); }
+        finally { WindowsClipboard.Clear(); }
+    });
+
+    private static uint Write(IntPtr owner, Bitmap bitmap, ArraySegment<byte> png = default)
+    {
+        uint expected = SharedClipboard.GetClipboardSequenceNumber();
+        for (int i = 0; ; i++)
+        {
+            try
+            {
+                Assert.IsTrue(SharedClipboard.TryWriteBitmap(owner, bitmap, expected, out uint written, png));
+                Assert.AreNotEqual(expected, written);
+                Assert.AreEqual(written, SharedClipboard.GetClipboardSequenceNumber());
+                return written;
+            }
+            catch (ExternalException) when (i < 8 && SharedClipboard.GetClipboardSequenceNumber() == expected)
+            {
+                System.Threading.Thread.Sleep(12);
+            }
+        }
+    }
+
+    [TestMethod]
+    public Task RepeatedImageCopiesDoNotAccumulateBitmaps() => OnDesktop(owner =>
+    {
+        using var process = Process.GetCurrentProcess();
+        void Round(int index)
+        {
+            int pattern = 3 + index % 4;
+            var sample = new ClipboardSample(1000 + index, ClipboardBattery.Picture(pattern).Characters, pattern);
+            using var image = ClipboardPicture.Generate(sample);
+            Assert.AreEqual(0, SharedClipboard.AlphaPng(image).Count);
+            var sequence = Write(owner, image);
+            using var actual = WindowsClipboard.GetImage() as Bitmap;
+            Assert.IsNotNull(actual);
+            Assert.IsTrue(ClipboardPicture.Matches(actual, sample), $"Image {index}");
+            Assert.AreEqual(sequence, SharedClipboard.GetClipboardSequenceNumber());
+            Application.DoEvents();
+        }
+
+        // Warm up GDI and WinForms, then write three full image blocks,
+        // including 18 full-screen 1080p images. One leak per write used to
+        // leave 72 extra GDI handles and ~246 MiB of bitmap memory.
+        for (int i = 0; i < 4; i++) Round(i);
+        uint initial = GetGuiResources(process.Handle, 0);
+        Assert.IsTrue(initial > 0);
+        for (int i = 4; i < 76; i++) Round(i);
+        uint final = GetGuiResources(process.Handle, 0);
+        Assert.IsTrue(final <= initial + 4, $"GDI count grew from {initial} to {final}.");
+    });
+
+    [TestMethod]
+    public Task RejectedImagesReleaseHandlesAndPreserveNewerCopy() => OnDesktop(owner =>
+    {
+        using var image = new Bitmap(160, 90);
+        image.SetPixel(15, 14, Color.FromArgb(130, 11, 23, 54));
+        var png = SharedClipboard.AlphaPng(image);
+        Assert.IsTrue(png.Count > 0);
+        using var buffer = new MemoryStream(png.Array!, png.Offset, png.Count, writable: false);
+        using var decoded = new Bitmap(buffer);
+        Assert.AreEqual(image.GetPixel(15, 14).ToArgb(), decoded.GetPixel(15, 14).ToArgb());
+        uint stale = Write(owner, image, png);
+        Assert.IsTrue(IsClipboardFormatAvailable(RegisterClipboardFormat("PNG")));
+        Assert.IsTrue(IsClipboardFormatAvailable(2));
+        WindowsClipboard.SetText("Newer selection");
+        uint current = SharedClipboard.GetClipboardSequenceNumber();
+        Assert.AreNotEqual(current, stale);
+        using var process = Process.GetCurrentProcess();
+        uint initial = GetGuiResources(process.Handle, 0);
+        for (int i = 0; i < 72; i++)
+        {
+            Assert.IsFalse(SharedClipboard.TryWriteBitmap(owner, image, stale, out uint written, png));
+            Assert.AreEqual(0u, written);
+        }
+        Assert.IsTrue(GetGuiResources(process.Handle, 0) <= initial + 4);
+        Assert.IsFalse(SharedClipboard.TryWriteBitmap(owner, image, 0, out _));
+        Assert.ThrowsException<ArgumentException>(() => SharedClipboard.TryWriteBitmap(IntPtr.Zero, image, current, out _));
+        Assert.AreEqual("Newer selection", WindowsClipboard.GetText());
+        Assert.AreEqual(current, SharedClipboard.GetClipboardSequenceNumber());
+    });
+
+    public sealed class Receiver
+    {
+        internal readonly TaskCompletionSource<string> Text = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource<byte[]> Data = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource<string[]> Paths = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public void PublishCopy(ByteArrayOrString data, uint sequence)
+        {
+            if (sequence == 100 && data.IsString) Text.TrySetResult(data.GetString());
+            if (sequence == 101 && data.IsByteArray) Data.TrySetResult(data.GetByteArray());
+        }
+        public void CaptureRemoteDrag(int ticket, string[] paths)
+        {
+            if (ticket == 102) Paths.TrySetResult(paths);
+        }
+    }
+
+    [TestMethod]
+    public async Task BinaryHelperPreservesBothPayloadKindsAndDragPaths()
+    {
+        string name = "MWB-Binary-" + Guid.NewGuid().ToString("N");
+        using var server = IpcChannel<object>.CreateServer(name);
+        using var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
+        var connected = server.WaitForConnectionAsync();
+        await client.ConnectAsync(5000);
+        await connected.WaitAsync(TimeSpan.FromSeconds(5));
+        IpcChannel<object>.VerifyServerOwner(client);
+        LocalSelection.VerifyServer(client);
+        LocalSelection.VerifyClient(server, true);
+        var receiver = new Receiver();
+        using var service = ClipboardRpc.Serve(server, receiver);
+        var proxy = ClipboardRpc.Connect(client);
+        using var connection = (IDisposable)proxy;
+        const string text = "café 東京 🚲";
+        byte[] bytes = new byte[2 * 1024 * 1024 + 3];
+        new Random(503).NextBytes(bytes);
+        string[] paths = [@"C:\test\東京.txt", @"D:\generated sample.png"];
+        proxy.PublishCopy(text, 100);
+        proxy.PublishCopy(bytes, 101);
+        proxy.CaptureRemoteDrag(102, paths);
+        await Task.WhenAll(receiver.Text.Task, receiver.Data.Task, receiver.Paths.Task).WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.AreEqual(text, await receiver.Text.Task);
+        Assert.IsTrue(bytes.AsSpan().SequenceEqual(receiver.Data.Task.Result));
+        CollectionAssert.AreEqual(paths, await receiver.Paths.Task);
+    }
+}

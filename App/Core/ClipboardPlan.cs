@@ -12,7 +12,8 @@ namespace MouseWithoutBorders.Core;
 internal sealed class ClipboardPlan
 {
     internal const int Full = 1, Quick = 2, Custom = 3, Robust = 4, Endure = 5, All = 6;
-    private const int RobustCount = 192, EnduranceCount = 10_000;
+    internal const int ImagePairs = 12;
+    private const int RobustCount = 192 + ImagePairs * 2, EnduranceCount = 10_000;
     internal readonly Step[] Steps;
     internal readonly int Kind;
     internal readonly int Options, Size;
@@ -218,6 +219,16 @@ internal sealed class ClipboardPlan
             }
             Pair(new(7_999_999, 2, Phase: "Robustness"));
             Pair(new(8_000_000, round == 0 ? 1 : 0, "Persistent", Phase: "Robustness"));
+        }
+        // Consecutive opaque 1080p frames on both PCs. Do not sample the screen.
+        for (int i = 0; i < ImagePairs; ++i)
+        {
+            var frame = ClipboardBattery.Picture(6) with
+            {
+                Phase = "Image stress", Group = 2_000 + i, Repeat = i + 1,
+            };
+            steps.Add(frame);
+            steps.Add(frame);
         }
         return steps.ToArray();
     }

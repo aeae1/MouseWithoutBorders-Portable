@@ -20,6 +20,8 @@ internal sealed class LiteLink
     private readonly ClipboardChannel channel = new();
     private readonly ClipboardProtocol protocol = new();
     private volatile bool clipboardV2;
+    private bool advertisedOrder;
+    internal bool OrderedCopies => AcceptsCopies && protocol.Ordered;
     private volatile bool peerSharing;
     internal bool ClipboardReady => Alive && clipboardV2;
     internal bool AcceptsCopies => ClipboardReady && peerSharing;
@@ -387,6 +389,15 @@ internal sealed class LiteLink
         owner.TcpSend(tcp, new DATA { Type = PackageType.Hi, Des = Peer,
             Md = new MOUSEDATA { dwFlags = Ping, X = token, Y = udpEnabled ? motion?.Port ?? 0 : 0,
                 WheelDelta = Clipboard.CanReceive ? ClipboardProtocol.Enabled : ClipboardProtocol.Disabled } });
+        // Same stream as Ping. Older versions ignore this optional capability.
+        if (!advertisedOrder)
+        {
+            long counter = Received.Copies.Counter;
+            owner.TcpSend(tcp, new DATA { Type = PackageType.Hi, Des = Peer,
+                Md = new MOUSEDATA { dwFlags = ClipboardProtocol.Ordering, X = 1, Y = unchecked((int)counter),
+                    WheelDelta = (int)(counter >> 32) } });
+            advertisedOrder = true;
+        }
     }
 
     // A whole inline message occupies just one slot. A clipboard burst cannot crowd key releases out.

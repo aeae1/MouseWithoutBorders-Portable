@@ -33,8 +33,6 @@ namespace MouseWithoutBorders.Core;
 
 internal static partial class Clipboard
 {
-    private static readonly char[] NullSeparator = new char[] { '\0' };
-
     internal const uint BIG_CLIPBOARD_DATA_TIMEOUT = 5 * 60 * 1000;
     internal const int AutomaticLimit = 8 * 1024 * 1024;
     private const int TEXT_HEADER_SIZE = 12;
@@ -75,6 +73,7 @@ internal static partial class Clipboard
     {
         internal int Id { get; init; } = NextCopyId();
         internal int Test { get; init; }
+        internal bool Extended { get; init; }
         internal string Request { get; init; } = "Auto";
         internal LiteLink[] Modern { get; init; } = Array.Empty<LiteLink>();
         internal bool ModernFor(LiteLink link) => Array.IndexOf(Modern, link) >= 0;
@@ -931,85 +930,30 @@ internal static partial class Clipboard
             return;
         }
 
-        if (data.Length > 1024000)
-        {
-            Common.ShowToolTip(
-                string.Format(
-                    CultureInfo.CurrentCulture,
-                    "Decompressing {0} clipboard data ...",
-                    (data.Length / 1024).ToString(CultureInfo.CurrentCulture) + "KB"),
-                5000,
-                ToolTipIcon.Info,
-                Setting.Values.ShowClipNetStatus);
-        }
-
         if (!Setting.Values.ShareClipboard) return;
-        string st = ClipboardTextDecoder.Decode(data);
-
+        bool ordered = receipt.Delivery?.Link.OrderedCopies == true;
+        string wire = ClipboardTextDecoder.Decode(data, ordered ? ClipboardTextPolicy.MaxWire : ClipboardTextDecoder.MaxCharacters);
         if (!receipt.Current) { receipt.Failed(ClipboardIssue.DuringDecode); return; }
-        // The usual single-format text does not need Split plus a second
-        // full-size substring. Keep the original multi-format reader below.
-        if (st.StartsWith("TXT", StringComparison.Ordinal) && st.IndexOf(TEXT_TYPE_SEP, StringComparison.Ordinal) == st.Length - TEXT_TYPE_SEP.Length
-            && st.Length > 3 + TEXT_TYPE_SEP.Length)
+        if (!ordered && wire.StartsWith("MW6", StringComparison.Ordinal))
+            throw new InvalidDataException("Clipboard framing was not negotiated.");
+
+        ClipboardTrial.TrySample(wire, out var sample, requireWindow: receipt.Delivery == null);
+        if (receipt.Delivery is { Test: > 0 } test && test.Test != sample.Token)
         {
-            string text = st.Substring(3, st.Length - 3 - TEXT_TYPE_SEP.Length);
-            ClipboardTrial.TrySample(st, out var selection, requireWindow: receipt.Delivery == null);
-            if (receipt.Delivery is { Test: > 0 } test && test.Test != selection.Token)
-            {
-                receipt.Failed(ClipboardIssue.Marker);
-                return;
-            }
-            SetPlainText(text, receipt.Decoded(), selection);
+            receipt.Failed(ClipboardIssue.Marker);
             return;
         }
-        int textTypeCount = 0;
-        string[] texts = st.Split(new string[] { TEXT_TYPE_SEP }, StringSplitOptions.RemoveEmptyEntries);
-        string tmp;
-        DataObject data1 = new();
-
-        foreach (string txt in texts)
+        var parts = ClipboardTextPolicy.Decode(wire);
+        if (parts.Rtf == null && parts.Html == null)
         {
-            if (string.IsNullOrEmpty(txt.Trim(NullSeparator)))
-            {
-                continue;
-            }
-
-            tmp = txt.Length >= 3 ? txt[3..] : txt;
-
-            if (txt.StartsWith("RTF", StringComparison.CurrentCultureIgnoreCase))
-            {
-                Logger.LogDebug(((double)tmp.Length / 1024).ToString("0.00", CultureInfo.InvariantCulture) + "KB of RTF <-");
-                data1.SetData(DataFormats.Rtf, tmp);
-            }
-            else if (txt.StartsWith("HTM", StringComparison.CurrentCultureIgnoreCase))
-            {
-                Logger.LogDebug(((double)tmp.Length / 1024).ToString("0.00", CultureInfo.InvariantCulture) + "KB of HTM <-");
-                data1.SetData(DataFormats.Html, tmp);
-            }
-            else if (txt.StartsWith("TXT", StringComparison.CurrentCultureIgnoreCase))
-            {
-                Logger.LogDebug(((double)tmp.Length / 1024).ToString("0.00", CultureInfo.InvariantCulture) + "KB of TXT <-");
-                data1.SetData(DataFormats.UnicodeText, tmp);
-            }
-            else
-            {
-                if (textTypeCount == 0)
-                {
-                    Logger.LogDebug(((double)txt.Length / 1024).ToString("0.00", CultureInfo.InvariantCulture) + "KB of UNI <-");
-                    data1.SetData(DataFormats.UnicodeText, txt);
-                }
-
-                Logger.Log("Invalid clipboard format received!");
-            }
-
-            textTypeCount++;
+            SetPlainText(parts.Plain, receipt.Decoded(), sample);
+            return;
         }
-
-        if (textTypeCount > 0)
-        {
-            ClipboardTrial.TrySample(st, out var sample, requireWindow: receipt.Delivery == null);
-            SetDataObject(data1, receipt.Decoded(), sample);
-        }
+        var formats = new DataObject();
+        formats.SetData(DataFormats.UnicodeText, parts.Plain);
+        if (parts.Rtf != null) formats.SetData(DataFormats.Rtf, parts.Rtf);
+        if (parts.Html != null) formats.SetData(DataFormats.Html, parts.Html);
+        SetDataObject(formats, receipt.Decoded(), sample);
     }
 
     // Do not release the Windows clipboard between the last sequence
@@ -1073,39 +1017,24 @@ internal static partial class Clipboard
         return false;
     }
 
-    private static void SetImage(Image image, ReceivedCopy receipt, ClipboardSample sample = default)
+    private static void SetImage(Bitmap image, ReceivedCopy receipt, ClipboardSample sample = default)
     {
-        Common.DoSomethingInUIThread(() =>
+        try
         {
-            try
+            if (!receipt.Current || Common.MainForm is not { IsHandleCreated: true, IsDisposed: false })
             {
-                if (!receipt.Current) { receipt.Failed(); return; }
-                var data = new DataObject();
-                data.SetImage(image);
-                double start = ProbeHistory.Clock;
-                _ = IpcChannelHelper.Retry(
-                    nameof(SystemClipboard.SetDataObject),
-                    () => WriteReceivedOnce(data, receipt, sample, start),
-                    (log) => Logger.TelemetryLogTrace(log, SeverityLevel.Information),
-                    () => Clipboard.LastClipboardEventTime = Common.GetTick());
+                image.Dispose();
+                receipt.Failed();
+                return;
             }
-            catch (ExternalException e)
-            {
-                receipt.Failed(ClipboardIssue.Busy);
-                Logger.Log(e);
-            }
-            catch (ThreadStateException e)
-            {
-                receipt.Failed(ClipboardIssue.Windows);
-                Logger.Log(e);
-            }
-            catch (ArgumentNullException e)
-            {
-                receipt.Failed(ClipboardIssue.Windows);
-                Logger.Log(e);
-            }
-            finally { image.Dispose(); }
-        });
+            var png = AlphaPng(image);
+            Common.DoSomethingInUIThread(() => CommitBitmap(image, png, receipt, sample));
+        }
+        catch
+        {
+            image.Dispose();
+            throw;
+        }
     }
 
     internal static void SetText(string text)

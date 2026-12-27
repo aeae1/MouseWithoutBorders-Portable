@@ -210,8 +210,8 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
         if (active || lastStatus != status) feedback = null;
         lastStatus = status;
         string prompt = string.IsNullOrEmpty(peer)
-            ? "Connect one other PC and enable clipboard sharing on both. You can copy results from either PC."
-            : "Run the full test in both directions, choose Robustness for stress tests or try 24 samples with Quick test.";
+            ? "Open this tester on both PCs using the same build. Connect one other PC and enable clipboard sharing."
+            : "Robustness tests rapid copies, 1080p images and simulated failures. Start on one PC only.";
         string message = feedback ?? (string.IsNullOrWhiteSpace(status) ? prompt : status);
         bool idle = !active && checking == null && !exporting;
         bool ready = idle && !string.IsNullOrEmpty(peer);
@@ -482,6 +482,9 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
                 $"\r\nReceiver (ms)    Receive {Time(trial.ReceiveMs)}    Decode {Time(trial.DecodeMs)}    Write {Time(trial.WriteMs)}    Verify {Time(trial.VerifyMs)}";
             if (trial.ReplaceAfterMs >= 0)
                 stages.Text += $"\r\nReplacement (ms)    Target {trial.ReplaceAfterMs}    Actual {Time(trial.ReplacementMs)}    {trial.ReplacedState}";
+            if (trial.CaptureRetries > 0 || trial.WriteRetries > 0 || trial.VerifyRetries > 0)
+                stages.Text += $"\r\nRetries    Capture {trial.CaptureRetries}    Write {trial.WriteRetries}    Verify {trial.VerifyRetries}";
+            if (trial.GdiCount >= 0) stages.Text += $"\r\nSender GDI objects    {trial.GdiCount}";
             if (trial.MemoryMiB >= 0)
                 stages.Text += $"\r\nSender working set    {trial.MemoryMiB:N0} MiB";
         }

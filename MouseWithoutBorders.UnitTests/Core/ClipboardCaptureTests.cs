@@ -104,8 +104,8 @@ public sealed class ClipboardCaptureTests
             IpcChannel<object>.VerifyServerOwner(client);
             LocalSelection.VerifyServer(client);
             LocalSelection.VerifyClient(server, true);
-            return (Service: StreamJsonRpc.JsonRpc.Attach(server, new ClipboardHelper()),
-                Proxy: StreamJsonRpc.JsonRpc.Attach<IClipboardHelper>(client));
+            return (Service: ClipboardRpc.Serve(server, new ClipboardHelper()),
+                Proxy: ClipboardRpc.Connect(client));
         }).WaitAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
         using var service = rpc.Service;
         using var proxy = rpc.Proxy as IDisposable;
@@ -139,12 +139,17 @@ public sealed class ClipboardCaptureTests
                 ClipboardTrial.CaptureDetails(sequence, sample.Token,
                     details with { Mode = mode == "Classic" ? "Snapshot" : "Classic" });
                 Assert.AreEqual(-1.0, ClipboardTrial.Snapshot()[0].NotificationMs, "Ignore mismatched modes.");
+                int ticket = rpc.Proxy.PrepareText(sequence).WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
+                Assert.IsTrue(ticket > 0, "Reserve the selection before rendering any text.");
+                rpc.Proxy.ReportCaptureRetries(sequence, 1).WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
                 Assert.AreEqual(ClipboardMMHelper.SharedContent.Text, FormHelper.ReadContent(ref details, out var snapshot));
                 Assert.AreEqual(requested != "Classic", snapshot != null);
                 string wire = FormHelper.GetClipboardText(snapshot!, ref details);
                 Assert.AreEqual("TXT" + text + SharedClipboard.TEXT_TYPE_SEP, wire);
                 FormHelper.SendCapturedText(rpc.Proxy, sequence, wire, details);
                 var result = WaitFor(sample.Token);
+                Assert.AreEqual(ticket, SharedClipboard.Published!.Id);
+                Assert.AreEqual(1, result.CaptureRetries);
                 Assert.IsTrue(result.NotificationMs >= 0);
                 Assert.AreEqual(mode, result.Details.Mode);
                 Assert.AreEqual(notified, result.Details.NotifiedAt, 0.001);
@@ -159,7 +164,8 @@ public sealed class ClipboardCaptureTests
 
             var picture = new ClipboardSample(++token, 640 * 360, 3);
             using var original = ClipboardPicture.Generate(picture);
-            uint seq = SharedClipboard.CopyTestImage(original, picture, 0, null!);
+            using var imageOwner = new System.Windows.Forms.Form();
+            uint seq = SharedClipboard.CopyTestImage(original, picture, 0, null!, owner: imageOwner.Handle);
             var imageDetails = new ClipboardCapture("Classic", ProbeHistory.Clock, 0, 0);
             Assert.IsFalse(ClipboardCapture.HasSnapshotMarker());
             Assert.AreEqual(ClipboardMMHelper.SharedContent.Image, FormHelper.ReadContent(ref imageDetails, out _));

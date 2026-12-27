@@ -27,6 +27,7 @@ internal static partial class Clipboard
         internal readonly CopyStamp Original = original;
         internal readonly TaskCompletionSource<CopyStamp> Cleared = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal int Started;
+        internal volatile bool EmptyOnly;
         internal bool Active => ReferenceEquals(this, pending) && Link.ClipboardReady && CanReceive &&
             Volatile.Read(ref currentOrder) == Original.Order;
     }
@@ -62,9 +63,31 @@ internal static partial class Clipboard
     }
 
     internal static bool IsExpected(ID peer, int id) =>
-        pending is { } p && p.Link.Peer == peer && p.Id == id && p.Active;
+        pending is { EmptyOnly: false } p && p.Link.Peer == peer && p.Id == id && p.Active;
 
-    internal static void BeginIncoming(LiteLink link, int id, int token, bool image)
+    private static void CancelPending()
+    {
+        var previous = pending;
+        pending = null;
+        previous?.Cleared.TrySetCanceled();
+    }
+
+    // This terminal message can arrive before the UI thread gets a chance
+    // to clear. It always completes the one existing request, never creates
+    // a new one, and must not undo a later local or remote selection.
+    internal static void FinishEmpty(LiteLink link, int id)
+    {
+        lock (copyGate)
+        {
+            var copy = pending;
+            if (copy == null || copy.Link != link || copy.Id != id || !copy.Active ||
+                copy.Image || Volatile.Read(ref copy.Started) != 0) return;
+            copy.EmptyOnly = true;
+            if (copy.Cleared.Task.IsCompletedSuccessfully) CancelPending();
+        }
+    }
+
+    internal static void BeginIncoming(LiteLink link, int id, int token, bool image, ClipboardVersion? version = null)
     {
         if (!CanReceive || !link.ClipboardReady || !MachineStuff.InMachineMatrix(link.ConnectedName))
         {
@@ -77,13 +100,15 @@ internal static partial class Clipboard
             // EmptyFor and a completed write both advance the permit. Sample
             // the Windows sequence and consume that permit in the same turn.
             CopyStamp stamp = ReserveCopy();
-            if (!TakePermit(link.Peer, token, image, stamp.Sequence) || !stamp.Claim())
+            if (!TakePermit(link.Peer, token, image, stamp.Sequence) ||
+                (version is { } candidate && !link.Received.Copies.Accept(candidate)) || !stamp.Claim())
             {
                 ClipboardProtocol.Post(link, ClipboardProtocol.Declined, id, ClipboardIssue.Unexpected);
                 return;
             }
             next = new PendingCopy(link, id, token, image, stamp);
-            pending?.Cleared.TrySetCanceled();
+            CancelPending();
+            ClearOfferCore();
             pending = next;
         }
         // The TCP reader can immediately continue serving input and slices.
@@ -131,6 +156,7 @@ internal static partial class Clipboard
                         ClearOfferCore();
                         ClipboardProtocol.Post(copy.Link, ClipboardProtocol.Empty, copy.Id);
                         copy.Cleared.TrySetResult(cleared);
+                        if (copy.EmptyOnly) CancelPending();
                         return;
                     }
                 }
@@ -143,7 +169,6 @@ internal static partial class Clipboard
 
     private static void Reject(PendingCopy copy, int issue)
     {
-        bool notify;
         lock (copyGate)
         {
             if (!ReferenceEquals(pending, copy)) return;
@@ -153,15 +178,11 @@ internal static partial class Clipboard
                 if (!copy.Link.ClipboardReady || !CanReceive) issue = ClipboardIssue.Access;
                 else if (copy.Original.Order != currentOrder) issue = ClipboardIssue.NewOrder;
             }
-            notify = copy.Cleared.Task.IsCompletedSuccessfully && copy.Cleared.Task.Result.Current;
             pending = null;
             copy.Cleared.TrySetCanceled();
         }
         ClipboardProtocol.Post(copy.Link, ClipboardProtocol.Declined, copy.Id, issue);
         ClipboardActivity.Record("Receive", ClipboardIssue.Label(issue), 0, ProbeHistory.Clock);
-        if (notify && copy.Test == 0)
-            Common.ShowToolTip("Clipboard transfer did not finish. Copy the item again.", 2500,
-                ToolTipIcon.Warning, Setting.Values.ShowClipNetStatus);
     }
 
     internal static void StopIncomingTest(ID peer)
@@ -181,7 +202,7 @@ internal static partial class Clipboard
     internal static void Incoming(ID peer, int id, byte[] bytes, bool image, string route, double receiveMs)
     {
         var copy = pending;
-        if (copy == null || copy.Link.Peer != peer || copy.Id != id || !copy.Active ||
+        if (copy == null || copy.EmptyOnly || copy.Link.Peer != peer || copy.Id != id || !copy.Active ||
             Interlocked.Exchange(ref copy.Started, 1) != 0) return;
         if (image != copy.Image) { Reject(copy, ClipboardIssue.InvalidFormat); return; }
         _ = Task.Run(async () =>
@@ -189,7 +210,7 @@ internal static partial class Clipboard
             try
             {
                 var stamp = await copy.Cleared.Task.WaitAsync(TimeSpan.FromSeconds(4)).ConfigureAwait(false);
-                if (!copy.Active || !stamp.Current) { Reject(copy, ClipboardIssue.BeforeDecode); return; }
+                if (copy.EmptyOnly || !copy.Active || !stamp.Current) { Reject(copy, ClipboardIssue.BeforeDecode); return; }
                 double now = ProbeHistory.Clock;
                 var receipt = new ReceivedCopy(stamp, peer, now - receiveMs, route, bytes.Length, copy, receiveMs);
                 if (image)

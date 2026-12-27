@@ -15,6 +15,10 @@ internal sealed class ClipboardProtocol
     internal const int Offer = 0x43503203, Empty = 0x43503204, Read = 0x43503205,
         Ready = 0x43503206, Declined = 0x43503207, Abort = 0x43503208;
 
+    internal const int Ordering = 0x43503301, TextOffer = 0x43503302, ImageOffer = 0x43503303,
+        LeaveEmpty = 0x43503304;
+    internal volatile bool Ordered;
+
     private sealed record Notice(int Id, int Test)
     {
         internal readonly TaskCompletionSource<bool> Cleared = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -31,7 +35,9 @@ internal sealed class ClipboardProtocol
     {
         if (!link.AcceptsCopies) return false;
         Interlocked.Exchange(ref notice, new Notice(id, token))?.Cleared.TrySetResult(false);
-        return Post(link, Offer, id, token, image ? 1 : 0);
+        if (token != 0 || !Ordered) return Post(link, Offer, id, token, image ? 1 : 0);
+        long counter = link.Received.Copies.Local((uint)Common.MachineID).Counter;
+        return Post(link, image ? ImageOffer : TextOffer, id, unchecked((int)counter), (int)(counter >> 32));
     }
 
     internal void Stop() => Interlocked.Exchange(ref notice, null)?.Cleared.TrySetResult(false);
@@ -55,6 +61,27 @@ internal sealed class ClipboardProtocol
     {
         if (ClipboardRun.Control(link, data)) return true;
         int id = data.X;
+        if (data.dwFlags == Ordering)
+        {
+            if (!Ordered && id == 1)
+            {
+                link.Received.Copies.Synchronize(((long)data.WheelDelta << 32) | (uint)data.Y);
+                Ordered = true;
+            }
+            return true;
+        }
+        if (data.dwFlags is TextOffer or ImageOffer)
+        {
+            if (Ordered && id > 0)
+                Clipboard.BeginIncoming(link, id, 0, data.dwFlags == ImageOffer,
+                    new ClipboardVersion(((long)data.WheelDelta << 32) | (uint)data.Y, (uint)link.Peer));
+            return true;
+        }
+        if (data.dwFlags == LeaveEmpty)
+        {
+            if (Ordered && id > 0) Clipboard.FinishEmpty(link, id);
+            return true;
+        }
         if (data.dwFlags == Offer)
         {
             if (id > 0 && data.Y >= 0 && data.WheelDelta is 0 or 1) Clipboard.BeginIncoming(link, id, data.Y, data.WheelDelta == 1);

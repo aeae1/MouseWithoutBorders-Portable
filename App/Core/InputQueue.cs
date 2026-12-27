@@ -145,6 +145,7 @@ internal sealed class InputQueue
 // Keep older control packets within the window, but never rewind input.
 internal sealed class PacketWindow
 {
+    internal readonly ClipboardClock Copies = new();
     // 1.1.1 can deliver a down event first on one connection and its up
     // first on the other. Deduplication and held state must have the same scope.
     internal readonly HeldInput Held = new();

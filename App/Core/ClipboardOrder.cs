@@ -76,7 +76,8 @@ internal static partial class Clipboard
     internal static void InvalidateLocalCopy(uint sequence)
     {
         lock (copyGate)
-            if (sequence == GetClipboardSequenceNumber() && !IsOurWrite(sequence)) ClearOldOffer();
+            if (sequence == GetClipboardSequenceNumber() && !IsOurWrite(sequence) &&
+                !(pending is { } incoming && incoming.Active && incoming.Original.Sequence == sequence)) ClearOldOffer();
     }
 
     private static int nextCopyId = Random.Shared.Next(1, int.MaxValue);
@@ -88,7 +89,12 @@ internal static partial class Clipboard
     }
 
     private sealed record Selection(CopyStamp Stamp, int Id, int Characters, int Test, string Request, string Compression,
-        LiteLink[] Modern, LiteLink[] Legacy, double Started);
+        LiteLink[] Modern, LiteLink[] Legacy, double Started)
+    {
+        internal LiteLink[] Deferred { get; init; } = Array.Empty<LiteLink>();
+        internal bool Extended { get; init; }
+        internal int Ticket => Compression == "Optimal" ? -Id : Id;
+    }
     private static Selection preparing;
     private static string testPeer, testRoute, testCompression, testMode;
 
@@ -116,7 +122,7 @@ internal static partial class Clipboard
         {
             SystemClipboard.SetText(text);
             sequence = RecordWrite();
-            ticket = BeginSelection(sequence, text.Length + 3 + TEXT_TYPE_SEP.Length, 0, explicitCopy: true);
+            ticket = BeginSelection(sequence, -1, 0, explicitCopy: true, preflight: true);
         }
         if (ticket == 0) return;
         _ = Task.Run(() =>
@@ -124,10 +130,22 @@ internal static partial class Clipboard
             try
             {
                 double encode = ProbeHistory.Clock;
-                byte[] bytes = CompressText("TXT" + text + TEXT_TYPE_SEP, true);
+                if (!ClipboardTextPolicy.Fits(text.Length, 0, 0))
+                {
+                    AbandonText(sequence, ticket, ClipboardIssue.CaptureLimit);
+                    return;
+                }
+                string wire = ClipboardTextPolicy.Encode(text, null, null);
+                if (BeginText(sequence, wire.StartsWith("MW6", StringComparison.Ordinal) ? -wire.Length : wire.Length, 0) != ticket)
+                    return;
+                byte[] bytes = CompressText(wire, true);
                 PackedText(sequence, ticket, bytes, start, ProbeHistory.Clock - encode, ProbeHistory.Clock);
             }
-            catch (Exception error) { ClipboardActivity.Record("Mini Log", error.GetType().Name, 0, start); }
+            catch (Exception error)
+            {
+                AbandonText(sequence, ticket, ClipboardIssue.CapturePack);
+                ClipboardActivity.Record("Mini Log", error.GetType().Name, 0, start);
+            }
         });
     }
 
@@ -150,19 +168,20 @@ internal static partial class Clipboard
         }, sample, expectedSequence, peer, route, compression, mode, text);
     }
 
-    internal static uint CopyTestImage(Bitmap image, ClipboardSample sample, uint expectedSequence, string peer, string route = "Auto")
+    internal static uint CopyTestImage(Bitmap image, ClipboardSample sample, uint expectedSequence, string peer,
+        string route = "Auto", IntPtr owner = default)
     {
         if (!ClipboardPicture.TrySample(image, out var test) || test != sample) throw new ArgumentException("Invalid image sample.");
-        return WriteTest(() =>
+        if (owner == IntPtr.Zero)
         {
-            var data = new DataObject();
-            data.SetImage(image);
-            SystemClipboard.SetDataObject(data, true, 0, 0);
-        }, sample, expectedSequence, peer, route, "PNG", "Classic");
+            if (Common.MainForm is not { IsHandleCreated: true, IsDisposed: false } form) return 0;
+            owner = form.Handle;
+        }
+        return WriteTest(null, sample, expectedSequence, peer, route, "PNG", "Classic", image: image, owner: owner);
     }
 
     private static uint WriteTest(Action write, ClipboardSample sample, uint expected, string peer, string route, string compression, string mode,
-        string plain = null)
+        string plain = null, Bitmap image = null, IntPtr owner = default)
     {
         // Never let an internal WinForms retry overwrite a newer user copy.
         // A zero expectation means a standalone test, still bound to the
@@ -179,7 +198,13 @@ internal static partial class Clipboard
                 if (attempt == 0) start = ProbeHistory.Clock;
                 try
                 {
-                    if (plain != null && mode is ("Classic" or "Queued") &&
+                    if (image != null)
+                    {
+                        if (!TryWriteBitmap(owner, image, expected, out uint imageSequence) ||
+                            imageSequence != GetClipboardSequenceNumber()) return 0;
+                        testSequence = imageSequence;
+                    }
+                    else if (plain != null && mode is ("Classic" or "Queued") &&
                         Common.MainForm is { IsHandleCreated: true, IsDisposed: false } form)
                     {
                         if (!TryWritePlain(form.Handle, plain, expected, out uint committedSequence) ||
@@ -188,7 +213,7 @@ internal static partial class Clipboard
                     }
                     else
                     {
-                        // A marked comparison, bitmap or isolated test fixture.
+                        // A marked text comparison or isolated test fixture.
                         write();
                         testSequence = GetClipboardSequenceNumber();
                     }
@@ -207,17 +232,92 @@ internal static partial class Clipboard
         }
     }
 
-    // A positive ticket requests fast compression, a negative one optimal.
-    // Returning zero avoids sending stale or reflected selections over IPC.
-    internal static int BeginText(uint sequence, int characters, int sample) =>
-        BeginSelection(sequence, characters, sample);
-
-    private static int BeginSelection(uint sequence, int characters, int sample, bool explicitCopy = false, bool image = false,
-        int imageSize = 0)
+    // Start a clear as soon as the helper recognizes a text selection. No
+    // clipboard content crosses IPC here. Synthetic tests retain their permit.
+    internal static int PrepareText(uint sequence)
     {
         lock (copyGate)
         {
             if (sequence == 0 || sequence != GetClipboardSequenceNumber()) return 0;
+            if (preparing is { Characters: -1 } prior && prior.Stamp.Sequence == sequence && prior.Stamp.Current)
+                return prior.Id;
+            int token = sequence == testSequence ? testToken : 0;
+            int ticket = BeginSelection(sequence, -1, token, preflight: true);
+            return Math.Abs(ticket);
+        }
+    }
+
+    // A positive ticket requests fast compression, a negative one optimal.
+    // Negative lengths flag the alternate framing for literal separators.
+    internal static int BeginText(uint sequence, int characters, int sample)
+    {
+        lock (copyGate)
+        {
+            if (sequence == 0 || sequence != GetClipboardSequenceNumber() || characters == int.MinValue) return 0;
+            bool extended = characters < 0 || characters > ClipboardTextDecoder.MaxCharacters;
+            int length = Math.Abs(characters);
+            if (preparing is { Characters: -1 } first && first.Stamp.Sequence == sequence)
+            {
+                if (!first.Stamp.Current || !CanShare) return 0;
+                if (first.Test != sample || length is <= 0 or > ClipboardTextPolicy.MaxWire)
+                {
+                    AbandonText(sequence, first.Id, first.Test != sample ? ClipboardIssue.Marker : ClipboardIssue.CaptureLimit);
+                    return 0;
+                }
+                // Older receivers have no terminal clear-only message. Delay
+                // their offer until the complete representation is available.
+                var modern = first.Modern;
+                if (!extended && first.Deferred.Length != 0)
+                    modern = modern.Concat(first.Deferred.Where(l => l.Announce(first.Id, sample, false))).ToArray();
+                preparing = first with
+                {
+                    Characters = length, Modern = modern, Extended = extended,
+                    Legacy = extended ? Array.Empty<LiteLink>() : first.Legacy, Deferred = Array.Empty<LiteLink>(),
+                };
+                return first.Ticket;
+            }
+            if (length is <= 0 or > ClipboardTextPolicy.MaxWire) return 0;
+            return BeginSelection(sequence, length, sample, extended: extended);
+        }
+    }
+
+    internal static void AbandonText(uint sequence, int ticket, int stage)
+    {
+        lock (copyGate)
+        {
+            if (sequence == 0 || sequence != GetClipboardSequenceNumber()) return;
+            int test = 0;
+            if (ticket != 0)
+            {
+                if (preparing is not { } active || active.Stamp.Sequence != sequence || !active.Stamp.Current ||
+                    active.Id != ticket || active.Characters == 0) return;
+                test = active.Test;
+                preparing = null;
+                foreach (var link in active.Modern)
+                    if (link.OrderedCopies) ClipboardProtocol.Post(link, ClipboardProtocol.LeaveEmpty, active.Id);
+            }
+            else if (testSequence == sequence && testToken > 0)
+            {
+                test = testToken;
+                testToken = 0;
+                Volatile.Write(ref lastWrite, sequence);
+            }
+            else if (IsOurWrite(sequence) || Published?.Sequence == sequence) return;
+            if (stage == 0) stage = ClipboardIssue.CaptureText;
+            ClipboardActivity.Record("Capture", ClipboardIssue.Label(stage), 0, ProbeHistory.Clock);
+            if (test != 0) ClipboardTrial.Fail(test, ClipboardIssue.Label(stage), stage);
+        }
+    }
+
+    private static int BeginSelection(uint sequence, int characters, int sample, bool explicitCopy = false, bool image = false,
+        int imageSize = 0, bool preflight = false, bool extended = false)
+    {
+        lock (copyGate)
+        {
+            if (sequence == 0 || sequence != GetClipboardSequenceNumber()) return 0;
+            // A delayed helper event for the item *being cleared* must not
+            // supersede the remote winner while the UI is waiting for access.
+            if (pending is { } incoming && incoming.Active && incoming.Original.Sequence == sequence) return 0;
             bool testing = testToken > 0 && sequence == testSequence && !explicitCopy;
             if (testing)
             {
@@ -226,29 +326,32 @@ internal static partial class Clipboard
                 Volatile.Write(ref lastWrite, sequence);
             }
             else if (!explicitCopy && IsOurWrite(sequence)) return 0;
-            if (!CanShare || (!image && (characters <= 0 || characters > ClipboardTextDecoder.MaxCharacters)))
+            if (!CanShare)
             {
                 ClearOldOffer();
                 return 0;
             }
             if (preparing?.Stamp.Sequence == sequence || Published?.Sequence == sequence) return 0;
-            // A synthetic clipboard item cannot be forwarded to another peer
-            // by a reflected clipboard event or an automatic delayed pull.
             if (!testing && sample != 0) return 0;
             var stamp = new CopyStamp(Interlocked.Increment(ref nextOrder), sequence);
             if (!stamp.Claim()) return 0;
+            CancelPending();
             ClearOfferCore();
             var links = Targets();
             if (testing) links = links.Where(l => l.ConnectedName == testPeer && l.AcceptsCopies).Take(1).ToArray();
             int id = NextCopyId(), token = testing ? sample : 0;
-            // PNGs keep their existing thresholds. Large images continue to
-            // be offered on switch. FileDrop never enters this path.
+            // FileDrop never enters this path. Preserve on-switch PNGs.
             bool negotiate = !image || imageSize <= AutomaticLimit;
-            var modern = links.Where(l => negotiate && l.Announce(id, token, image)).ToArray();
-            var legacy = testing ? Array.Empty<LiteLink>() : links.Where(l => !negotiate || !l.ClipboardReady).ToArray();
+            var deferred = preflight && !testing ? links.Where(l => l.AcceptsCopies && !l.OrderedCopies).ToArray()
+                : Array.Empty<LiteLink>();
+            var modern = links.Where(l => negotiate && (!extended || l.OrderedCopies) &&
+                Array.IndexOf(deferred, l) < 0 && l.Announce(id, token, image)).ToArray();
+            var legacy = testing || extended ? Array.Empty<LiteLink>() :
+                links.Where(l => !negotiate || !l.ClipboardReady).ToArray();
             preparing = new Selection(stamp, id, characters, token, testing ? testRoute : "Auto",
-                image ? "PNG" : testing ? testCompression : "Fast", modern, legacy, ProbeHistory.Clock);
-            return preparing.Compression == "Optimal" ? -id : id;
+                image ? "PNG" : testing ? testCompression : "Fast", modern, legacy, ProbeHistory.Clock)
+                { Deferred = deferred, Extended = extended };
+            return preparing.Ticket;
         }
     }
 
@@ -263,7 +366,8 @@ internal static partial class Clipboard
         }
         string text = data.GetString();
         ClipboardTrial.TrySample(text, out var sample);
-        int ticket = BeginText(sequence, text?.Length ?? 0, sample.Token);
+        int ticket = BeginText(sequence, text?.StartsWith("MW6", StringComparison.Ordinal) == true ?
+            -text.Length : text?.Length ?? 0, sample.Token);
         if (ticket == 0) return;
         byte[] packed = CompressText(text, ticket > 0);
         PackedText(sequence, Math.Abs(ticket), packed, start, ProbeHistory.Clock - start, ProbeHistory.Clock);
@@ -282,13 +386,13 @@ internal static partial class Clipboard
         lock (copyGate)
         {
             var selection = preparing;
-            if (selection == null || selection.Id != id || selection.Stamp.Sequence != sequence ||
+            if (selection == null || selection.Characters < 0 || selection.Id != id || selection.Stamp.Sequence != sequence ||
                 !selection.Stamp.Current || !CanShare || bytes is not { Length: > 0 and <= 68 * 1024 * 1024 }) return;
             preparing = null;
             HasSwitchedMachineSinceLastCopy = false;
             var copy = new CopyData(bytes, selection.Characters == 0, null, selection.Characters, sequence)
             {
-                Id = id, Test = selection.Test, Request = selection.Request, Modern = selection.Modern,
+                Id = id, Test = selection.Test, Request = selection.Request, Modern = selection.Modern, Extended = selection.Extended,
             };
             Published = copy;
             string route = copy.Modern.Length > 0 ? copy.FastRoute : copy.Route;

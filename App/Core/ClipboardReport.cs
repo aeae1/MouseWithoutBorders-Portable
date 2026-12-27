@@ -57,10 +57,27 @@ internal static class ClipboardReport
             // Count retry work even if the final readback failed. One row can
             // have retries at both stages, possibly more than once at each.
             report.Append(Invariant($" Retries (total/affected rows) write {g.Sum(t => (long)t.WriteRetries)}/{g.Count(t => t.WriteRetries > 0)}, verify {g.Sum(t => (long)t.VerifyRetries)}/{g.Count(t => t.VerifyRetries > 0)}."));
+            report.Append(Invariant($" Capture retries {g.Sum(t => (long)t.CaptureRetries)}/{g.Count(t => t.CaptureRetries > 0)}."));
             var memory = g.Select(t => t.MemoryMiB).Where(m => m >= 0).ToArray();
             if (memory.Length > 0)
                 report.Append(Invariant($" Sender working set (MiB) first {memory[^1]}, last {memory[0]}, peak {memory.Max()}."));
             report.AppendLine();
+            var frames = g.Where(t => t.Phase == "Image stress").ToArray();
+            if (frames.Length > 0)
+            {
+                report.Append(Invariant($"  Generated 1080p images {frames.Count(Verified)}/{frames.Length} verified."));
+                var objects = frames.Select(t => t.GdiCount).Where(n => n >= 0).ToArray();
+                if (objects.Length > 1)
+                {
+                    int change = objects[0] - objects[^1];
+                    report.Append(Invariant($" Sender GDI objects first {objects[^1]}, last {objects[0]}, change {change}, peak {objects.Max()}."));
+                    // Includes all process windows. Flag a sustained increase for
+                    // review, but do not call it a leak on this evidence alone.
+                    if (objects.Length >= 6 && change >= objects.Length)
+                        report.Append(" Check image resource growth.");
+                }
+                report.AppendLine();
+            }
             var replacements = g.Where(t => t.ReplaceAfterMs >= 0).ToArray();
             if (replacements.Length > 0)
             {
@@ -68,12 +85,19 @@ internal static class ClipboardReport
                 int active = replacements.Count(t => t.ReplacedState == "In flight");
                 int late = replacements.Count(t => t.ReplacedState == "Already ready");
                 report.AppendLine(Invariant($"  Replacements {replacements.Count(Verified)}/{replacements.Length} verified. Before empty {early}, in flight {active}, already ready {late}."));
+                bool stale = replacements.Any(t => t.FailureCode is ClipboardIssue.Mismatch or ClipboardIssue.WrongReadId);
+                string result = stale ? "FAIL" : replacements.All(Verified) ? "PASS" : "Incomplete";
+                report.AppendLine($"  Stale text check after 150 ms  {result}");
             }
         }
         foreach (var g in simulations.GroupBy(r => Direction(r.Direction)).OrderBy(g => g.Key, StringComparer.Ordinal))
         {
             int pass = g.Count(t => t.Status == "Passed");
             report.AppendLine(Invariant($"{g.Key} simulations  {pass}/{g.Count()} passed, {g.Count() - pass} failed."));
+            var replay = g.Where(t => t.Phase is "Delayed clear and replay" or "Copy after remote clear" or
+                "Simultaneous copies" or "Oversize clear and replay" or "Abort after clear").ToArray();
+            if (replay.Length == 5)
+                report.AppendLine($"  Ordering and stale replay simulations  {(replay.All(t => t.Status == "Passed") ? "PASS" : "FAIL")}");
         }
         foreach (var t in simulations.Where(t => t.Status != "Passed").Take(6))
         {
@@ -90,7 +114,7 @@ internal static class ClipboardReport
         {
             report.AppendLine(Invariant($"#{t.Row} {Direction(t.Direction)} {Label(t, false)} repeat {t.Repeat}  {t.PackedBytes} bytes  {Outcome(t)}"));
             report.AppendLine($"Local {Ms(t.LocalWriteMs)}  Notify {Ms(t.NotificationMs)}  Capture {Ms(t.CaptureMs)}  IPC {Ms(t.IpcMs)}  Compress {Ms(t.CompressMs)}  Empty {Ms(t.EmptyMs)}");
-            report.AppendLine(Invariant($"Connect {Ms(t.ConnectMs)}  Send {Ms(t.SendMs)}  Receive {Ms(t.ReceiveMs)}  Decode {Ms(t.DecodeMs)}  Write {Ms(t.WriteMs)}  Ready {Ms(t.Milliseconds)}  Verify {Ms(t.VerifyMs)}  Retries write {t.WriteRetries}, verify {t.VerifyRetries}"));
+            report.AppendLine(Invariant($"Connect {Ms(t.ConnectMs)}  Send {Ms(t.SendMs)}  Receive {Ms(t.ReceiveMs)}  Decode {Ms(t.DecodeMs)}  Write {Ms(t.WriteMs)}  Ready {Ms(t.Milliseconds)}  Verify {Ms(t.VerifyMs)}  Retries write {t.WriteRetries}, verify {t.VerifyRetries}, capture {t.CaptureRetries}"));
             report.AppendLine($"Ping {Ms(t.Ping)}  Jitter {Ms(t.Jitter)}  Queue {Ms(t.QueueMs)}  Recent input {(t.InputActive ? "yes" : "no")}");
         }
 
@@ -172,7 +196,7 @@ internal static class ClipboardReport
     private static string Direction(string value) =>
         value is "A to B" or "B to A" or "PC A" or "PC B" or "Local" ? value : "Unknown";
     private static string Route(string value) =>
-        value is "Inline" or "Persistent" or "Background" or "Auto" or "On switch" ? value : "-";
+        value is "Inline" or "Persistent" or "Background" or "Auto" or "On switch" or "Local" ? value : "-";
 
     private static bool IsEndurance(ClipboardTrial t) =>
         t.Phase == "Endurance" || (t.Group >= 30_000 && t.Phase is "Unicode" or "Burst");
@@ -180,7 +204,7 @@ internal static class ClipboardReport
     private static string Phase(ClipboardTrial t) =>
         t.Phase is "Warmup" or "Capture" or "Crossover" or "Connection" or "Compression" or
             "Large text" or "Images" or "Rapid copy" or "Final check" or "Custom" or "Quick" or "Robustness" or "Endurance" or
-            "Unmarked" or "Burst" or "Boundary" or "Alternating" or "Unicode"
+            "Image stress" or "Unmarked" or "Burst" or "Boundary" or "Alternating" or "Unicode"
             ? t.Phase : "Other";
 
     private static string Mode(ClipboardTrial t) =>

@@ -7,18 +7,18 @@ namespace MouseWithoutBorders.UnitTests.Core;
 [TestClass]
 public sealed class ClipboardStressTests
 {
-    [TestMethod, Timeout(15000)]
+    [TestMethod, Timeout(30000)]
     public void OfflineBatteryVerifiesEachOutcomeAndStopsAtTheExpectedByte()
     {
         var rows = new List<ClipboardStress.Result>();
         ClipboardStress.Run(rows.Add, CancellationToken.None);
         Assert.AreEqual(ClipboardStress.Count, rows.Count);
-        Assert.AreEqual(26, rows.Count);
+        Assert.AreEqual(36, rows.Count);
         foreach (var row in rows)
         {
             Assert.IsTrue(row.Passed, $"{row.Scenario} ({row.Route}) failed with {row.Outcome}");
-            Assert.IsTrue(row.Bytes > 0 && double.IsFinite(row.ElapsedMs) && row.ElapsedMs >= 0);
-            Assert.IsTrue(row.Route is "Inline" or "Persistent" or "Background");
+            Assert.IsTrue((row.Bytes > 0 || row.Route == "Local") && double.IsFinite(row.ElapsedMs) && row.ElapsedMs >= 0);
+            Assert.IsTrue(row.Route is "Inline" or "Persistent" or "Background" or "Local");
             Assert.IsFalse(string.IsNullOrWhiteSpace(row.Outcome));
             Assert.IsFalse(row.Outcome.Contains("MWB-CLIP", StringComparison.Ordinal));
         }
@@ -66,6 +66,12 @@ public sealed class ClipboardStressTests
         int slice = ClipboardInline.Slice;
         Assert.AreEqual(slice, Bytes("Skipped slice"));
         Assert.AreEqual(2 * slice, Bytes("Damaged slice"));
+        Assert.AreEqual(Bytes("Bursts and pauses"), Bytes("Oversize clear and replay"));
+        Assert.IsTrue(Bytes("Abort after clear") > Bytes("Bursts and pauses"));
+        Assert.IsTrue(Bytes("8.8M formatted text") > 0);
+        Assert.AreEqual(0, Bytes("Above formatting allowance"));
+        Assert.AreEqual(0, Bytes("Copy during capture retry"));
+        Assert.IsTrue(results["Simultaneous copies"].Passed);
         int newBody = Bytes("Replace between slices") - 2 * slice;
         Assert.IsTrue(newBody > slice);
         Assert.AreEqual(newBody + slice + 13, Bytes("Drop during a slice"));
