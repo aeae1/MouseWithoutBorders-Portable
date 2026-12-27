@@ -182,9 +182,9 @@ internal static partial class Clipboard
                     if (plain != null && mode is ("Classic" or "Queued") &&
                         Common.MainForm is { IsHandleCreated: true, IsDisposed: false } form)
                     {
-                        if (!TryWritePlain(form.Handle, plain, expected, out uint written) ||
-                            written != GetClipboardSequenceNumber()) return 0;
-                        testSequence = written;
+                        if (!TryWritePlain(form.Handle, plain, expected, out uint committedSequence) ||
+                            committedSequence != GetClipboardSequenceNumber()) return 0;
+                        testSequence = committedSequence;
                     }
                     else
                     {
