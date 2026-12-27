@@ -96,6 +96,13 @@ internal static class Benchmark
     static StreamJsonRpc.IJsonRpcMessageHandler Format(Stream pipe) =>
         new StreamJsonRpc.LengthHeaderMessageHandler(pipe,pipe,new StreamJsonRpc.MessagePackFormatter());
 
+    static Rpc BinaryService(Stream pipe, ClipboardHelper target)
+    {
+        var rpc=new Rpc(Format(pipe));
+        rpc.AddLocalRpcTarget(target);
+        rpc.StartListening();
+        return rpc;
+    }
     static void Helper(string pipe)
     {
         role="helper";
@@ -150,7 +157,7 @@ internal static class Benchmark
             ready.WaitAsync(TimeSpan.FromSeconds(25)).GetAwaiter().GetResult();
             LocalSelection.VerifyClient(server,true);
         }
-        using var service=pipe ? Task.Run(()=>Binary ? Rpc.Attach(Format(server),target) : Rpc.Attach(server,target)).GetAwaiter().GetResult() : null;
+        using var service=pipe ? Task.Run(()=>Binary ? BinaryService(server,target) : Rpc.Attach(server,target)).GetAwaiter().GetResult() : null;
         void Mark(string note)
         {
             child?.StandardInput.WriteLine("mark "+note);
