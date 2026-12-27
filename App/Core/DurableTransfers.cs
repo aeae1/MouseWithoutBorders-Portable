@@ -515,6 +515,7 @@ internal static partial class DurableTransfers
         var token = job.Attempt.Token;
         try
         {
+            TransferLab.NotifyActivity();
             for (int attempt = 0; attempt < 3; attempt++)
             {
                 try { SendAttempt(job, token); return; }
@@ -595,6 +596,7 @@ internal static partial class DurableTransfers
         source.Position = offset; job.Bytes = offset; job.Detail = "";
         SetState(job, "Transferring");
         var clock = Stopwatch.StartNew(); long startedAt = offset;
+        using var pacing = new TransferPacing.FileSender(job.Peer);
         using var payload = new TransferBuffer(job.Length - offset);
         byte[] buffer = payload.Bytes;
         while (offset < job.Length)
@@ -604,7 +606,8 @@ internal static partial class DurableTransfers
             source.ReadExactly(buffer.AsSpan(0, size));
             TransferWire.Write(connection.Output, new TransferMessage { Op = "Chunk", Id = job.Id, Offset = offset,
                 Size = size, Hash = Convert.ToHexString(SHA256.HashData(buffer.AsSpan(0, size))) });
-            TransferPacing.Write(connection.Output, buffer.AsSpan(0, size), token, job.Peer); FileTransferEngine.WritePadding(connection.Output, size);
+            pacing.Write(connection.Output, buffer.AsSpan(0, size), token);
+            FileTransferEngine.WritePadding(connection.Output, size);
             reply = ReadReply(connection.Input);
             if (HandleState(job, reply)) return;
             RequireOk(reply);
@@ -687,11 +690,12 @@ internal static partial class DurableTransfers
     private static void RequireOk(TransferMessage reply)
     { if (reply.Op != "Ok") throw new InvalidDataException(reply.Error ?? "The other PC rejected the transfer operation."); }
 
-    private sealed class Connection : IDisposable
+    internal sealed class Connection : IDisposable
     {
         private readonly TcpClient client;
         private readonly FileTransferSession session;
         private readonly CancellationTokenRegistration registration;
+        internal System.Net.EndPoint Local => client.Client.LocalEndPoint;
         internal Stream Input { get; }
         internal Stream Output { get; }
         internal Connection(string peer, CancellationToken token)
@@ -722,6 +726,12 @@ internal static partial class DurableTransfers
         {
             Initialize(); CheckPolicy(false);
             var message = TransferWire.Read(input);
+            if (message.Op == TransferLab.HelloOp)
+            {
+                socket.SendBufferSize = 256 * 1024;
+                TransferLab.Accept(peer, message, input, output, session, socket.LocalEndPoint);
+                return;
+            }
             if (message.Op == "Hello")
             { TransferWire.Write(output, new TransferMessage { Op = "Ok", Version = Application.ProductVersion, StartOfferSupported = true, SourceInfoSupported = true, QueueSupported = true }); return; }
             if (message.Protocol != 2) throw new InvalidDataException("File transfer versions are incompatible. Update both PCs.");
@@ -788,6 +798,7 @@ internal static partial class DurableTransfers
                 CheckSpace(job); // Admit against already-running reservations atomically.
                 job.Running = true; job.Attempt = CancellationTokenSource.CreateLinkedTokenSource(session.Token);
             }
+            TransferLab.NotifyActivity();
             using var closeOnCancel = job.Attempt.Token.Register(session.Cancel);
             ReceiveFile(job, message.Hash, input, output, job.Attempt.Token);
         }

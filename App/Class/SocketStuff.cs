@@ -1778,6 +1778,8 @@ namespace MouseWithoutBorders.Class
                 byte[] header = TransferHeader.EncodeFile(source.Length, fileName);
                 ecStream.Write(header, 0, header.Length);
                 long reported = 0;
+                TransferLab.NotifyActivity();
+                using var pacing = new TransferPacing.FileSender(peer);
                 FileTransferEngine.CopyExactly(source, ecStream, source.Length, transfer.Token, total =>
                     {
                         LinkMetrics.Transfer((int)(total - reported));
@@ -1788,7 +1790,7 @@ namespace MouseWithoutBorders.Class
                     {
                         if (!Setting.Values.ShareClipboard || !Setting.Values.TransferFile)
                             throw new OperationCanceledException("File sharing was turned off.");
-                        TransferPacing.WaitForBudget(peer, bytes, token);
+                        pacing.Wait(bytes, token);
                     });
                 // Preserve MWB's framing, using a 64-bit file length rather than an overflowing int.
                 FileTransferEngine.WritePadding(ecStream, source.Length);

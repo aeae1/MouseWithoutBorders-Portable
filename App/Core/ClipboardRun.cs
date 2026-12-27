@@ -145,6 +145,7 @@ internal static class ClipboardRun
     {
         if (Active) return;
         session = run;
+        TransferLab.NotifyActivity();
         StopDetail = "";
         Status = "Confirming test settings on both PCs…";
         try { await run.Execute(); }

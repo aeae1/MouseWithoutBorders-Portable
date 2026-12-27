@@ -351,7 +351,7 @@ public sealed class ClipboardTestFormTests
     [DataRow(200, 200)]
     [DataRow(100, 150)]
     [DataRow(100, 200)]
-    public Task MiniLogKeepsBothButtonsVisibleWhenResized(int dpi, int text) => ClipboardTestDesktop.Run(() =>
+    public Task MiniLogKeepsAllButtonsVisibleWhenResized(int dpi, int text) => ClipboardTestDesktop.Run(() =>
     {
         using var font = new Font(SystemFonts.MessageBoxFont!.FontFamily, SystemFonts.MessageBoxFont.SizeInPoints * text / 100f);
         using var log = new MiniLogForm("Connected to LAPTOP\r\nRound trip 5 ms");
@@ -361,7 +361,8 @@ public sealed class ClipboardTestFormTests
         var initial = log.Size;
         var report = log.Controls.OfType<TextBox>().Single();
         var buttons = log.Controls.OfType<Button>().ToArray();
-        Assert.AreEqual(2, buttons.Length);
+        Assert.AreEqual(3, buttons.Length);
+        Assert.AreEqual("Test transfers…", buttons.Single(b => b.Name == "testTransfers").Text.Replace("&", ""));
         log.PerformLayout();
         var original = buttons.Select(b => b.Size).ToArray();
         foreach (var size in new[] { initial, log.MinimumSize, initial })

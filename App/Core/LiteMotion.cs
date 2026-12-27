@@ -65,9 +65,11 @@ internal sealed class LiteMotion : IDisposable
     private readonly Socket udp;
     private readonly MotionCodec sender, receiver;
     private readonly Action<int, MOUSEDATA> deliver;
+    private readonly LiteLink link;
     private readonly IPEndPoint peer;
     private long lastEcho = -5000;
     private readonly ProbeHistory probes = new(750);
+    internal ProbeHistory TransferFeedback => CanReceive ? probes : null;
     internal ProbeHistory.Snapshot Checks(double now) => probes.Read(now);
     private long lastProbe = -5000;
     private volatile bool stopped, connected;
@@ -76,9 +78,10 @@ internal sealed class LiteMotion : IDisposable
     internal bool Ready => CanReceive && Environment.TickCount64 - Interlocked.Read(ref lastEcho) < 950;
     internal int Port { get; }
     internal int RemotePort { get; private set; }
-    internal LiteMotion(Socket tcp, byte[] outbound, byte[] inbound, Action<int, MOUSEDATA> deliver)
+    internal LiteMotion(Socket tcp, byte[] outbound, byte[] inbound, Action<int, MOUSEDATA> deliver, LiteLink link = null)
     {
         this.deliver = deliver;
+        this.link = link;
         // A dual-mode TCP client can report ::ffff:127.0.0.1 while the
         // accepted endpoint is IPv4. Bind UDP in the effective family.
         static IPEndPoint Normalize(IPEndPoint ip) => ip.Address.IsIPv4MappedToIPv6
@@ -127,7 +130,15 @@ internal sealed class LiteMotion : IDisposable
 
     internal bool Move(int epoch, MOUSEDATA m) => Ready && Send(MotionCodec.Position, epoch, m);
 
-    private bool Send(int kind, int epoch, MOUSEDATA point)
+    // Diagnostic probes use the existing encrypted UDP connection and unused
+    // probe coordinates. They never enter the normal readiness calculations.
+    internal void ProbeTransfer(int session, int sequence)
+    {
+        if (Ready) Send(MotionCodec.Probe, sequence,
+            new MOUSEDATA { X = TransferProbes.Request, Y = session }, diagnostic: true);
+    }
+
+    private bool Send(int kind, int epoch, MOUSEDATA point, bool diagnostic = false)
     {
         lock (sender)
         {
@@ -135,7 +146,7 @@ internal sealed class LiteMotion : IDisposable
             Span<byte> bytes = stackalloc byte[MotionCodec.Size];
             sender.Seal(bytes, kind, epoch, point.X, point.Y);
             try { return udp.Send(bytes) == bytes.Length; }
-            catch (SocketException) { Interlocked.Exchange(ref lastEcho, -5000); return false; }
+            catch (SocketException) { if (!diagnostic) Interlocked.Exchange(ref lastEcho, -5000); return false; }
             catch (ObjectDisposedException) { return false; }
         }
     }
@@ -151,7 +162,12 @@ internal sealed class LiteMotion : IDisposable
                 try { size = await udp.ReceiveAsync(buffer.AsMemory(), SocketFlags.None).ConfigureAwait(false); }
                 catch (SocketException) when (!stopped) { await Task.Delay(100).ConfigureAwait(false); continue; }
                 if (Volatile.Read(ref enabled) == 0 || !receiver.Open(buffer.AsSpan(0, size), out int kind, out int epoch, out var point)) continue;
-                if (kind == MotionCodec.Probe) Send(MotionCodec.Echo, epoch, default);
+                if (kind != MotionCodec.Position && point.X == TransferProbes.Request)
+                {
+                    if (TransferProbes.Datagram(link, point.Y, epoch, kind == MotionCodec.Echo))
+                        Send(MotionCodec.Echo, epoch, point, diagnostic: true);
+                }
+                else if (kind == MotionCodec.Probe) Send(MotionCodec.Echo, epoch, default);
                 else if (kind == MotionCodec.Echo)
                 {
                     if (probes.Reply(epoch, ProbeHistory.Clock, out _))

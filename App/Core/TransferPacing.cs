@@ -12,6 +12,7 @@ internal static class TransferPacing
 {
     private const int Slice = 64 * 1024;
     private static readonly Budget Network = new();
+    private static readonly FilePacing Unmeasured = new();
     internal static int Slots => LinkMetrics.Busy ? 1 : 4;
     internal static int Gap(bool busy, int rtt, int jitter, int queued)
     {
@@ -55,44 +56,109 @@ internal static class TransferPacing
 
         // Reserve on the shared link only once the peer can write.
         // A backlogged slow peer cannot reserve a gap in front of a fast one.
-        internal int ReserveShared(int count, long now)
+        internal double SharedDeadline(int count, double now)
         {
             double start = Math.Max(now, shared);
             shared = start + 4.0 * count / Slice;
-            return (int)Math.Ceiling(start - now);
+            return start;
         }
+
+        internal int ReserveShared(int count, long now) => (int)Math.Ceiling(SharedDeadline(count, now) - now);
     }
 
-    internal static void WaitForBudget(string peer, int count, CancellationToken token)
+    private static LiteLink Find(string peer)
     {
-        token.ThrowIfCancellationRequested();
-        if (!LinkMetrics.Busy) return;
-        int gap = 4;
         var links = Common.Sk?.Hub.Active;
         if (links != null)
             foreach (var link in links)
-                if (string.Equals(peer, link.Name, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(peer, link.ConnectedName, StringComparison.OrdinalIgnoreCase) && link.Alive)
+                    return link;
+        return null;
+    }
+
+    // Retain 1.2.8's clipboard policy and the shared adapter limit. The
+    // caller checks for a newer copy before handing us each 64 KiB slice.
+    internal static void WriteClipboard(Stream output, ReadOnlySpan<byte> data, CancellationToken token, string peer)
+    {
+        token.ThrowIfCancellationRequested();
+        if (LinkMetrics.Busy)
+        {
+            var link = Find(peer);
+            int gap = link == null ? 4 : Gap(true, link.Rtt, link.Jitter, link.Delay);
+            int wait;
+            lock (Network) wait = Network.Reserve(peer ?? string.Empty, gap, data.Length, Environment.TickCount64);
+            if (wait > 0 && token.WaitHandle.WaitOne(wait)) token.ThrowIfCancellationRequested();
+            if (LinkMetrics.Busy)
+            {
+                lock (Network) wait = Network.ReserveShared(data.Length, (long)ProbeHistory.Clock);
+                if (wait > 0 && token.WaitHandle.WaitOne(wait)) token.ThrowIfCancellationRequested();
+            }
+        }
+        token.ThrowIfCancellationRequested();
+        output.Write(data);
+        LinkMetrics.Transfer(data.Length);
+    }
+
+    // Each sending worker owns its timer, created only if a wait is needed.
+    // Writers to the same peer reserve from the same connection budget.
+    internal sealed class FileSender(string peer) : IDisposable
+    {
+        private TransferClock clock;
+        private FilePacing last;
+
+        private void Until(double deadline, CancellationToken token)
+        {
+            if (deadline > ProbeHistory.Clock)
+                (clock ??= new TransferClock()).WaitUntil(deadline, token);
+            token.ThrowIfCancellationRequested();
+        }
+
+        internal void Wait(int count, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!LinkMetrics.Busy)
+            {
+                if (last != null)
                 {
-                    gap = Gap(true, link.Rtt, link.Jitter, link.Delay);
-                    break;
+                    lock (Network) last.Idle();
+                    last = null;
                 }
-        int wait;
-        lock (Network) wait = Network.Reserve(peer ?? string.Empty, gap, count, Environment.TickCount64);
-        if (wait > 0 && token.WaitHandle.WaitOne(wait)) token.ThrowIfCancellationRequested();
-        if (!LinkMetrics.Busy) return;
-        lock (Network) wait = Network.ReserveShared(count, Environment.TickCount64);
-        if (wait > 0 && token.WaitHandle.WaitOne(wait)) token.ThrowIfCancellationRequested();
+                return;
+            }
+            var link = Find(peer);
+            int delay = link?.Delay ?? 0;
+            double due;
+            lock (Network)
+            {
+                double now = ProbeHistory.Clock;
+                last = link?.Files ?? Unmeasured;
+                due = link == null ? Unmeasured.Reserve(now, count, 0, null, null)
+                                   : link.ReserveFile(now, count, delay);
+            }
+            Until(due, token);
+            if (!LinkMetrics.Busy) return;
+            lock (Network) due = Network.SharedDeadline(count, ProbeHistory.Clock);
+            Until(due, token);
+        }
+
+        internal void Write(Stream output, ReadOnlySpan<byte> data, CancellationToken token)
+        {
+            while (!data.IsEmpty)
+            {
+                int count = Math.Min(data.Length, Slice);
+                Wait(count, token);
+                output.Write(data[..count]);
+                LinkMetrics.Transfer(count);
+                data = data[count..];
+            }
+        }
+
+        public void Dispose() => clock?.Dispose();
     }
 
     internal static void Write(Stream output, ReadOnlySpan<byte> data, CancellationToken token, string peer = null)
     {
-        while (!data.IsEmpty)
-        {
-            int count = Math.Min(data.Length, Slice);
-            WaitForBudget(peer, count, token);
-            output.Write(data[..count]);
-            LinkMetrics.Transfer(count);
-            data = data[count..];
-        }
+        using var sender = new FileSender(peer);
+        sender.Write(output, data, token);
     }
 }
