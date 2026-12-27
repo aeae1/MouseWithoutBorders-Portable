@@ -23,8 +23,9 @@ public sealed class ClipboardInlineTests
         foreach (int delta in new[] { -1, 0, 1 })
         {
             int length = 4 * 1024 * 1024 + delta;
-            foreach (string request in new[] { "Auto", "Inline" })
-                Assert.AreEqual(delta <= 0 ? "Inline" : "Persistent", Clipboard.NewRoute(length, request));
+            Assert.AreEqual(delta <= 0 ? "Inline" : "Persistent", Clipboard.NewRoute(length, "Inline"));
+            Assert.AreEqual("Persistent", Clipboard.NewRoute(length, "Auto"));
+            Assert.AreEqual(delta <= 0 ? "Inline" : "Persistent", Clipboard.NewRoute(65536 + delta, "Auto"));
             foreach (string request in new[] { "Persistent", "Background" })
                 Assert.AreEqual(request, Clipboard.NewRoute(length, request));
             Assert.AreEqual("Background", Clipboard.RouteFor(length, false, 1));

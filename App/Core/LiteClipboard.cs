@@ -17,8 +17,13 @@ internal static partial class Clipboard
         bytes > AutomaticLimit ? "On switch" :
         (image ? bytes <= InlineLimit : bytes <= InlineTextLimit && characters <= InlineCharacterLimit) ? "Inline" : "Background";
 
-    internal static string NewRoute(int bytes, string requested) =>
-        requested is "Background" or "Persistent" ? requested : bytes <= ClipboardInline.TextLimit ? "Inline" : "Persistent";
+    internal const int AutoInlineBytes = 64 * 1024;
+    internal static string NewRoute(int bytes, string requested) => requested switch
+    {
+        "Background" or "Persistent" => requested,
+        "Inline" when bytes <= ClipboardInline.TextLimit => "Inline", // explicit benchmark
+        _ => bytes <= AutoInlineBytes ? "Inline" : "Persistent",
+    };
 
     internal static bool CanReceive => Setting.Values.ShareClipboard && !Common.RunOnLogonDesktop && !Common.RunOnScrSaverDesktop;
     internal static bool CanShare => Setting.Values.ShareClipboard &&

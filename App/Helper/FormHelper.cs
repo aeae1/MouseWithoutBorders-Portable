@@ -232,7 +232,7 @@ namespace MouseWithoutBorders
         internal static ClipboardMMHelper.SharedContent ReadContent(ref Core.ClipboardCapture details, out IDataObject snapshot)
         {
             snapshot = null;
-            if (details.Mode is "Snapshot" or "Deferred")
+            if (details.Mode is "Snapshot" or "Deferred" or "Queued")
             {
                 double started = Core.ProbeHistory.Clock;
                 snapshot = System.Windows.Forms.Clipboard.GetDataObject();
@@ -276,7 +276,7 @@ namespace MouseWithoutBorders
             {
                 string mode = await helper.CaptureMode(sequence).WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false);
                 if (mode == "Deferred") await System.Threading.Tasks.Task.Delay(3).ConfigureAwait(false);
-                return mode is "Snapshot" or "Deferred" ? mode : "Classic";
+                return mode is "Snapshot" or "Deferred" or "Queued" or "Ignore" ? mode : "Classic";
             }
             catch (Exception ex)
             {
@@ -287,9 +287,10 @@ namespace MouseWithoutBorders
 
         // Return from the clipboard notification before waiting for the controller.
         // Its SetDataObject call may still be completing on the other process's STA.
-        private async System.Threading.Tasks.Task ReadMarkedAsync(uint sequence, Core.ClipboardCapture details, double choiceAt)
+        private async System.Threading.Tasks.Task ReadQueuedAsync(uint sequence, Core.ClipboardCapture details, double choiceAt)
         {
             string mode = await ComparisonModeAsync(remoteClipboardHelper, sequence).ConfigureAwait(false);
+            if (mode == "Ignore") return;
             try
             {
                 _ = BeginInvoke((Action)(() =>
@@ -299,9 +300,17 @@ namespace MouseWithoutBorders
                     {
                         ReadSelection(sequence, details with { Mode = mode, ModeMs = Core.ProbeHistory.Clock - choiceAt });
                     }
-                    catch (System.Runtime.InteropServices.ExternalException ex)
+                    catch (Exception ex) when (ex is System.Runtime.InteropServices.ExternalException
+                        or InvalidOperationException or ArgumentException or System.IO.IOException
+                        or System.Runtime.Serialization.SerializationException or NotSupportedException)
                     {
-                        Debug.WriteLine("Clipboard comparison failed: " + ex.GetType().Name);
+                        // Some third-party clipboard providers expose delayed formats
+                        // that cannot be read through one IDataObject. Keep the
+                        // normal reader and its retries available as a fallback.
+                        if (mode != "Queued" || lastSequence != sequence ||
+                            sequence != Core.Clipboard.GetClipboardSequenceNumber()) return;
+                        try { ReadSelection(sequence, details with { Mode = "Classic" }); }
+                        catch (Exception retry) { Debug.WriteLine("Clipboard unavailable: " + retry.GetType().Name); }
                     }
                 }));
             }
@@ -408,8 +417,11 @@ namespace MouseWithoutBorders
 
                     double choiceAt = Core.ProbeHistory.Clock;
                     var details = new Core.ClipboardCapture("Classic", notifiedAt, choiceAt - notifiedAt);
-                    if (sequence != 0 && Core.ClipboardCapture.HasSnapshotMarker())
-                        _ = ReadMarkedAsync(sequence, details, choiceAt);
+                    // All reads are posted after the notification, including the
+                    // two unmarked comparison arms. The actual clipboard item
+                    // is still inspected on the STA, with its sequence checked.
+                    if (sequence != 0)
+                        _ = ReadQueuedAsync(sequence, details, choiceAt);
                     else
                         ReadSelection(sequence, details with { ModeMs = Core.ProbeHistory.Clock - choiceAt });
                     break;

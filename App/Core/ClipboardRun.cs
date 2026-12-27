@@ -20,9 +20,9 @@ namespace MouseWithoutBorders.Core;
 // reader only dispatches to the form, never waits on clipboard work.
 internal static class ClipboardRun
 {
-    internal const int Hello = 0x43540300, Request = Hello + 1, Accept = Hello + 2,
+    internal const int Hello = 0x43540400, Request = Hello + 1, Accept = Hello + 2,
         Config = Hello + 3, Go = Hello + 4, Cue = Hello + 5, Armed = Hello + 6,
-        Verified = Hello + 7, Ack = Hello + 8, Stop = Hello + 9, Final = Hello + 10,
+        Verified = Hello + 7, Ack = Hello + 8, Stop = Hello + 9, Final = Hello + 10, Skip = Hello + 11,
         Row = Hello + 16, Simulation = Row + ClipboardMeasurements.Count / 2, Last = Simulation + 31;
 
     private static volatile Control window;
@@ -31,6 +31,27 @@ internal static class ClipboardRun
     private static LiteLink partner;
     private static double seen, sent;
     private static Session session;
+    internal static string Role { get; private set; } = "";
+    internal static string StopDetail { get; private set; } = "";
+    private sealed record Checkpoint(int Seed, int Kind, int Next, bool Starter, ID Peer, int OtherNonce,
+        ClipboardAutosave Log);
+    private static Checkpoint checkpoint;
+    internal static bool CanResume => !Active && Connected && checkpoint is { Starter: true } saved &&
+        saved.Peer == partner.Peer && saved.OtherNonce == partnerNonce;
+
+    internal static void Resume()
+    {
+        if (!CanResume) return;
+        var saved = checkpoint;
+        var plan = ClipboardPlan.Decode(saved.Kind, 0, 0);
+        if (plan?.Checkpointed == true)
+            Launch(new Session(Random.Shared.Next(1, int.MaxValue), partner, plan, saved));
+    }
+
+    private enum Stage { Pairing, Arm, Generate, Capture, Send, Receive, Verify, Results, Confirm, Simulate, Backup }
+    private static string StopText(int step, int code, int stage) =>
+        $"Step {Math.Clamp(step, 0, ClipboardTrial.Capacity)} · {(Stage)Math.Clamp(stage, 0, (int)Stage.Backup)} · " +
+        (ClipboardIssue.Label(code) is { Length: > 0 } label ? label : "Stopped");
     internal static bool Active => session != null;
     internal static int Progress { get; private set; }
     internal static int Maximum { get; private set; }
@@ -65,7 +86,7 @@ internal static class ClipboardRun
         double now = ProbeHistory.Clock;
         var peer = OnlyPeer();
         if (session != null && (peer != session.Link || !Connected))
-            session.Interrupt("Stopped because the test connection changed.");
+            session.Interrupt("Stopped because the test connection changed.", issue: ClipboardIssue.Connection);
         if (peer != null && now - sent >= 1000)
         {
             sent = now;
@@ -89,7 +110,8 @@ internal static class ClipboardRun
     {
         if (Active) return;
         ClipboardTrial.Clear();
-        Status = "";
+        checkpoint = null;
+        Role = StopDetail = Status = "";
         Progress = Maximum = 0;
     }
 
@@ -108,23 +130,30 @@ internal static class ClipboardRun
     {
         if (Active) return;
         session = run;
+        StopDetail = "";
         Status = "Confirming test settings on both PCs…";
         try { await run.Execute(); }
         catch (Exception ex)
         {
-            string reason = run.Reason ?? (ex is TimeoutException ? "Timed out waiting for the other PC." :
-                ex is OutOfMemoryException ? "Insufficient memory." : "Test stopped (" + ex.GetType().Name + ").");
-            run.Interrupt(reason);
-            if (window != null) Status = $"{reason} Completed {Progress} of {Maximum}. Partial results can be exported.";
+            int code = ex switch
+            {
+                TimeoutException => ClipboardIssue.Timeout,
+                OutOfMemoryException => ClipboardIssue.Memory,
+                System.Runtime.InteropServices.ExternalException => ClipboardIssue.Busy,
+                _ => ClipboardIssue.Protocol,
+            };
+            run.Interrupt(ClipboardIssue.Label(code), issue: code);
+            if (window != null) Status = $"{StopDetail}. Completed {Progress} of {Maximum}. Partial results can be copied.";
         }
         finally
         {
+            await run.FinalSave();
             run.Dispose();
             if (session == run) session = null;
         }
     }
 
-    internal static void Cancel() => session?.Interrupt("Canceled.");
+    internal static void Cancel() => session?.Interrupt("Canceled.", issue: ClipboardIssue.Cancel);
     internal static ClipboardTrial Describe(ClipboardTrial t) =>
         session is { Sending: true } s && t.Token == s.Sample.Token ? s.Label(t) : t;
 
@@ -163,7 +192,7 @@ internal static class ClipboardRun
         {
             var sole = OnlyPeer();
             if (sole == null || sole.Peer != link.Peer) return;
-            if (session != null && data.X != partnerNonce) session.Interrupt("The other tester closed or restarted.");
+            if (session != null && data.X != partnerNonce) session.Interrupt("The other tester closed or restarted.", issue: ClipboardIssue.Connection);
             bool reply = data.X > 0 && data.X != partnerNonce;
             partner = sole;
             partnerNonce = data.X;
@@ -184,11 +213,12 @@ internal static class ClipboardRun
         }
         var run = session;
         if (run == null || run.Id != data.X || run.Link.Peer != link.Peer) return;
-        if (data.dwFlags == Stop) run.Interrupt("The other PC stopped the test.", false);
+        if (data.dwFlags == Stop) run.RemoteStop(data);
+        else if (data.dwFlags == Skip) run.SkipIncoming(data);
         else if (!run.Messages.Writer.TryWrite(data)) run.Interrupt("Test control queue overflow.");
     }
 
-    private sealed class Session(int id, LiteLink link, ClipboardPlan recipe) : IDisposable
+    private sealed class Session(int id, LiteLink link, ClipboardPlan recipe, Checkpoint prior = null) : IDisposable
     {
         internal readonly int Id = id;
         internal readonly LiteLink Link = link;
@@ -206,7 +236,11 @@ internal static class ClipboardRun
         private int precursor;
         private Step Step => plan.At(index);
         private string Direction => plan.Reverse(index) ? "B to A" : "A to B";
-        private int Key => ClipboardPlan.RowId(Id, index);
+        private int seed = id, startAt, failures, consecutive, skipped;
+        private ClipboardAutosave backup;
+        private Stage stage = Stage.Pairing;
+        private int Key => ClipboardPlan.RowId(seed, index);
+        private int CurrentStep => plan == null ? 0 : Math.Min(index + 1, plan.Total);
         private double replaceElapsed = -1;
         private string priorState = "";
 
@@ -217,11 +251,36 @@ internal static class ClipboardRun
             Messages.Writer.TryComplete();
         }
 
-        internal void Interrupt(string reason, bool notify = true)
+        internal void RemoteStop(MOUSEDATA data)
+        {
+            if (Reason != null) return;
+            int code = data.WheelDelta >> 8;
+            StopDetail = "Peer " + StopText(data.Y, code, data.WheelDelta & 255);
+            Interrupt("Peer stopped", false, code);
+        }
+
+        internal void SkipIncoming(MOUSEDATA data)
+        {
+            if (data.Y != index || !Receiving || !ClipboardIssue.Recoverable(data.WheelDelta) ||
+                Delivery == null || Delivery.Task.IsCompleted)
+            {
+                Interrupt("Unsafe skip");
+                return;
+            }
+            skipped = data.WheelDelta;
+            Clipboard.StopIncomingTest(Link.Peer);
+            Delivery.TrySetResult(0);
+        }
+
+        internal void Interrupt(string reason, bool notify = true, int issue = ClipboardIssue.Protocol)
         {
             if (Reason != null) return;
             Reason = reason;
-            if (notify) ClipboardProtocol.Post(Link, Stop, Id);
+            if (notify)
+            {
+                StopDetail = StopText(CurrentStep, issue, (int)stage);
+                ClipboardProtocol.Post(Link, Stop, Id, CurrentStep, (issue << 8) | (int)stage);
+            }
             if (Sending)
             {
                 ClipboardTrial.Cancel(Sample.Token);
@@ -238,15 +297,15 @@ internal static class ClipboardRun
             Compression = Step.Compression, ReplaceAfterMs = Step.ReplaceMs,
             FirstRoute = Step.ReplaceMs >= 0 ? Step.Route : "", ReplacedState = priorState,
             ReplacementMs = replaceElapsed, Ping = Link.Rtt, Jitter = Link.Jitter, QueueMs = Link.Delay,
-            InputActive = LinkMetrics.Busy,
+            InputActive = LinkMetrics.Busy, MemoryMiB = (int)(Environment.WorkingSet >> 20),
         };
 
         private void Check()
         {
             Token.ThrowIfCancellationRequested();
             if (Sequence == 0 || Sequence != Clipboard.GetClipboardSequenceNumber())
-                Interrupt("Clipboard changed. Your newer copy was left in place.");
-            else if (!Connected || Link != partner) Interrupt("Connection changed.");
+                Interrupt("Clipboard changed. Your newer copy was left in place.", issue: ClipboardIssue.Changed);
+            else if (!Connected || Link != partner) Interrupt("Connection changed.", issue: ClipboardIssue.Connection);
             Token.ThrowIfCancellationRequested();
         }
 
@@ -271,17 +330,60 @@ internal static class ClipboardRun
             {
                 Send(Request, partnerNonce, nonce);
                 await Next(Accept, nonce);
-                Send(Config, plan.Kind << 24 | plan.Options, plan.Size);
-                await Next(Go, plan.Transfers);
+                if (prior == null)
+                    Send(Config, plan.Kind << 24 | plan.Options, plan.Size);
+                else
+                {
+                    seed = prior.Seed;
+                    startAt = prior.Next;
+                    Send(Config, (plan.Kind | 64) << 24 | startAt, seed);
+                }
+                var go = await Next(Go, plan.Transfers);
+                if (prior != null)
+                {
+                    if (go.WheelDelta < 0 || go.WheelDelta > startAt || startAt - go.WheelDelta > 1)
+                        throw new InvalidOperationException("Checkpoints differ.");
+                    startAt = go.WheelDelta;
+                }
             }
             else
             {
                 Send(Accept, partnerNonce);
                 var config = await Next(Config);
-                plan = ClipboardPlan.Decode(config.Y >> 24, config.Y & 0xFFFFFF, config.WheelDelta)
-                    ?? throw new InvalidOperationException("Invalid recipe.");
-                Send(Go, plan.Transfers);
+                int kind = config.Y >> 24, options = config.Y & 0xFFFFFF;
+                if ((kind & 64) != 0)
+                {
+                    var saved = checkpoint;
+                    // A fresh session ID protects against stale control messages.
+                    // Keep the sample seed and replay at most the disputed step.
+                    if (saved == null || saved.Starter || saved.Peer != Link.Peer ||
+                        saved.OtherNonce != partnerNonce || saved.Kind != (kind & ~64) ||
+                        saved.Seed != config.WheelDelta || Math.Abs(options - saved.Next) > 1)
+                        throw new InvalidOperationException("Checkpoint unavailable.");
+                    seed = saved.Seed;
+                    startAt = Math.Min(saved.Next, options);
+                    plan = ClipboardPlan.Decode(saved.Kind, 0, 0);
+                }
+                else
+                    plan = ClipboardPlan.Decode(kind, options, config.WheelDelta);
+                if (plan == null) throw new InvalidOperationException("Invalid recipe.");
+                Send(Go, plan.Transfers, startAt);
             }
+        }
+
+        private void SavePosition()
+        {
+            if (plan.Checkpointed)
+                checkpoint = new(seed, plan.Kind, Math.Min(Progress, plan.Transfers), initiator, Link.Peer, partnerNonce, backup);
+        }
+
+        internal async Task FinalSave()
+        {
+            if (backup == null || !ClipboardTrial.Open) return;
+            bool ok;
+            try { ok = await backup.SaveAsync(ClipboardTrial.Snapshot()); }
+            catch (Exception) { ok = false; }
+            if (window != null) Status += ok ? " CSV saved in Clipboard-tests." : " Auto-save failed. Use Copy results.";
         }
 
         internal async Task Execute()
@@ -289,15 +391,27 @@ internal static class ClipboardRun
             Check();
             await Handshake();
             Check();
-            if (plan.Kind != ClipboardPlan.Custom) ClipboardTrial.Clear();
-            Progress = 0;
+            Role = initiator ? "A" : "B";
+            if (seed != Id || prior != null)
+            {
+                ClipboardTrial.TrimAfter(startAt);
+                failures = ClipboardTrial.Snapshot().Count(t => t.Validation == "Failed");
+                backup = checkpoint?.Log;
+            }
+            else if (plan.Kind != ClipboardPlan.Custom) ClipboardTrial.Clear();
+            if (plan.Kind is ClipboardPlan.Endure or ClipboardPlan.All) backup ??= new ClipboardAutosave();
+            checkpoint = null;
+            Progress = startAt;
             Maximum = plan.Total;
+            SavePosition();
             double start = ProbeHistory.Clock;
-            for (index = 0; index < plan.Transfers; index++)
+            for (index = startAt; index < plan.Transfers; index++)
             {
                 Check();
-                Sample = new(ClipboardPlan.SampleId(Id, Step.Group), Step.Characters, Step.Pattern);
-                precursor = Step.ReplaceMs < 0 ? 0 : ClipboardPlan.SampleId(Id, 10000 + Step.Group);
+                stage = Stage.Arm;
+                skipped = 0;
+                Sample = new(ClipboardPlan.SampleId(seed, Step.Group), Step.Characters, Step.Pattern, Step.Unicode);
+                precursor = Step.ReplaceMs < 0 ? 0 : ClipboardPlan.SampleId(seed, 10000 + Step.Group);
                 priorState = "";
                 replaceElapsed = -1;
                 Sending = initiator != plan.Reverse(index);
@@ -306,9 +420,22 @@ internal static class ClipboardRun
                 else await ReceiveSample();
                 Sending = Receiving = false;
                 Progress = index + 1;
+                if (skipped > 0) { failures++; consecutive++; } else consecutive = 0;
+                SavePosition();
+                if (consecutive >= 3)
+                {
+                    Interrupt("Too many failures", issue: ClipboardIssue.Repeated);
+                    Token.ThrowIfCancellationRequested();
+                }
+                if (backup != null && Progress % 500 == 0 && Progress < plan.Transfers)
+                {
+                    stage = Stage.Backup;
+                    await backup.SaveAsync(ClipboardTrial.Snapshot());
+                }
             }
-            if (plan.Both)
+            if (plan.Simulations)
             {
+                stage = Stage.Simulate;
                 Status = "Running local simulations of slow reads and interrupted transfers…";
                 var results = await Task.Run(() =>
                 {
@@ -317,11 +444,11 @@ internal static class ClipboardRun
                     return list;
                 }, Token);
                 Check();
-                int failures = 0;
+                int simulationFailures = 0;
                 void Store(ClipboardStress.Result result, bool fromA)
                 {
-                    if (!result.Passed) failures++;
-                    ClipboardTrial.Store(new ClipboardTrial(ClipboardPlan.RowId(Id, Progress), result.Bytes,
+                    if (!result.Passed) simulationFailures++;
+                    ClipboardTrial.Store(new ClipboardTrial(ClipboardPlan.RowId(seed, Progress), result.Bytes,
                         7, 0, result.Route, result.Passed ? "Passed" : "Failed", -1)
                     {
                         Direction = fromA ? "PC A" : "PC B", Phase = result.Scenario, Mode = "", Row = Progress + 1,
@@ -341,17 +468,19 @@ internal static class ClipboardRun
                     Store(initiator ? results[i] : remote, true);
                     Store(initiator ? remote : results[i], false);
                 }
-                Send(Final, failures);
-                await Next(Final, failures, 60);
-                Status = $"{plan.Transfers} transfers verified both ways. {results.Count} simulations per PC, {failures} failures. Export CSV on this PC.";
+                Send(Final, failures + simulationFailures);
+                await Next(Final, failures + simulationFailures, 60);
+                Status = $"{plan.Transfers - failures} of {plan.Transfers} transfers verified. {results.Count} simulations per PC, {simulationFailures} failed. Copy results or export CSV.";
             }
-            else Status = $"{Progress} of {Maximum} verified. Export CSV on this PC.";
+            else Status = $"{Progress - failures} of {Maximum} verified. Copy results or export CSV.";
+            checkpoint = null;
         }
 
         private async Task SendSample()
         {
             Send(Cue, index, Sample.Token);
             await Next(Armed, index);
+            stage = Stage.Generate;
             if (Sample.Pattern >= 3)
             {
                 using var image = await Task.Run(() => ClipboardPicture.Generate(Sample), Token);
@@ -367,34 +496,63 @@ internal static class ClipboardRun
                     precursor > 0 ? "Inline" : Step.Route, Step.Compression, Step.Mode);
             }
             Check();
+            stage = Stage.Capture;
             double start = ProbeHistory.Clock;
             ClipboardTrial trial;
             while (true)
             {
                 Check();
                 trial = ClipboardTrial.Find(Key);
-                if (trial == null || (!trial.Pending && trial.Milliseconds < 0))
+                if (trial == null) throw new InvalidOperationException("Missing result.");
+                stage = trial.PackedBytes <= 0 ? Stage.Capture : Stage.Send;
+                if (!trial.Pending && trial.Milliseconds >= 0 && trial.SendMs >= 0) break;
+                bool expired = ProbeHistory.Clock - start > (trial.PackedBytes == 0 ? 30000 : 61000);
+                if ((!trial.Pending && trial.Milliseconds < 0) || expired)
                 {
-                    Interrupt($"Stopped at step {index + 1}. {trial?.Status ?? "Result unavailable"}.");
-                    Token.ThrowIfCancellationRequested();
+                    if (trial.Milliseconds >= 0) throw new TimeoutException();
+                    int issue = trial.FailureCode != 0 ? trial.FailureCode :
+                        trial.PackedBytes == 0 ? ClipboardIssue.Helper : ClipboardIssue.Receipt;
+                    ClipboardTrial.Cancel(Sample.Token);
+                    Check();
+                    trial = trial.FailedResult(issue);
+                    if (Array.IndexOf(ClipboardBattery.Routes, trial.Route) < 0)
+                        trial = trial with { Route = Step.Route };
+                    ClipboardTrial.Store(trial);
+                    if (!ClipboardIssue.Recoverable(issue))
+                    {
+                        Interrupt("Unrecoverable copy failure", issue: issue);
+                        Token.ThrowIfCancellationRequested();
+                    }
+                    // Resolve only a clearly missing copy. Never replay a
+                    // transfer or continue if either clipboard has changed.
+                    skipped = issue;
+                    Send(Skip, index, issue);
+                    await SendResult(trial);
+                    return;
                 }
-                if (!trial.Pending && trial.SendMs >= 0) break;
-                if (ProbeHistory.Clock - start > 61000) throw new TimeoutException();
                 await Task.Delay(15, Token);
             }
+            stage = Stage.Verify;
             var verification = await Next(Verified, index, 30);
             Check();
             if (verification.WheelDelta < 0)
             {
-                ClipboardTrial.Store(trial with { Validation = "Failed", Status = "Content mismatch" });
-                Interrupt($"Verification failed at step {index + 1}.");
+                ClipboardTrial.Store(trial.FailedResult(ClipboardIssue.Mismatch));
+                Interrupt("Verification failed.", issue: ClipboardIssue.Mismatch);
                 Token.ThrowIfCancellationRequested();
             }
             trial = trial with { VerifyMs = ClipboardMeasurements.Ms(verification.WheelDelta),
                 Validation = "Verified", Status = "Received" };
             ClipboardTrial.Store(trial);
+            await SendResult(trial);
+        }
+
+        private async Task SendResult(ClipboardTrial trial)
+        {
+            stage = Stage.Results;
             var data = ClipboardMeasurements.Pack(trial);
             for (int j = 0; j < data.Length; j += 2) Send(Row + j / 2, data[j], data[j + 1]);
+            stage = Stage.Confirm;
             await Next(Ack, index);
         }
 
@@ -405,7 +563,9 @@ internal static class ClipboardRun
             Check();
             double start = ProbeHistory.Clock;
             Sequence = Clipboard.CopyTestText(generated, first, Sequence, Link.ConnectedName, Step.Route);
-            while (true)
+            // The Burst phase may supersede its precursor even before the
+            // helper has captured it. Rapid copy deliberately waits for Empty.
+            while (Step.Phase != "Burst")
             {
                 Check();
                 var old = ClipboardTrial.Find(precursor);
@@ -415,7 +575,9 @@ internal static class ClipboardRun
             }
             if (Step.ReplaceMs > 0) await Task.Delay(Step.ReplaceMs, Token);
             Check();
-            priorState = ClipboardTrial.Find(precursor)?.Milliseconds >= 0 ? "Already ready" : "In flight";
+            var previous = ClipboardTrial.Find(precursor);
+            priorState = previous?.Milliseconds >= 0 ? "Already ready" :
+                previous?.EmptyMs >= 0 ? "In flight" : "Before empty";
             replaceElapsed = ProbeHistory.Clock - start;
             ClipboardTrial.Remove(precursor);
         }
@@ -427,18 +589,28 @@ internal static class ClipboardRun
             Check();
             Delivery = new(TaskCreationOptions.RunContinuationsAsynchronously);
             Receiving = true;
-            Clipboard.ArmIncomingTest(Link.Peer, Sample, precursor, Sequence);
+            stage = Stage.Receive;
+            Clipboard.ArmIncomingTest(Link.Peer, Sample, precursor, Sequence, Step.Phase == "Burst");
             Send(Armed, index);
             var written = await Delivery.Task.WaitAsync(TimeSpan.FromSeconds(90), Token);
             Receiving = false;
             Check();
-            double start = ProbeHistory.Clock;
-            bool verified = written == Sequence && await Verify();
-            int verifyUs = ClipboardProtocol.Micros(ProbeHistory.Clock - start);
-            if (precursor != 0) await Task.Delay(150, Token);
-            Check();
-            Send(Verified, index, verified ? verifyUs : -1);
-            if (!verified) throw new InvalidOperationException("Test sample mismatch.");
+            if (skipped == 0)
+            {
+                stage = Stage.Verify;
+                double start = ProbeHistory.Clock;
+                bool verified = written == Sequence && await Verify();
+                int verifyUs = ClipboardProtocol.Micros(ProbeHistory.Clock - start);
+                if (precursor != 0) await Task.Delay(150, Token);
+                Check();
+                Send(Verified, index, verified ? verifyUs : -1);
+                if (!verified)
+                {
+                    Interrupt("Verification failed.", issue: ClipboardIssue.Mismatch);
+                    Token.ThrowIfCancellationRequested();
+                }
+            }
+            stage = Stage.Results;
             var data = new int[ClipboardMeasurements.Count];
             for (int j = 0; j < data.Length; j += 2)
             {
@@ -448,7 +620,8 @@ internal static class ClipboardRun
             }
             Check();
             var blank = Label(new ClipboardTrial(Key, Sample.Characters, Sample.Pattern, 0, "", "", -1));
-            ClipboardTrial.Store(ClipboardMeasurements.Unpack(blank, data));
+            ClipboardTrial.Store(ClipboardMeasurements.Unpack(blank, data, skipped));
+            stage = Stage.Confirm;
             Send(Ack, index);
             Delivery = null;
         }

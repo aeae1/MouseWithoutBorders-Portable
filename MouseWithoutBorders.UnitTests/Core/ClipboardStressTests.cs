@@ -13,7 +13,7 @@ public sealed class ClipboardStressTests
         var rows = new List<ClipboardStress.Result>();
         ClipboardStress.Run(rows.Add, CancellationToken.None);
         Assert.AreEqual(ClipboardStress.Count, rows.Count);
-        Assert.AreEqual(19, rows.Count);
+        Assert.AreEqual(26, rows.Count);
         foreach (var row in rows)
         {
             Assert.IsTrue(row.Passed, $"{row.Scenario} ({row.Route}) failed with {row.Outcome}");
@@ -45,6 +45,13 @@ public sealed class ClipboardStressTests
         Assert.IsTrue(frame > 3 * 64 * 1024);
         Assert.IsTrue(results["256 KiB/s limit"].ElapsedMs >= frame * 1000.0 / (256 * 1024) - 50);
         Assert.AreEqual(frame, Bytes("One-shot short reads"));
+        Assert.AreEqual(frame, Bytes("Local copy at final byte"));
+        Assert.AreEqual(Bytes("Bursts and pauses"), Bytes("Busy clipboard"));
+        Assert.AreEqual(Bytes("Bursts and pauses"), Bytes("Local copy during retry"));
+        Assert.IsTrue(Bytes("Rich Unicode snapshot") <= 65536);
+        Assert.AreEqual(65536, Bytes("65,535 packed bytes"));
+        Assert.AreEqual(65536, Bytes("65,536 packed bytes"));
+        Assert.IsTrue(Bytes("65,537 packed bytes") > 65537);
         Assert.AreEqual(frame, Bytes("Invalid padding"));
         Assert.AreEqual(frame - 1, Bytes("Missing final byte"));
         Assert.AreEqual(frame + Package.PACKAGE_SIZE, Bytes("Lost reply and replay"));

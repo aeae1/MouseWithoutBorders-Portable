@@ -17,6 +17,7 @@ internal static class ClipboardStress
     {
         Normal, Bursts, Limited, Drop, Replace, Disable, Corrupt, Order, Reuse,
         Cancel, Late, Padding, Truncate, File, Duplicate, WrongReply, BadControl,
+        Opposing, Busy, BusyChanged, Rich, Below, Exact, Above,
     }
 
     private sealed record Scenario(string Name, string Route, Mode Mode, string Outcome);
@@ -41,6 +42,13 @@ internal static class ClipboardStress
         new("Lost reply and replay", "Persistent", Mode.Duplicate, "Exactly one delivery"),
         new("Wrong reply ID", "Persistent", Mode.WrongReply, "No payload sent"),
         new("One-shot short reads", "Background", Mode.Bursts, "One copy, then closed"),
+        new("Local copy at final byte", "Persistent", Mode.Opposing, "Local selection kept"),
+        new("Busy clipboard", "Inline", Mode.Busy, "Retry delivered once"),
+        new("Local copy during retry", "Inline", Mode.BusyChanged, "Stale retry skipped"),
+        new("Rich Unicode snapshot", "Inline", Mode.Rich, "Text, RTF and HTML matched"),
+        new("65,535 packed bytes", "Inline", Mode.Below, "Inline data matched"),
+        new("65,536 packed bytes", "Inline", Mode.Exact, "Inline data matched"),
+        new("65,537 packed bytes", "Persistent", Mode.Above, "Persistent data matched"),
     ];
 
     internal static int Count => Plan.Length;
@@ -101,6 +109,32 @@ internal static class ClipboardStress
             Id = id;
             Text = "TXT" + new ClipboardSample(id, characters, 1).Generate() + Clipboard.TEXT_TYPE_SEP;
             Packed = Clipboard.CompressText(Text, fast: true);
+        }
+
+        internal Sample(int id, string text, byte[] packed) => (Id, Text, Packed) = (id, text, packed);
+
+        // Stored DEFLATE blocks give exact sizes independent of the compressor.
+        // The optional empty block keeps the UTF-16 body an even length.
+        internal static Sample Boundary(int length)
+        {
+            int blocks = length % 2 == 0 ? 2 : 1;
+            int characters = (length - blocks * 5) / 2 - 3 - Clipboard.TEXT_TYPE_SEP.Length;
+            string text = "TXT" + new ClipboardSample(47, characters, 1).Generate() + Clipboard.TEXT_TYPE_SEP;
+            byte[] raw = System.Text.Encoding.Unicode.GetBytes(text);
+            byte[] packed = new byte[length];
+            int offset = 0;
+            for (int i = 0; i < blocks; ++i)
+            {
+                bool last = i == blocks - 1;
+                ushort count = checked((ushort)(last ? raw.Length : 0));
+                packed[offset++] = (byte)(last ? 1 : 0);
+                BinaryPrimitives.WriteUInt16LittleEndian(packed.AsSpan(offset), count);
+                BinaryPrimitives.WriteUInt16LittleEndian(packed.AsSpan(offset + 2), unchecked((ushort)~count));
+                offset += 4;
+            }
+            Require(raw.Length + offset == length);
+            raw.CopyTo(packed, offset);
+            return new Sample(47, text, packed);
         }
     }
 
@@ -172,6 +206,20 @@ internal static class ClipboardStress
         {
             current = first;
             var mode = scenario.Mode;
+            if (mode is Mode.Below or Mode.Exact or Mode.Above)
+            {
+                Boundary(scenario);
+                return;
+            }
+            if (mode is Mode.Rich or Mode.Busy or Mode.BusyChanged)
+            {
+                Isolated(() =>
+                {
+                    if (mode == Mode.Rich) RichSnapshot();
+                    else Contention(mode);
+                });
+                return;
+            }
             if (scenario.Route == "Inline") Inline(mode);
             else Channel(mode, scenario.Route == "Persistent");
             switch (mode)
@@ -189,6 +237,78 @@ internal static class ClipboardStress
                     Require(delivered == 0);
                     break;
             }
+        }
+
+        private void Boundary(Scenario scenario)
+        {
+            int length = scenario.Mode switch { Mode.Below => 65535, Mode.Exact => 65536, _ => 65537 };
+            var sample = current = Sample.Boundary(length);
+            Require(Clipboard.NewRoute(sample.Packed.Length, "Auto") == scenario.Route);
+            if (scenario.Route == "Inline") Slices(Reader(), sample, Mode.Normal);
+            else
+            {
+                using var input = new Feed(Frame(sample, true, Mode.Normal), token, Mode.Normal, count => Bytes += count);
+                using var replies = new MemoryStream();
+                Require(ClipboardChannel.ReceiveOne(input, replies, id => current?.Id == id,
+                    (id, data, image, route, _) => Accept(id, data, image, route, "Persistent")));
+                Require(input.Position == input.Length && replies.Length == 2 * Package.PACKAGE_SIZE);
+            }
+            Require(delivered == 1 && lastId == sample.Id);
+        }
+
+        // Retry pumps messages. Keep that pump and the synthetic DataObject
+        // on a dedicated STA with no application windows or real clipboard.
+        private static void Isolated(Action action)
+        {
+            Exception failure = null;
+            var worker = new System.Threading.Thread(() =>
+            {
+                try { action(); }
+                catch (Exception error) { failure = error; }
+            }) { IsBackground = true };
+            worker.SetApartmentState(ApartmentState.STA);
+            worker.Start();
+            if (!worker.Join(5000)) throw new TimeoutException();
+            if (failure != null) throw failure;
+        }
+
+        private void RichSnapshot()
+        {
+            var source = new System.Windows.Forms.DataObject();
+            string plain = new ClipboardSample(46, 4097, 1, true).Generate();
+            const string rtf = @"{\rtf1\ansi\b Test}";
+            const string html = "<html><b>日本語</b></html>";
+            source.SetData(System.Windows.Forms.DataFormats.UnicodeText, false, plain);
+            source.SetData(System.Windows.Forms.DataFormats.Rtf, false, rtf);
+            source.SetData(System.Windows.Forms.DataFormats.Html, false, html);
+            var capture = new ClipboardCapture("Snapshot", ProbeHistory.Clock);
+            string text = FormHelper.GetClipboardText(source, ref capture);
+            string sep = Clipboard.TEXT_TYPE_SEP;
+            Require(text == $"TXT{plain}{sep}RTF{rtf}{sep}HTM{html}{sep}");
+            var sample = current = new Sample(46, text, Clipboard.CompressText(text, fast: true));
+            Slices(Reader(), sample, Mode.Normal);
+            Require(delivered == 1 && lastId == sample.Id);
+        }
+
+        private void Contention(Mode mode)
+        {
+            int attempts = 0;
+            var reader = new ClipboardInline((_, id, bytes, image, route, _) =>
+            {
+                bool success = IpcChannelHelper.Retry("Simulated write", () =>
+                {
+                    attempts++;
+                    if (current?.Id != id) return false;
+                    if (attempts == 1) throw new System.Runtime.InteropServices.ExternalException();
+                    Accept(id, bytes, image, route, "Inline");
+                    return true;
+                }, _ => { }, () => { if (mode == Mode.BusyChanged) current = next; });
+                Require(success == (mode == Mode.Busy));
+            }, (_, id) => current?.Id == id);
+            Slices(reader, first, Mode.Normal);
+            Require(attempts == 2);
+            if (mode == Mode.Busy) Require(delivered == 1 && lastId == first.Id);
+            else Require(delivered == 0 && current == next);
         }
 
         private ClipboardInline Reader() => new(
@@ -288,6 +408,7 @@ internal static class ClipboardStress
             {
                 Bytes += count;
                 if (mode == Mode.Cancel && Bytes >= 65536) local.Cancel();
+                if (mode == Mode.Opposing && Bytes == end) current = next;
                 if (current == first && ((mode == Mode.Replace && Bytes >= 65536) || (mode == Mode.Late && Bytes == end)))
                 {
                     current = next;
@@ -317,9 +438,10 @@ internal static class ClipboardStress
                         _ => end,
                     }));
                     break;
-                case Mode.Replace or Mode.Late:
+                case Mode.Replace or Mode.Late or Mode.Opposing:
                     Require(!Receive());
-                    Require(mode == Mode.Late ? input.Position == end : input.Position < end);
+                    Require(mode == Mode.Replace ? input.Position < end : input.Position == end);
+                    if (mode == Mode.Opposing) Require(current == next);
                     break;
                 default:
                     Require(Receive() == reuse);

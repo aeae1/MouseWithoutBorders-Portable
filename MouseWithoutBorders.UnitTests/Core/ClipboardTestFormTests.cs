@@ -1,8 +1,12 @@
 // Licensed under the MIT license.
 using System.Drawing;
+using System.Reflection;
 using System.Windows.Forms;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using MouseWithoutBorders.Class;
 using MouseWithoutBorders.Core;
+using SharedClipboard = MouseWithoutBorders.Core.Clipboard;
+using WindowsClipboard = System.Windows.Forms.Clipboard;
 
 namespace MouseWithoutBorders.UnitTests.Core;
 
@@ -105,11 +109,20 @@ public sealed class ClipboardTestFormTests
         T Field<T>(string name) where T : Control => (T)form.Controls.Find(name, true).Single();
         Assert.IsFalse(Field<Button>("runTests").Enabled);
         Assert.IsFalse(Field<Button>("quickTests").Enabled);
+        Assert.IsFalse(Field<Button>("robustnessTests").Enabled);
+        Assert.IsFalse(Field<Button>("resumeTests").Enabled);
+        var options = Field<Button>("moreTests").ContextMenuStrip!.Items;
+        Assert.IsFalse(options["enduranceTests"]!.Enabled);
+        Assert.IsFalse(options["allTests"]!.Enabled);
+        StringAssert.Contains(options["autoSaveNotice"]!.Text, "CSV in Clipboard-tests");
+        Assert.IsNotNull(options["customTests"]);
         Assert.IsFalse(Field<Button>("cancelTests").Enabled);
+        Assert.IsFalse(Field<Button>("copyResults").Enabled);
         Assert.IsFalse(Field<Button>("exportResults").Enabled);
         Assert.IsTrue(Field<Button>("verifyPaste").Enabled);
         StringAssert.Contains(Field<Label>("testWarning").Text, "BOTH clipboards");
         StringAssert.Contains(Field<Label>("testGuide").Text, "generated text and images");
+        StringAssert.Contains(Field<Label>("testGuide").Text, "Ctrl+C");
 
         var history = Field<ListView>("sampleHistory");
         static ClipboardTrial Trial(int id) => new(id, 16_000, 1, 0, "Background", "Pending", -1) { Compression = "Fast" };
@@ -125,6 +138,7 @@ public sealed class ClipboardTestFormTests
             Phase = "Transport", Direction = "B to A", Mode = "Snapshot", Repeat = 3, Validation = "Verified",
             Compression = "Fast", EmptyMs = 1.5, CaptureMs = 2.0, IpcMs = .5, CompressMs = 1.2, ConnectMs = .6,
             SendMs = .7, ReceiveMs = .8, DecodeMs = .3, WriteMs = .9, NotificationMs = .4, LocalWriteMs = .3,
+            MemoryMiB = 72,
         };
         trials[303] = receipt;
         trials[304] = receipt with { Token = 305, Milliseconds = 9.5, Repeat = 4 };
@@ -149,6 +163,7 @@ public sealed class ClipboardTestFormTests
         StringAssert.Contains(Field<Label>("testSelection").Text, "Verified");
         StringAssert.Contains(Field<Label>("testStages").Text, "Write " + 0.9.ToString("N1"));
         StringAssert.Contains(Field<Label>("testStages").Text, "Notification " + 0.4.ToString("N1"));
+        StringAssert.Contains(Field<Label>("testStages").Text, "72 MiB");
         form.Size = form.MinimumSize;
         form.PerformLayout();
         AssertLayout(form);
@@ -169,6 +184,94 @@ public sealed class ClipboardTestFormTests
     });
 
     [TestMethod]
+    public Task CopyResultsAndShortcutUseFreshMetadataAndPreserveTheStopReason() => ClipboardTestDesktop.Run(() =>
+    {
+        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
+            Environment.GetEnvironmentVariable("MWB_EXPLORER_SMOKE") != "github-hosted" ||
+            System.Diagnostics.Process.GetCurrentProcess().SessionId != NativeMethods.WTSGetActiveConsoleSessionId())
+            Assert.Inconclusive("Requires a disposable hosted Windows desktop.");
+
+        bool share = Setting.Values.ShareClipboard;
+        var sockets = Common.Sk;
+        var prior = SharedClipboard.Published;
+        var drag = SharedClipboard.LastDragDropFile;
+        long copied = SharedClipboard.clipboardCopiedTime;
+        try
+        {
+            Common.Sk = null;
+            Setting.Values.ShareClipboard = false;
+            SharedClipboard.Published = null;
+            WindowsClipboard.SetText("Untouched");
+            using var owner = new MiniLogForm("PRIVATE DIAGNOSTICS");
+            owner.Show();
+            ClipboardTestForm.Open(owner);
+            Application.DoEvents();
+            using var form = owner.OwnedForms.OfType<ClipboardTestForm>().Single();
+            var copy = (Button)form.Controls.Find("copyResults", true).Single();
+            var status = (Label)form.Controls.Find("sampleResult", true).Single();
+            const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+            var process = typeof(ClipboardTestForm).GetMethod("ProcessCmdKey", Hidden)!;
+            void Shortcut() => Assert.IsTrue((bool)process.Invoke(form, [new Message(), Keys.Control | Keys.C])!);
+            string Expected() => ClipboardReport.Format(ClipboardTrial.Snapshot(), ClipboardRun.Status,
+                ClipboardRun.Progress, ClipboardRun.Maximum);
+
+            Shortcut();
+            Assert.AreEqual("Untouched", WindowsClipboard.GetText());
+            // A failure can occur before the very first sample is published.
+            const string reason = "Stopped at step 1. Peer skipped copy.";
+            typeof(ClipboardRun).GetProperty("Status", BindingFlags.Static | BindingFlags.NonPublic)!.SetValue(null, reason);
+            form.RefreshState();
+            Assert.IsTrue(copy.Enabled);
+            Assert.IsFalse(form.Controls.Find("exportResults", true).Single().Enabled);
+            copy.PerformClick();
+            Assert.AreEqual(Expected(), WindowsClipboard.GetText());
+            StringAssert.Contains(status.Text, reason);
+            StringAssert.Contains(status.Text, "copied");
+
+            // A result that arrived after the last UI tick must still be in the report.
+            ClipboardTrial.Store(new ClipboardTrial(70, 128, 1, 304, "Inline", "Received by PRIVATE-HOST", 14.5)
+            {
+                Phase = "Capture", Row = 1, Validation = "Verified", EmptyMs = 4.25,
+            });
+            WindowsClipboard.SetText("Unrelated text");
+            var exporting = typeof(ClipboardTestForm).GetField("exporting", Hidden)!;
+            exporting.SetValue(form, true);
+            form.RefreshState();
+            Assert.IsFalse(copy.Enabled);
+            Shortcut();
+            Assert.AreEqual("Unrelated text", WindowsClipboard.GetText());
+            exporting.SetValue(form, false);
+            form.RefreshState();
+            ClipboardTrial.Store(new ClipboardTrial(71, 32000, 1, 46910, "Inline", "Peer skipped copy", -1)
+            {
+                Phase = "Crossover", Row = 2, EmptyMs = 6,
+            });
+            Shortcut();
+            string text = WindowsClipboard.GetText();
+            Assert.AreEqual(Expected(), text);
+            Assert.IsFalse(text.Contains("PRIVATE", StringComparison.Ordinal));
+            Assert.IsNull(SharedClipboard.Published);
+            Assert.AreEqual(2, ClipboardTrial.Snapshot().Length);
+            StringAssert.Contains(status.Text, reason);
+            ClipboardRun.Clear();
+            form.RefreshState();
+            Assert.IsFalse(copy.Enabled);
+            Shortcut();
+            Assert.AreEqual(text, WindowsClipboard.GetText());
+        }
+        finally
+        {
+            ClipboardRun.Clear();
+            Common.Sk = sockets;
+            Setting.Values.ShareClipboard = share;
+            SharedClipboard.Published = prior;
+            SharedClipboard.LastDragDropFile = drag;
+            SharedClipboard.clipboardCopiedTime = copied;
+            WindowsClipboard.Clear();
+        }
+    });
+
+    [TestMethod]
     public Task CustomTestsKeepImageSizesFixedAndRestoreTextControls() => ClipboardTestDesktop.Run(() =>
     {
         using var setup = new ClipboardTestForm.CustomDialog([new ClipboardBattery.Step(100_000, 0)], true);
@@ -183,13 +286,17 @@ public sealed class ClipboardTestFormTests
         var characters = Field<NumericUpDown>("sampleCharacters");
         Assert.AreEqual(100_000m, characters.Value);
         Assert.AreEqual(0, pattern.SelectedIndex);
+        Assert.AreEqual(8_000_000m, characters.Maximum);
+        decimal lastSize = 0;
         for (int i = 2; i < preset.Items.Count; ++i)
         {
             preset.SelectedIndex = i;
             Assert.AreEqual(1, pattern.SelectedIndex);
             Assert.IsTrue(characters.Value >= 128 && characters.Value <= ClipboardSample.MaxCharacters);
+            Assert.IsTrue(characters.Value > lastSize);
+            lastSize = characters.Value;
         }
-        Assert.IsTrue(characters.Value >= (ClipboardSample.MaxCharacters >= 32_000_000 ? 32_000_000 : 8_000_000));
+        Assert.AreEqual(characters.Maximum, lastSize);
         characters.Value = 4321;
         Assert.AreEqual(0, preset.SelectedIndex);
         pattern.SelectedIndex = 2;
@@ -245,6 +352,14 @@ public sealed class ClipboardTestFormTests
         var suffix = dpi == text ? (dpi == 100 ? "" : $"-{dpi}") : $"-{dpi}-text-{text}";
         AssertLayout(form);
         SavePreview(form, "clipboard-test" + suffix);
+
+        foreach (var row in examples.Reverse()) ClipboardTrial.Store(row);
+        form.RefreshState();
+        Assert.IsTrue(form.Controls.Find("copyResults", true).Single().Enabled);
+        Assert.IsTrue(form.Controls.Find("exportResults", true).Single().Enabled);
+        form.ShowProgress("LAPTOP", "Stopped at step 495. Copy results to share the partial report.", 494, 872);
+        AssertLayout(form);
+        if (dpi == 100 && text == 100) SavePreview(form, "clipboard-copy-results");
 
         using var custom = new ClipboardTestForm.CustomDialog([new ClipboardBattery.Step(1_000_000, 1)], true);
         custom.Font = font;

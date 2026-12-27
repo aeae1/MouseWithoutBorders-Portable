@@ -36,12 +36,12 @@ internal static partial class Clipboard
     // Announcements can arrive on a different socket from the test controls.
     // Consume a one-use permit before claiming arrival order, even when the
     // UI thread has not yet processed a late packet after Cancel or Close.
-    private sealed record TestPermit(ID Peer, int Token, int Precursor, bool Image, uint Sequence);
+    private sealed record TestPermit(ID Peer, int Token, int Precursor, bool Image, uint Sequence, bool Optional);
     private static TestPermit armed;
 
-    internal static void ArmIncomingTest(ID peer, ClipboardSample sample, int precursor, uint sequence)
+    internal static void ArmIncomingTest(ID peer, ClipboardSample sample, int precursor, uint sequence, bool optional = false)
     {
-        lock (copyGate) armed = new(peer, sample.Token, precursor, sample.Pattern >= 3, sequence);
+        lock (copyGate) armed = new(peer, sample.Token, precursor, sample.Pattern >= 3, sequence, optional);
     }
 
     private static bool TakePermit(ID peer, int token, bool image, uint sequence)
@@ -49,7 +49,7 @@ internal static partial class Clipboard
         if (token == 0) return true;
         if (armed is not { } a || a.Peer != peer || a.Image != image ||
             a.Sequence == 0 || sequence != a.Sequence) return false;
-        if (token == a.Token && a.Precursor == 0) armed = null;
+        if (token == a.Token && (a.Precursor == 0 || a.Optional)) armed = null;
         else if (token == a.Precursor) armed = a with { Precursor = 0 };
         else return false;
         return true;
@@ -68,7 +68,7 @@ internal static partial class Clipboard
     {
         if (!CanReceive || !link.ClipboardReady || !MachineStuff.InMachineMatrix(link.ConnectedName))
         {
-            ClipboardProtocol.Post(link, ClipboardProtocol.Declined, id);
+            ClipboardProtocol.Post(link, ClipboardProtocol.Declined, id, ClipboardIssue.Access);
             return;
         }
         CopyStamp stamp = ReserveCopy();
@@ -77,7 +77,7 @@ internal static partial class Clipboard
         {
             if (!TakePermit(link.Peer, token, image, stamp.Sequence) || !stamp.Claim())
             {
-                ClipboardProtocol.Post(link, ClipboardProtocol.Declined, id);
+                ClipboardProtocol.Post(link, ClipboardProtocol.Declined, id, ClipboardIssue.Unexpected);
                 return;
             }
             pending?.Cleared.TrySetCanceled();
@@ -91,7 +91,7 @@ internal static partial class Clipboard
     private static async Task ExpireIncoming(PendingCopy copy)
     {
         await Task.Delay(90000).ConfigureAwait(false);
-        if (ReferenceEquals(pending, copy)) Reject(copy);
+        if (ReferenceEquals(pending, copy)) Reject(copy, ClipboardIssue.Expired);
     }
 
     // Check the sequence with exclusive access. A local copy that won the
@@ -135,10 +135,10 @@ internal static partial class Clipboard
             }
         }
         catch (Exception ex) { Logger.Log("Clipboard clear failed: " + ex.GetType().Name); }
-        Reject(copy);
+        Reject(copy, copy.Original.Current ? ClipboardIssue.Clear : ClipboardIssue.Stale);
     }
 
-    private static void Reject(PendingCopy copy)
+    private static void Reject(PendingCopy copy, int issue = ClipboardIssue.Stale)
     {
         bool notify;
         lock (copyGate)
@@ -148,8 +148,8 @@ internal static partial class Clipboard
             pending = null;
             copy.Cleared.TrySetCanceled();
         }
-        ClipboardProtocol.Post(copy.Link, ClipboardProtocol.Declined, copy.Id);
-        ClipboardActivity.Record("Receive", "Cancelled or unavailable", 0, ProbeHistory.Clock);
+        ClipboardProtocol.Post(copy.Link, ClipboardProtocol.Declined, copy.Id, issue);
+        ClipboardActivity.Record("Receive", ClipboardIssue.Label(issue), 0, ProbeHistory.Clock);
         if (notify && copy.Test == 0)
             Common.ShowToolTip("Clipboard transfer did not finish. Copy the item again.", 2500,
                 ToolTipIcon.Warning, Setting.Values.ShowClipNetStatus);
@@ -160,13 +160,13 @@ internal static partial class Clipboard
         lock (copyGate)
         {
             if (armed?.Peer == peer) armed = null;
-            if (pending is { Test: > 0 } copy && copy.Link.Peer == peer) Reject(copy);
+            if (pending is { Test: > 0 } copy && copy.Link.Peer == peer) Reject(copy, ClipboardIssue.Cancel);
         }
     }
 
     internal static void AbortIncoming(LiteLink link, int id)
     {
-        if (pending is { } copy && copy.Link == link && copy.Id == id) Reject(copy);
+        if (pending is { } copy && copy.Link == link && copy.Id == id) Reject(copy, ClipboardIssue.Sender);
     }
 
     internal static void Incoming(ID peer, int id, byte[] bytes, bool image, string route, double receiveMs)
@@ -174,7 +174,7 @@ internal static partial class Clipboard
         var copy = pending;
         if (copy == null || copy.Link.Peer != peer || copy.Id != id || !copy.Active ||
             Interlocked.Exchange(ref copy.Started, 1) != 0) return;
-        if (image != copy.Image) { Reject(copy); return; }
+        if (image != copy.Image) { Reject(copy, ClipboardIssue.InvalidFormat); return; }
         _ = Task.Run(async () =>
         {
             try
@@ -197,7 +197,7 @@ internal static partial class Clipboard
             catch (Exception ex)
             {
                 if (ex is not OperationCanceledException) ClipboardActivity.Record(route, ex.GetType().Name, bytes.Length, ProbeHistory.Clock);
-                Reject(copy);
+                Reject(copy, ex is TimeoutException ? ClipboardIssue.Expired : ClipboardIssue.Decode);
             }
         });
     }

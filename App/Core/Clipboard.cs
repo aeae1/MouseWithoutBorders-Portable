@@ -1032,17 +1032,17 @@ internal static partial class Clipboard
             }
             catch (ExternalException e)
             {
-                receipt.Failed();
+                receipt.Failed(ClipboardIssue.Busy);
                 Logger.Log(e);
             }
             catch (ThreadStateException e)
             {
-                receipt.Failed();
+                receipt.Failed(ClipboardIssue.Windows);
                 Logger.Log(e);
             }
             catch (ArgumentNullException e)
             {
-                receipt.Failed();
+                receipt.Failed(ClipboardIssue.Windows);
                 Logger.Log(e);
             }
             finally { image.Dispose(); }
@@ -1109,17 +1109,19 @@ internal static partial class Clipboard
             }
             catch (ExternalException e)
             {
-                receipt.Failed();
+                receipt.Failed(ClipboardIssue.Busy);
                 ClipboardActivity.Record(receipt.Route, "Windows busy", receipt.Bytes, receipt.Start);
                 string dataFormats = string.Join(",", dataObject.GetFormats());
                 Logger.Log($"{e.Message}: {dataFormats}");
             }
             catch (ThreadStateException e)
             {
+                receipt.Failed(ClipboardIssue.Windows);
                 Logger.Log(e);
             }
             catch (ArgumentNullException e)
             {
+                receipt.Failed(ClipboardIssue.Windows);
                 Logger.Log(e);
             }
         });

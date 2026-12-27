@@ -42,9 +42,9 @@ internal static partial class Clipboard
         internal bool Current => Stamp.Current && CanReceive && (Delivery == null || Delivery.Active);
         internal ReceivedCopy Decoded() => this with { DecodeMs = Math.Max(0, ProbeHistory.Clock - Start - ReceiveMs) };
 
-        internal void Failed()
+        internal void Failed(int issue = ClipboardIssue.Stale)
         {
-            if (Delivery != null) Reject(Delivery);
+            if (Delivery != null) Reject(Delivery, issue);
         }
 
         internal void Written(ClipboardSample sample, double writeStart)
@@ -74,7 +74,7 @@ internal static partial class Clipboard
             if (Delivery.Test == 0) return;
             if (Delivery.Test != sample.Token)
             {
-                ClipboardProtocol.Post(Delivery.Link, ClipboardProtocol.Declined, Delivery.Id);
+                ClipboardProtocol.Post(Delivery.Link, ClipboardProtocol.Declined, Delivery.Id, ClipboardIssue.Marker);
                 return;
             }
             ClipboardProtocol.Post(Delivery.Link, ClipboardProtocol.Read, Delivery.Id,
@@ -106,7 +106,10 @@ internal sealed record ClipboardTrial(int Token, int Characters, int Pattern, in
     internal double ReceiveMs { get; init; } = -1;
     internal double DecodeMs { get; init; } = -1;
     internal double WriteMs { get; init; } = -1;
-    internal const int Capacity = 2048;
+    internal const int Capacity = 12500;
+    internal int MemoryMiB { get; init; } = -1;
+    internal string Failure { get; init; } = "";
+    internal int FailureCode { get; init; }
     internal int SampleId { get; init; } = Token;
     internal int Row { get; init; }
     internal int Group { get; init; }
@@ -145,17 +148,20 @@ internal sealed record ClipboardTrial(int Token, int Characters, int Pattern, in
         }
     }
 
-    internal static ClipboardTrial[] Snapshot()
+    internal static ClipboardTrial[] Snapshot() => Recent(Capacity);
+
+    internal static ClipboardTrial[] Recent(int limit)
     {
         lock (trials)
         {
-            for (int i = 0; i < trials.Count; ++i)
+            int count = Math.Min(trials.Count, Math.Max(0, limit));
+            for (int i = 0; i < count; ++i)
             {
                 var trial = trials[i];
                 if (trial.Deadline > 0 && ProbeHistory.Clock - trial.Started > trial.Deadline)
                     trials[i] = trial with { Deadline = 0, Status = trial.PackedBytes == 0 ? "No helper response" : "No confirmation" };
             }
-            return trials.ToArray();
+            return trials.Take(count).ToArray();
         }
     }
 
@@ -177,6 +183,7 @@ internal sealed record ClipboardTrial(int Token, int Characters, int Pattern, in
     }
 
     internal static void Store(ClipboardTrial trial) { lock (trials) Add(trial); }
+    internal static void TrimAfter(int row) { lock (trials) trials.RemoveAll(t => t.Row == 0 || t.Row > row); }
     internal static void Remove(int token) { lock (trials) trials.RemoveAll(t => t.Token == token); }
     internal static ClipboardTrial Find(int id) { lock (trials) return trials.Find(t => t.Token == id); }
 
@@ -242,8 +249,12 @@ internal sealed record ClipboardTrial(int Token, int Characters, int Pattern, in
     internal static void ReadTimes(int token, double receiveMs, double decodeMs) =>
         Update(token, t => t with { ReceiveMs = receiveMs, DecodeMs = decodeMs });
 
-    internal static void Fail(int token, string status) =>
-        Update(token, t => t with { Deadline = 0, Status = status });
+    internal static void Fail(int token, string status, int code = 0) =>
+        Update(token, t => t with { Deadline = 0, Status = status, FailureCode = code, Failure = ClipboardIssue.Label(code) });
+
+    internal ClipboardTrial FailedResult(int code) =>
+        this with { Deadline = 0, Status = "Failed", Validation = "Failed", FailureCode = code,
+            Failure = ClipboardIssue.Label(code), Milliseconds = -1 };
 
     internal static void Cancel(int token)
     {

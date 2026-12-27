@@ -4,7 +4,7 @@ using System.Globalization;
 
 namespace MouseWithoutBorders.Core;
 
-internal readonly record struct ClipboardSample(int Token, int Characters, int Pattern)
+internal readonly record struct ClipboardSample(int Token, int Characters, int Pattern, bool Unicode = false)
 {
     internal const int MinCharacters = 128;
     internal static int MaxCharacters => ClipboardTextDecoder.MaxCharacters - 3 - Clipboard.TEXT_TYPE_SEP.Length;
@@ -16,7 +16,7 @@ internal readonly record struct ClipboardSample(int Token, int Characters, int P
     private int WriteMarkers(Span<char> text, out int tail)
     {
         tail = Trailer.Length + TokenWidth;
-        if (!text.TryWrite(CultureInfo.InvariantCulture, $"{Prefix}{Token:X8} {Pattern} {Characters:D8}\r\n", out int head)
+        if (!text.TryWrite(CultureInfo.InvariantCulture, $"{Prefix}{Token:X8} {(Unicode ? 8 : Pattern)} {Characters:D8}\r\n", out int head)
             || !text[^tail..].TryWrite(CultureInfo.InvariantCulture, $"{Trailer}{Token:X8}", out _))
             throw new InvalidOperationException("Clipboard sample markers did not fit.");
         return head;
@@ -31,11 +31,11 @@ internal readonly record struct ClipboardSample(int Token, int Characters, int P
         if (text.Length < MinCharacters || text.Length > MaxCharacters || !text.StartsWith(Prefix, StringComparison.Ordinal))
             return false;
         int pattern = text[Prefix.Length + TokenWidth + 1] - '0';
-        if (pattern is < 0 or > 2 || !int.TryParse(text.Slice(Prefix.Length, TokenWidth),
+        if (pattern is not (0 or 1 or 2 or 8) || !int.TryParse(text.Slice(Prefix.Length, TokenWidth),
             NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out int token) || token <= 0)
             return false;
 
-        var candidate = new ClipboardSample(token, text.Length, pattern);
+        var candidate = new ClipboardSample(token, text.Length, pattern == 8 ? 1 : pattern, pattern == 8);
         Span<char> markers = stackalloc char[64];
         int head = candidate.WriteMarkers(markers, out int tail);
         if (!text.StartsWith(markers[..head]) || !text.EndsWith(markers[^tail..])) return false;
@@ -47,11 +47,22 @@ internal readonly record struct ClipboardSample(int Token, int Characters, int P
     {
         if (Token <= 0) throw new ArgumentOutOfRangeException(nameof(Token));
         if (Characters < MinCharacters || Characters > MaxCharacters) throw new ArgumentOutOfRangeException(nameof(Characters));
-        if (Pattern is < 0 or > 2) throw new ArgumentOutOfRangeException(nameof(Pattern));
+        if (Pattern is < 0 or > 2 || (Unicode && Pattern != 1)) throw new ArgumentOutOfRangeException(nameof(Pattern));
         return string.Create(Characters, this, static (text, sample) =>
         {
             int head = sample.WriteMarkers(text, out int tail);
             Span<char> body = text[head..^tail];
+            if (sample.Unicode)
+            {
+                const string phrase = "café e\u0301 日本語 Ελληνικά مرحبا שלום 🚲 🐾 ☃️\r\n";
+                while (body.Length >= phrase.Length)
+                {
+                    phrase.AsSpan().CopyTo(body);
+                    body = body[phrase.Length..];
+                }
+                body.Fill('λ');
+                return;
+            }
             uint state = (uint)sample.Token;
             switch (sample.Pattern)
             {

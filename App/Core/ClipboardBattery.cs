@@ -14,7 +14,7 @@ internal static class ClipboardBattery
     internal static readonly string[] Compressions = ["Fast", "Optimal"];
 
     internal readonly record struct Step(int Characters, int Pattern = 1, string Route = "Auto", string Compression = "Fast",
-        string Phase = "Custom", int Repeat = 1, int Group = 0, string Mode = "Classic", int ReplaceMs = -1);
+        string Phase = "Custom", int Repeat = 1, int Group = 0, string Mode = "Classic", int ReplaceMs = -1, bool Unicode = false);
 
     internal static Step Picture(int pattern) => pattern switch
     {
@@ -41,17 +41,21 @@ internal static class ClipboardBattery
 
     internal readonly record struct Summary(int Count, double Min, double Max, double Average, double P95);
 
-    // Use the nearest rank. Keep failed runs visible but exclude them from timing.
-    internal static Summary Statistics(IEnumerable<ClipboardTrial> results, ClipboardTrial trial)
+    private static (int, int, string, string, string, string, string, string, string, string, int) Key(ClipboardTrial t)
+        => (t.Pattern, t.Characters, t.Route, t.Compression, t.Status, t.Direction, t.Mode,
+            t.Phase, t.Connection, t.FirstRoute, t.ReplaceAfterMs);
+
+    // Use the nearest rank. Failed transfers never contribute to latency.
+    private static Summary Summarize(IEnumerable<ClipboardTrial> trials)
     {
-        var values = results.Where(t => t.Milliseconds >= 0 && t.Pattern == trial.Pattern &&
-            t.Characters == trial.Characters && t.Route == trial.Route && t.Compression == trial.Compression &&
-            t.Status == trial.Status && t.Direction == trial.Direction && t.Mode == trial.Mode &&
-            t.Phase == trial.Phase && t.Connection == trial.Connection && t.FirstRoute == trial.FirstRoute &&
-            t.ReplaceAfterMs == trial.ReplaceAfterMs).Select(t => t.Milliseconds).Order().ToArray();
+        var values = trials.Where(t => t.Milliseconds >= 0 && t.Validation != "Failed")
+            .Select(t => t.Milliseconds).Order().ToArray();
         return values.Length == 0 ? default : new Summary(values.Length, values[0], values[^1], values.Average(),
             values[(int)Math.Ceiling(values.Length * .95) - 1]);
     }
+
+    internal static Summary Statistics(IEnumerable<ClipboardTrial> results, ClipboardTrial trial) =>
+        Summarize(results.Where(t => Key(t) == Key(trial)));
 
     private static string Field(string value)
     {
@@ -69,11 +73,12 @@ internal static class ClipboardBattery
             "Direction,Step,Phase,Group,Repeat,Sample ID,Read mode,Connection,Validation,Verify ms," +
             "Local write ms,Notification ms,Sequence ms,Choose mode ms,Snapshot ms,File check ms,Text check ms,Image check ms," +
             "Plain read ms,RTF read ms,HTML read ms,Image read ms,Assemble ms,Begin RPC ms,After capture to empty ms,Empty to ready ms," +
-            "Ping ms,Jitter ms,Queue ms,Recent input,First route,Replacement target ms,Actual replacement ms,First state,Simulation ms," +
+            "Ping ms,Jitter ms,Queue ms,Recent input,First route,Replacement target ms,Actual replacement ms,First state,Simulation ms,Memory MiB,Failure," +
             "Empty ms,Capture ms,IPC ms,Compress ms,Connect ms,Send ms,Receive ms,Decode ms,Write ms,Ready ms,Completed repeats,Min ms,Max ms,Average ms,P95 ms");
+        var groups = rows.GroupBy(Key).ToDictionary(g => g.Key, g => Summarize(g));
         foreach (var t in rows.Reverse())
         {
-            var stats = Statistics(rows, t);
+            var stats = groups[Key(t)];
             var d = t.Details;
             bool simulated = t.Pattern == 7;
             text.AppendLine(string.Join(",",
@@ -87,7 +92,7 @@ internal static class ClipboardBattery
                 Ms(d.BeginTextMs), t.CaptureMs >= 0 && t.Pattern < 3 ? Ms(t.EmptyMs - t.CaptureMs) : "",
                 t.EmptyMs < 0 ? "" : Ms(t.Milliseconds - t.EmptyMs), Ms(t.Ping), Ms(t.Jitter), Ms(t.QueueMs),
                 simulated ? "" : t.InputActive ? "Yes" : "No", Field(t.FirstRoute), Ms(t.ReplaceAfterMs), Ms(t.ReplacementMs),
-                Field(t.ReplacedState), Ms(t.SimulationMs),
+                Field(t.ReplacedState), Ms(t.SimulationMs), Ms(t.MemoryMiB), Field(t.Failure),
                 Ms(t.EmptyMs), Ms(t.CaptureMs), Ms(t.IpcMs), Ms(t.CompressMs), Ms(t.ConnectMs),
                 Ms(t.SendMs), Ms(t.ReceiveMs), Ms(t.DecodeMs), Ms(t.WriteMs), Ms(t.Milliseconds),
                 stats.Count.ToString(CultureInfo.InvariantCulture), stats.Count == 0 ? "" : Ms(stats.Min),

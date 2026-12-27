@@ -61,7 +61,8 @@ internal readonly record struct TransferHeader(long Length, string Name)
 
 internal static class ClipboardTextDecoder
 {
-    internal const int MaxCharacters = 32 * 1024 * 1024;
+    // 8 million UTF-16 units plus one TXT prefix and its 38-character separator.
+    internal const int MaxCharacters = 8_000_000 + 3 + 38;
 
     internal static string Decode(byte[] compressed, int maxCharacters = MaxCharacters)
     {

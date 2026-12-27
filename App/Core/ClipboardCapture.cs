@@ -45,7 +45,7 @@ internal readonly record struct ClipboardCapture(
     internal static bool TryRead(string mode, double[] data, out ClipboardCapture capture)
     {
         capture = default;
-        if (mode is not ("Classic" or "Snapshot" or "Deferred") ||
+        if (mode is not ("Classic" or "Snapshot" or "Deferred" or "Queued") ||
             data is not { Length: 13 } || data[0] < 0) return false;
         foreach (double value in data)
             if (!double.IsFinite(value) || (value < 0 && value != -1)) return false;

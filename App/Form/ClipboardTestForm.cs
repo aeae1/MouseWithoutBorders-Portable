@@ -19,17 +19,26 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
 {
     private static ClipboardTestForm current;
     private static readonly string[] Patterns = ClipboardBattery.Patterns;
+    private const int LiveRows = 1024;
+    private const string Instructions =
+        "Open on both PCs. Start on one (A). Tests use generated text and images. Copy results (Ctrl+C) replaces the shared clipboard.";
     private readonly Button run = ActionButton("runTests", "&Run full test");
     private readonly Button quick = ActionButton("quickTests", "&Quick test");
-    private readonly Button custom = ActionButton("customTests", "C&ustom…");
+    private readonly Button robust = ActionButton("robustnessTests", "Ro&bustness");
+    private readonly Button more = ActionButton("moreTests", "&More tests…");
+    private readonly Button resume = ActionButton("resumeTests", "Re&sume");
+    private readonly ContextMenuStrip menu = new() { ShowImageMargin = false };
+    private readonly ToolStripMenuItem endurance = new("&Endurance (10,000 transfers)") { Name = "enduranceTests" };
+    private readonly ToolStripMenuItem all = new("Run &all (full, robustness and endurance)") { Name = "allTests" };
+    private readonly ToolStripMenuItem custom = new("C&ustom…") { Name = "customTests" };
     private readonly Button cancel = ActionButton("cancelTests", "Cancel");
+    private readonly Button copy = ActionButton("copyResults", "&Copy results");
     private readonly Button export = ActionButton("exportResults", "&Export CSV…");
     private readonly Button clear = ActionButton("clearResults", "Clear");
     private readonly Button verify = ActionButton("verifyPaste", "&Verify paste");
     private readonly Label warning = Caption("testWarning",
-        "While this window is open, either PC can start a test and replace BOTH clipboards. Full and quick tests clear earlier results.");
-    private readonly Label guide = Caption("testGuide",
-        "Open this window on both PCs. Start on one PC (A). Tests use generated text and images only. Copy something else to stop.");
+        "Either PC can replace BOTH clipboards. Copy something else to stop. A new suite clears earlier results.");
+    private readonly Label guide = Caption("testGuide", Instructions);
     private readonly Label peerLabel = Caption("testPeer", "Waiting for the other PC", true);
     private readonly Label counter = Caption("testCount", "0 results");
     private readonly Label outcome = Caption("sampleResult", "");
@@ -86,14 +95,26 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
         warning.ForeColor = SystemInformation.HighContrast ? SystemColors.ControlText : Color.FromArgb(130, 57, 18);
         if (!SystemInformation.HighContrast)
         {
-            run.FlatStyle = FlatStyle.Flat;
-            run.EnabledChanged += (_, _) =>
+            foreach (var primary in new[] { run, copy })
             {
-                run.BackColor = run.Enabled ? SystemColors.Highlight : SystemColors.Control;
-                run.ForeColor = run.Enabled ? SystemColors.HighlightText : SystemColors.GrayText;
-            };
+                primary.FlatStyle = FlatStyle.Flat;
+                primary.EnabledChanged += (_, _) =>
+                {
+                    primary.BackColor = primary.Enabled ? SystemColors.Highlight : SystemColors.Control;
+                    primary.ForeColor = primary.Enabled ? SystemColors.HighlightText : SystemColors.GrayText;
+                };
+            }
         }
-        actions = [run, cancel, quick, custom, verify, clear, export];
+        copy.AccessibleDescription = "Copy a summary for pasting into chat (Ctrl+C). This replaces the clipboard.";
+        resume.AccessibleDescription = "Resume from the starting PC while both tester windows stay open.";
+        var saveNotice = new ToolStripLabel("Both save a CSV in Clipboard-tests beside the app.")
+        {
+            Name = "autoSaveNotice",
+        };
+        more.AccessibleDescription = "Endurance and Run all save a CSV in Clipboard-tests beside the app. Also offers Custom tests.";
+        menu.Items.AddRange(new ToolStripItem[] { endurance, all, saveNotice, new ToolStripSeparator(), custom });
+        more.ContextMenuStrip = menu;
+        actions = [run, quick, robust, more, cancel, resume, verify, clear, export, copy];
         foreach (string name in new[] { "Direction", "Pattern", "Size", "Packed bytes", "Route", "Compression", "Empty ms", "Ready ms", "Status" })
             history.Columns.Add(name);
         foreach (int index in new[] { 2, 3, 6, 7 }) history.Columns[index].TextAlign = HorizontalAlignment.Right;
@@ -104,12 +125,25 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
         details.Controls.AddRange([selectedTest, stats, stages]);
         Controls.AddRange(actions);
         Controls.AddRange([warning, guide, peerLabel, counter, progress, outcome, history, details]);
-        run.Enabled = cancel.Enabled = quick.Enabled = export.Enabled = clear.Enabled = false;
+        run.Enabled = cancel.Enabled = quick.Enabled = robust.Enabled = resume.Enabled = false;
+        copy.Enabled = export.Enabled = clear.Enabled = endurance.Enabled = all.Enabled = false;
         ShowDetails();
         ResumeLayout(true);
 
         run.Click += (_, _) => Start(null);
         quick.Click += (_, _) => Start(ClipboardBattery.Plan());
+        robust.Click += (_, _) => Start(ClipboardPlan.Robustness());
+        more.Click += (_, _) => menu.Show(more, new Point(0, more.Height));
+        endurance.Click += (_, _) => Start(ClipboardPlan.Endurance());
+        all.Click += (_, _) => Start(ClipboardPlan.Everything());
+        resume.Click += (_, _) =>
+        {
+            if (ClipboardRun.Active || !ClipboardRun.CanResume || checking != null || exporting) return;
+            feedback = null;
+            ClipboardRun.Resume();
+            RefreshState();
+        };
+        copy.Click += (_, _) => CopyResults();
         custom.Click += (_, _) =>
         {
             using var setup = new CustomDialog(customPlan, !string.IsNullOrEmpty(ClipboardRun.Partner));
@@ -149,7 +183,7 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
 
     private void Start(Step[] plan)
     {
-        if (ClipboardRun.Active || checking != null) return;
+        if (ClipboardRun.Active || checking != null || exporting) return;
         if (string.IsNullOrEmpty(ClipboardRun.Partner))
         {
             Report("Open this test on one connected PC with clipboard sharing enabled.");
@@ -168,7 +202,7 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
         RefreshState();
     }
 
-    private void RefreshState()
+    internal void RefreshState()
     {
         string peer = ClipboardRun.Partner;
         bool active = ClipboardRun.Active;
@@ -176,17 +210,30 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
         if (active || lastStatus != status) feedback = null;
         lastStatus = status;
         string prompt = string.IsNullOrEmpty(peer)
-            ? "Connect one other PC and enable clipboard sharing on both. You can export combined results from either PC."
-            : "Run the full test in both directions or try 24 samples one way with Quick test. Export a combined CSV from either PC.";
+            ? "Connect one other PC and enable clipboard sharing on both. You can copy results from either PC."
+            : "Run the full test in both directions, choose Robustness for stress tests or try 24 samples with Quick test.";
         string message = feedback ?? (string.IsNullOrWhiteSpace(status) ? prompt : status);
+        bool idle = !active && checking == null && !exporting;
+        bool ready = idle && !string.IsNullOrEmpty(peer);
+        bool canResume = ready && ClipboardRun.CanResume;
+        guide.Text = canResume
+            ? "Keep both windows open to resume on PC A. Copy results (Ctrl+C) replaces the clipboard and uses normal sharing."
+            : active && ClipboardRun.Progress > LiveRows
+                ? $"Showing the newest {LiveRows:N0} results during the run. Keep both windows open to resume on PC A."
+                : Instructions;
+        // Keep long runs responsive. Restore the full selectable history once
+        // stopped without allocating ten thousand entries on every idle tick.
+        if (active) Display(ClipboardTrial.Recent(LiveRows));
+        else if (previous.Length <= LiveRows ||
+            !previous.AsSpan(0, LiveRows).SequenceEqual(ClipboardTrial.Recent(LiveRows)))
+            Display(ClipboardTrial.Snapshot());
         ShowProgress(peer, message, ClipboardRun.Progress, ClipboardRun.Maximum);
-        Display(ClipboardTrial.Snapshot());
-        bool idle = !active && checking == null;
-        run.Enabled = quick.Enabled = idle && !string.IsNullOrEmpty(peer);
-        cancel.Enabled = !idle;
-        verify.Enabled = custom.Enabled = idle;
-        clear.Enabled = idle && previous.Length > 0;
-        export.Enabled = !exporting && clear.Enabled;
+        run.Enabled = quick.Enabled = robust.Enabled = endurance.Enabled = all.Enabled = ready;
+        resume.Enabled = canResume;
+        cancel.Enabled = active || checking != null;
+        verify.Enabled = more.Enabled = custom.Enabled = idle;
+        copy.Enabled = clear.Enabled = idle && (previous.Length > 0 || !string.IsNullOrWhiteSpace(status));
+        export.Enabled = idle && previous.Length > 0;
     }
 
     internal void ShowProgress(string peer, string status, int completed, int total)
@@ -255,12 +302,12 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
         int top = pad, left = pad;
         for (int i = 0; i < actions.Length; i++)
         {
-            if ((sum > width && i == 4) || left + widths[i] > width + pad)
+            if ((sum > width && actions[i] == resume) || left + widths[i] > width + pad)
             {
                 top += buttonHeight + gap;
                 left = pad;
             }
-            if (sum <= width && i == 4) left += width - sum;
+            if (sum <= width && actions[i] == resume) left += width - sum;
             actions[i].SetBounds(left, top, widths[i], buttonHeight);
             left += widths[i] + gap;
         }
@@ -332,7 +379,7 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
 
     private static string Status(ClipboardTrial t)
     {
-        if (t.Validation == "Failed") return "Failed";
+        if (t.Validation == "Failed" || t.FailureCode > 0 && t.Milliseconds < 0) return "Failed";
         if (t.Pending) return "Running";
         if (t.Status.StartsWith("Received by ", StringComparison.Ordinal)) return "Received";
         if (t.Status.Length <= 8) return t.Status;
@@ -407,7 +454,7 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
         if (trial == null)
         {
             selectedTest.Text = "Results appear here on both PCs";
-            stats.Text = "Select a result for timing, repeat statistics and validation. Export CSV saves the combined results.";
+            stats.Text = "Copy results (Ctrl+C) puts a short report on the clipboard. Export CSV saves full details.";
             stages.Text = "Empty and Ready measure how long the remote clipboard took to clear and refill, including confirmation.";
         }
         else if (trial.Pattern == 7)
@@ -423,6 +470,8 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
             string unit = trial.Pattern >= 3 ? "pixels" : "characters";
             string repeat = trial.Repeat > 0 ? $"  ·  Repeat {trial.Repeat}" : "";
             string validation = string.IsNullOrEmpty(trial.Validation) ? "" : $"  ·  {trial.Validation}";
+            if (!string.IsNullOrEmpty(trial.Failure) && trial.Failure != trial.Status)
+                validation += $"  ·  {trial.Failure}";
             string packed = trial.PackedBytes > 0 ? $"  ·  {trial.PackedBytes:N0} packed bytes" : "";
             selectedTest.Text = $"{step}  ·  {trial.Phase}{repeat}  ·  {trial.Direction}  ·  {trial.Mode}  ·  {trial.Status}{validation}";
             stats.Text = $"{PatternName(trial.Pattern)}  {trial.Characters:N0} {unit}  ·  {trial.Route} / {trial.Compression}{packed}  ·  Empty {Time(trial.EmptyMs)} ms  ·  Ready {Time(trial.Milliseconds)} ms";
@@ -433,6 +482,8 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
                 $"\r\nReceiver (ms)    Receive {Time(trial.ReceiveMs)}    Decode {Time(trial.DecodeMs)}    Write {Time(trial.WriteMs)}    Verify {Time(trial.VerifyMs)}";
             if (trial.ReplaceAfterMs >= 0)
                 stages.Text += $"\r\nReplacement (ms)    Target {trial.ReplaceAfterMs}    Actual {Time(trial.ReplacementMs)}    {trial.ReplacedState}";
+            if (trial.MemoryMiB >= 0)
+                stages.Text += $"\r\nSender working set    {trial.MemoryMiB:N0} MiB";
         }
         PerformLayout();
     }
@@ -442,6 +493,11 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
         if (keyData == Keys.Escape && (ClipboardRun.Active || checking != null))
         {
             StopRun();
+            return true;
+        }
+        if (keyData == (Keys.Control | Keys.C))
+        {
+            CopyResults();
             return true;
         }
         if (keyData != (Keys.Control | Keys.V)) return base.ProcessCmdKey(ref msg, keyData);
@@ -487,31 +543,63 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
         }
     }
 
+    private void CopyResults()
+    {
+        // A remote run can start or finish between the UI timer and this click.
+        if (!attached || ClipboardRun.Active || checking != null || exporting) return;
+        var rows = ClipboardTrial.Snapshot();
+        string status = ClipboardRun.Status;
+        if (rows.Length == 0 && string.IsNullOrWhiteSpace(status)) return;
+        string message;
+        try
+        {
+            string report = ClipboardReport.Format(rows, status, ClipboardRun.Progress, ClipboardRun.Maximum);
+            Core.Clipboard.CopyUserText(report);
+            message = "Summary copied. Paste into chat with Ctrl+V.";
+        }
+        catch (Exception ex) when (ex is ExternalException or System.Threading.ThreadStateException or ArgumentException or InvalidOperationException)
+        {
+            message = "Could not copy results. Check the clipboard and try again.";
+        }
+        if (!attached || ClipboardRun.Active || ClipboardRun.Status != status) return;
+        lastStatus = status;
+        Report(string.IsNullOrWhiteSpace(status) ? message : $"{message}  {status}");
+    }
+
     private async Task ExportAsync()
     {
-        var results = previous;
+        if (exporting || checking != null || ClipboardRun.Active) return;
+        var results = ClipboardTrial.Snapshot();
+        if (results.Length == 0) return;
+        string initialStatus = ClipboardRun.Status;
+        bool StillCurrent() => attached && !Disposing && !IsDisposed && !ClipboardRun.Active &&
+            initialStatus == ClipboardRun.Status && results.SequenceEqual(ClipboardTrial.Snapshot());
         using var dialog = new SaveFileDialog
         {
             Filter = "CSV files (*.csv)|*.csv", DefaultExt = "csv",
             FileName = $"Clipboard-tests-{DateTime.Now:yyyyMMdd-HHmmss}.csv",
             Title = "Export clipboard test results",
         };
-        if (dialog.ShowDialog(this) != DialogResult.OK) return;
-        string path = dialog.FileName;
         exporting = true;
-        export.Enabled = false;
         try
         {
+            RefreshState();
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            string path = dialog.FileName;
             await Task.Run(() => File.WriteAllText(path, ClipboardBattery.Csv(results), new UTF8Encoding(true)));
-            if (!IsDisposed && !Disposing && !ClipboardRun.Active)
+            if (StillCurrent())
                 Report($"Saved {results.Length} results to {Path.GetFileName(path)}.");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            if (!IsDisposed && !Disposing)
+            if (StillCurrent())
                 Report("Could not save the results. Choose another location or close the file and retry.");
         }
-        finally { exporting = false; }
+        finally
+        {
+            exporting = false;
+            if (attached && !Disposing && !IsDisposed) RefreshState();
+        }
     }
 
     internal static string CheckImage(Bitmap image)
@@ -553,6 +641,7 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
         {
             Detach();
             timer.Dispose();
+            menu.Dispose();
         }
         base.Dispose(disposing);
     }
@@ -620,7 +709,7 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
             preset.Items.Add(new Preset("Custom", 0, 0));
             preset.Items.Add(new Preset("Log · 100K", 100_000, 0));
             foreach (var size in new[] { 128, 1_000, 4_000, 16_000, 32_000, 100_000, 500_000, 1_000_000,
-                2_000_000, 4_000_000, 8_000_000, 12_000_000, 16_000_000, 32_000_000 })
+                2_000_000, 4_000_000, 8_000_000 })
             {
                 if (size > ClipboardSample.MaxCharacters) continue;
                 string label = size >= 1_000_000 ? $"{size / 1_000_000}M" : size >= 1000 ? $"{size / 1000}K" : size.ToString();

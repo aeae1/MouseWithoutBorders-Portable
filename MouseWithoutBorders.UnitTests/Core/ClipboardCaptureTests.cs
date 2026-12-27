@@ -102,7 +102,7 @@ public sealed class ClipboardCaptureTests
             ClipboardTrial.Clear();
             ClipboardTrial.Open = true;
             int token = 19000;
-            foreach (string requested in new[] { "Classic", "Snapshot", "Deferred" })
+            foreach (string requested in new[] { "Classic", "Snapshot", "Deferred", "Queued" })
             {
                 var sample = new ClipboardSample(++token, 16000, 1);
                 string text = sample.Generate();
@@ -110,15 +110,15 @@ public sealed class ClipboardCaptureTests
                 Assert.AreNotEqual(0u, sequence);
                 double notified = ProbeHistory.Clock;
                 bool marked = ClipboardCapture.HasSnapshotMarker();
-                Assert.AreEqual(requested != "Classic", marked);
-                string mode = marked ? FormHelper.ComparisonModeAsync(rpc.Proxy, sequence).GetAwaiter().GetResult() : "Classic";
+                Assert.AreEqual(requested is "Snapshot" or "Deferred", marked);
+                string mode = FormHelper.ComparisonModeAsync(rpc.Proxy, sequence).GetAwaiter().GetResult();
                 Assert.AreEqual(requested, mode);
                 var details = new ClipboardCapture(mode, notified, 0, ProbeHistory.Clock - notified);
                 ClipboardTrial.CaptureDetails(sequence, sample.Token,
                     details with { Mode = mode == "Classic" ? "Snapshot" : "Classic" });
                 Assert.AreEqual(-1.0, ClipboardTrial.Snapshot()[0].NotificationMs, "Ignore mismatched modes.");
                 Assert.AreEqual(ClipboardMMHelper.SharedContent.Text, FormHelper.ReadContent(ref details, out var snapshot));
-                Assert.AreEqual(marked, snapshot != null);
+                Assert.AreEqual(requested != "Classic", snapshot != null);
                 string wire = FormHelper.GetClipboardText(snapshot!, ref details);
                 Assert.AreEqual("TXT" + text + SharedClipboard.TEXT_TYPE_SEP, wire);
                 FormHelper.SendCapturedText(rpc.Proxy, sequence, wire, details);
@@ -126,7 +126,7 @@ public sealed class ClipboardCaptureTests
                 Assert.IsTrue(result.NotificationMs >= 0);
                 Assert.AreEqual(mode, result.Details.Mode);
                 Assert.AreEqual(notified, result.Details.NotifiedAt, 0.001);
-                Assert.AreEqual(marked, result.Details.SnapshotMs >= 0);
+                Assert.AreEqual(requested != "Classic", result.Details.SnapshotMs >= 0);
                 Assert.IsTrue(result.Details.FileDropMs >= 0 && result.Details.TextProbeMs >= 0);
                 Assert.IsTrue(result.Details.PlainMs >= 0 && result.Details.RtfMs >= 0 && result.Details.HtmlMs >= 0);
                 Assert.IsTrue(result.Details.AssembleMs >= 0 && result.Details.BeginTextMs >= 0);

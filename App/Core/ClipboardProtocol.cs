@@ -48,7 +48,7 @@ internal sealed class ClipboardProtocol
     internal static void Failed(LiteLink link, Clipboard.CopyData copy)
     {
         Post(link, Abort, copy.Id);
-        ClipboardTrial.Fail(copy.Test, "Send failed");
+        ClipboardTrial.Fail(copy.Test, "Send failed", ClipboardIssue.Sender);
     }
 
     internal bool Control(LiteLink link, MOUSEDATA data)
@@ -75,8 +75,9 @@ internal sealed class ClipboardProtocol
                 sent.Cleared.TrySetResult(true);
                 break;
             case Declined:
+                int reason = ClipboardIssue.Label(data.Y).Length == 0 ? ClipboardIssue.Declined : data.Y;
+                ClipboardTrial.Fail(sent.Test, ClipboardIssue.Label(reason), reason);
                 sent.Cleared.TrySetResult(false);
-                ClipboardTrial.Fail(sent.Test, "Peer skipped copy");
                 break;
             case Read:
                 ClipboardTrial.ReadTimes(sent.Test, data.Y / 1000.0, data.WheelDelta / 1000.0);

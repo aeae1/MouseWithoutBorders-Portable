@@ -77,7 +77,13 @@ internal static partial class Clipboard
 
     internal static string CaptureMode(uint sequence)
     {
-        lock (copyGate) return sequence == testSequence && testToken > 0 ? testMode : "Classic";
+        lock (copyGate)
+        {
+            if (sequence == testSequence) return testToken > 0 ? testMode : "Classic";
+            // Never republish a received copy. The helper can avoid opening
+            // the clipboard at all when it sees our own completed write.
+            return IsOurWrite(sequence) ? "Ignore" : "Queued";
+        }
     }
 
     internal static LiteLink[] Targets() => Common.Sk?.Hub.Active

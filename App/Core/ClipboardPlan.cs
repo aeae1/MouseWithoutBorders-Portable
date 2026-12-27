@@ -11,15 +11,38 @@ namespace MouseWithoutBorders.Core;
 // directions. The independent transfer ID is what rejects stale acknowledgements.
 internal sealed class ClipboardPlan
 {
-    internal const int Full = 1, Quick = 2, Custom = 3;
+    internal const int Full = 1, Quick = 2, Custom = 3, Robust = 4, Endure = 5, All = 6;
+    private const int RobustCount = 192, EnduranceCount = 10_000;
     internal readonly Step[] Steps;
     internal readonly int Kind;
     internal readonly int Options, Size;
-    internal bool Both => Kind == Full;
-    internal int Transfers => Steps.Length * (Both ? 2 : 1);
-    internal int Total => Transfers + (Both ? 2 * ClipboardStress.Count : 0);
-    internal bool Reverse(int index) => index >= Steps.Length;
+    internal bool Both => Kind is Full or Robust or Endure or All;
+    internal bool Simulations => Kind is Full or Robust or All;
+    internal bool Checkpointed => Both;
+    internal int Transfers => Kind == Full ? 2 * Steps.Length : Steps.Length;
+    internal int Total => Transfers + (Simulations ? 2 * ClipboardStress.Count : 0);
     internal Step At(int index) => Steps[index % Steps.Length];
+
+    internal bool Reverse(int index)
+    {
+        // Everything contains the full schedule expanded in playback order.
+        // Each later phase keeps the same direction as its standalone run.
+        if (Kind == Full) return index >= Steps.Length;
+        if (Kind == All)
+        {
+            int performance = Steps.Length - RobustCount - EnduranceCount;
+            if (index < performance) return index >= performance / 2;
+            index -= performance;
+            if (index >= RobustCount) return ReverseEndurance(index - RobustCount);
+        }
+        if (Kind == Endure) return ReverseEndurance(index);
+        return (Kind is Robust or All) && (index & 1) != 0;
+    }
+
+    // Each pair gets one turn from each PC, with a varying first sender.
+    // An interrupted run can reconstruct the direction at any specific step.
+    private static bool ReverseEndurance(int index) =>
+        ((index & 1) != 0) ^ ((Word(index / 2) & 0x100) != 0);
 
     private ClipboardPlan(Step[] steps, int kind, int options = 0, int size = 0)
     {
@@ -33,11 +56,26 @@ internal sealed class ClipboardPlan
     {
         if (steps == null) return new(Thorough(), Full);
         if (steps.SequenceEqual(ClipboardBattery.Plan())) return QuickPlan();
-        if (steps.Length is < 1 or > 24 || steps.Any(s => s != steps[0]))
+        if (steps.Length > 24)
+        {
+            // Accept a complete, locally defined recipe only. Callers cannot
+            // send arbitrary step lists or unbounded counts to another PC.
+            int kind = steps.Length switch
+            {
+                RobustCount => Robust,
+                EnduranceCount => Endure,
+                > EnduranceCount => All,
+                _ => 0,
+            };
+            var preset = Decode(kind, 0, 0);
+            if (preset != null && preset.Steps.SequenceEqual(steps)) return preset;
+            throw new ArgumentException("Unknown test schedule.");
+        }
+        if (steps.Length == 0 || steps.Any(s => s != steps[0]))
             throw new ArgumentException("Unsupported custom test.");
         var first = steps[0];
         int route = Array.IndexOf(ClipboardBattery.Routes, first.Route);
-        if (route < 0 || first.Pattern is < 0 or > 6 ||
+        if (route < 0 || first.Unicode || first.Pattern is < 0 or > 6 ||
             first.Compression is not ("Fast" or "Optimal" or "PNG") ||
             ((first.Pattern >= 3) != (first.Compression == "PNG")))
             throw new ArgumentException("Unsupported custom settings.");
@@ -52,8 +90,16 @@ internal sealed class ClipboardPlan
     // Accept bounded, enumerated settings only. No remote text, paths or commands.
     internal static ClipboardPlan Decode(int kind, int options, int size)
     {
-        if (kind is Full or Quick && options == 0 && size == 0)
-            return kind == Full ? Create(null) : QuickPlan();
+        if (options == 0 && size == 0)
+            return kind switch
+            {
+                Full => Create(null),
+                Quick => QuickPlan(),
+                Robust => new(Robustness(), Robust),
+                Endure => new(Endurance(), Endure),
+                All => new(Everything(), All),
+                _ => null,
+            };
         if (kind != Custom || (options & ~0x137FF) != 0) return null;
         int n = options & 255, pattern = (options >> 8) & 7;
         if (n is < 1 or > 24 || pattern > 6 || size < ClipboardSample.MinCharacters ||
@@ -119,6 +165,110 @@ internal sealed class ClipboardPlan
             Compare("Rapid copy", 3, new Step(128, Route: "Inline", ReplaceMs: delay),
                 new Step(128, Route: "Persistent", ReplaceMs: delay));
         Compare("Final check", 1, new Step(128));
+
+        // Keep the first 369 steps in their original positions for comparison
+        // with clipboard.3. These pairs differ only in how the reader runs.
+        foreach (int size in new[] { 128, 16_000, 100_000, 1_000_000 })
+        {
+            var s = new Step(size, size == 100_000 ? 0 : 1, size >= 1_000_000 ? "Persistent" : "Inline");
+            Compare("Unmarked", 6, s, s with { Mode = "Queued" });
+        }
         return list.ToArray();
+    }
+
+    internal static Step[] Robustness()
+    {
+        var steps = new List<Step>(RobustCount);
+        for (int round = 0; round < 4; round++)
+        {
+            void Pair(Step step)
+            {
+                // Return the same sample immediately in the opposite direction.
+                // Change which sample gets an unmarked queued read each round.
+                int pair = steps.Count / 2;
+                var sample = step with
+                {
+                    Repeat = round + 1, Group = 1_000 + pair,
+                    Mode = (pair + round) % 3 == 0 ? "Queued" : "Classic",
+                };
+                steps.Add(sample);
+                steps.Add(sample);
+            }
+
+            Pair(new(128, Phase: "Alternating"));
+            Pair(new(16_000, 0, Phase: "Alternating"));
+            Pair(new(32_000, 2, Phase: "Alternating"));
+            Pair(new(129, Phase: "Alternating"));
+            foreach (int n in new[] { 128, 2_049, 44_000, 65_537 })
+                Pair(new(n, Phase: "Unicode", Unicode: true));
+
+            // The packed size depends on the sample seed and runtime.
+            // Exercise automatic routing on both sides of the 64 KiB cutoff.
+            foreach (int n in new[] { 44_000, 44_900, 44_999, 45_000, 45_100, 46_000 })
+                Pair(new(n, Phase: "Boundary"));
+
+            foreach (int delay in new[] { 0, 5, 25, 75 })
+                Pair(new(128, Route: (round & 1) == 0 ? "Inline" : "Persistent",
+                    Phase: "Burst", ReplaceMs: delay));
+
+            foreach (int size in new[] { 1_000_000, 2_000_000 })
+            {
+                Pair(new(size, Route: "Inline", Phase: "Robustness"));
+                Pair(new(size, Route: "Persistent", Phase: "Robustness"));
+            }
+            Pair(new(7_999_999, 2, Phase: "Robustness"));
+            Pair(new(8_000_000, round == 0 ? 1 : 0, "Persistent", Phase: "Robustness"));
+        }
+        return steps.ToArray();
+    }
+
+    // Fixed integer mixing keeps the schedule independent of runtime random
+    // implementations. Sample contents still vary with the session seed.
+    private static uint Word(int index)
+    {
+        uint value = unchecked(0xA341316Cu + (uint)index * 2654435761u);
+        value ^= value << 13;
+        value ^= value >> 17;
+        return value ^ (value << 5);
+    }
+
+    internal static Step[] Endurance()
+    {
+        var steps = new Step[EnduranceCount];
+        for (int i = 0; i < steps.Length; i++)
+        {
+            uint word = Word(i);
+            Step sample;
+            if (i % 509 == 508)
+                sample = ClipboardBattery.Picture((word & 1) == 0 ? 3 : 5) with { Phase = "Endurance" };
+            else if (i % 503 == 502)
+                sample = new(128, Route: (word & 1) == 0 ? "Inline" : "Persistent", Phase: "Burst",
+                    ReplaceMs: (int)(word % 26));
+            else
+            {
+                int size = (word & 127) switch
+                {
+                    < 72 => 128 + (int)((word >> 8) % 1_024),
+                    < 110 => 1_280 + (int)((word >> 8) % 4_096),
+                    < 124 => 6_000 + (int)((word >> 8) % 8_192),
+                    _ => 44_000 + (int)((word >> 8) % 2_001),
+                };
+                if (i % 1_009 == 508) size = 1_000_000;
+                bool unicode = word % 13 == 0;
+                int pattern = unicode ? 1 : ((word >> 24) % 5) switch { 0 => 0, 1 => 2, _ => 1 };
+                sample = new(size, pattern, Compression: (word & 0x100000) == 0 ? "Fast" : "Optimal",
+                    Phase: unicode ? "Unicode" : "Endurance", Unicode: unicode,
+                    Mode: (word & 0x400000) == 0 ? "Classic" : "Queued");
+            }
+            // Keep primary, burst precursor and other recipe IDs disjoint.
+            steps[i] = sample with { Group = 30_000 + i };
+        }
+        return steps;
+    }
+
+    internal static Step[] Everything()
+    {
+        var full = Thorough();
+        return [.. full, .. full, .. Robustness(), .. Endurance()];
     }
 }
