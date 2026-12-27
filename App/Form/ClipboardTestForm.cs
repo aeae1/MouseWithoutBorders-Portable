@@ -61,7 +61,7 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(810, 460);
-        MinimumSize = new Size(710, 388);
+        MinimumSize = new Size(740, 420);
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.CenterParent;
         StandaloneBranding.Apply(this);
@@ -72,20 +72,26 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
         };
         page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         for (int i = 0; i < page.RowCount; i++)
-            page.RowStyles.Add(i == 5 ? new RowStyle(SizeType.Percent, 100) : new RowStyle(SizeType.AutoSize));
+            page.RowStyles.Add(i switch
+            {
+                2 => new RowStyle(SizeType.Absolute, 68),
+                5 => new RowStyle(SizeType.Percent, 100),
+                _ => new RowStyle(SizeType.AutoSize),
+            });
         page.Controls.Add(Caption("Send a text sample", true), 0, 0);
-        page.Controls.Add(Caption("Open this window on both PCs. Copy sample replaces your clipboard and shares the text with connected PCs if sharing is enabled."), 0, 1);
+        page.Controls.Add(Caption("Open this window on both PCs. Copy sample replaces your clipboard. With sharing on, connected PCs get the sample."), 0, 1);
 
         var fields = new TableLayoutPanel
         {
-            Dock = DockStyle.Top, AutoSize = true, ColumnCount = 5, RowCount = 2, Margin = new Padding(0, 8, 0, 4),
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Dock = DockStyle.Fill, ColumnCount = 5, RowCount = 2, Margin = new Padding(0, 7, 0, 4),
         };
-        fields.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        fields.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        // A second auto-sized table can measure a fill button at unbounded
+        // height. Reserve one DPI-scaled control row and give history the rest.
+        fields.RowStyles.Add(new RowStyle(SizeType.Absolute, 23));
+        fields.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         foreach (int width in new[] { 38, 32, 30 }) fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, width));
-        fields.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        fields.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        fields.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 116));
+        fields.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 116));
         fields.Controls.Add(Caption("Preset"), 0, 0);
         fields.Controls.Add(Caption("Text pattern"), 1, 0);
         fields.Controls.Add(Caption("Characters"), 2, 0);
@@ -110,7 +116,7 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
         history.ClientSizeChanged += (_, _) => FitColumns();
         history.FontChanged += (_, _) => FitColumns();
         page.Controls.Add(history, 0, 5);
-        page.Controls.Add(Caption("Packed bytes show the size after compression. For “On switch”, move the pointer to the receiving PC. Time includes the remote clipboard write and its confirmation back to the sender."), 0, 6);
+        page.Controls.Add(Caption("Packed bytes show the compressed size. Time runs from copy to confirmation of the remote clipboard write. For “On switch”, move the pointer to the other PC. Your wait before switching counts toward the time."), 0, 6);
         Controls.Add(page);
 
         pattern.Items.AddRange(Patterns);
@@ -152,7 +158,7 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
 
     private static Button ActionButton(string name, string text) => new()
     {
-        Name = name, Text = text, AutoSize = true, Padding = new Padding(5, 0, 5, 0),
+        Name = name, Text = text,
         Dock = DockStyle.Fill, UseVisualStyleBackColor = true,
     };
 

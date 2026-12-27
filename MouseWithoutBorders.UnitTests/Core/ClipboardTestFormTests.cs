@@ -87,7 +87,12 @@ public sealed class ClipboardTestFormTests
         foreach (var name in new[] { "samplePreset", "samplePattern", "sampleCharacters", "copySample", "verifyPaste", "sampleHistory" })
         {
             var field = Field<Control>(name);
-            Assert.IsTrue(field.Visible && field.Parent!.ClientRectangle.Contains(field.Bounds), name);
+            Assert.IsTrue(field.Visible && field.Parent!.ClientRectangle.Contains(field.Bounds),
+                $"{name} {field.Bounds} in {field.Parent!.ClientRectangle}");
+            Rectangle screen = field.Parent.RectangleToScreen(field.Bounds);
+            Assert.IsTrue(form.RectangleToScreen(form.ClientRectangle).Contains(screen), $"{name} extends past the window");
+            if (field is Button) Assert.IsTrue(field.Height < 3 * field.Font.Height);
+            if (field is ListView) Assert.IsTrue(field.Height >= 4 * field.Font.Height);
         }
         form.Close();
         Assert.IsFalse(ClipboardTrial.Open);

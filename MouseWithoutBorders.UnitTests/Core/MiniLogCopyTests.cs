@@ -76,7 +76,7 @@ public sealed class MiniLogCopyTests
             helper.PublishCopy(wireText, sequence);
             Assert.AreSame(offer, SharedClipboard.Published);
             uint fresh = SharedClipboard.GetClipboardSequenceNumber();
-            helper.PublishCopy("TXT" + WindowsClipboard.GetText() + SharedClipboard.TEXT_TYPE_SEP, fresh);
+            helper.PublishCopy(FormHelper.GetClipboardText(), fresh);
             var trial = ClipboardTrial.Snapshot().Single();
             Assert.AreEqual("Inline", trial.Route);
             Assert.IsTrue(trial.PackedBytes > 3072);
@@ -89,6 +89,37 @@ public sealed class MiniLogCopyTests
             var received = ClipboardTrial.Snapshot().Single();
             Assert.AreEqual("Received by First", received.Status);
             Assert.IsTrue(received.Milliseconds >= 0);
+
+            // Exercise capture above the former limit, serialization through
+            // the actual local RPC proxy, and the decoded-size guard on routing.
+            var large = new ClipboardSample(43, 22_000_000, 2);
+            SharedClipboard.CopyTestText(large.Generate(), large);
+            uint seq = SharedClipboard.GetClipboardSequenceNumber();
+            string selection = FormHelper.GetClipboardText();
+            Assert.IsTrue(ClipboardTrial.TrySample(selection, out var captured) && large == captured);
+            Task.Run(async () =>
+            {
+                string pipe = "MWB-clipboard-test-" + Guid.NewGuid().ToString("N");
+                using var server = IpcChannel<object>.CreateServer(pipe);
+                using var client = new System.IO.Pipes.NamedPipeClientStream(".", pipe, System.IO.Pipes.PipeDirection.InOut,
+                    System.IO.Pipes.PipeOptions.Asynchronous);
+                var ready = server.WaitForConnectionAsync();
+                await client.ConnectAsync(5000);
+                await ready.WaitAsync(TimeSpan.FromSeconds(5));
+                IpcChannel<object>.VerifyServerOwner(client);
+                LocalSelection.VerifyServer(client);
+                LocalSelection.VerifyClient(server, true);
+                using var service = StreamJsonRpc.JsonRpc.Attach(server, helper);
+                var proxy = StreamJsonRpc.JsonRpc.Attach<IClipboardHelper>(client);
+                try
+                {
+                    proxy.PublishCopy(selection, seq);
+                    Assert.IsTrue(SpinWait.SpinUntil(() => ClipboardTrial.Snapshot()[0].PackedBytes > 0, 15000));
+                }
+                finally { (proxy as IDisposable)?.Dispose(); }
+            }).WaitAsync(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult();
+            Assert.AreEqual("Background", ClipboardTrial.Snapshot()[0].Route);
+            Assert.IsTrue(string.Equals(selection, ClipboardTextDecoder.Decode(SharedClipboard.Published!.Bytes), StringComparison.Ordinal));
         }
         finally
         {

@@ -19,6 +19,12 @@ public sealed class DragReadAheadTests
         var magic = Encryption.MagicNumber;
         var sent = Package.PackageSent;
         var settings = Setting.Values;
+        // The production receive path also updates transfer pacing. Restore
+        // the session so the next test does not inherit a simulated busy user.
+        const System.Reflection.BindingFlags counters = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+        var activity = typeof(LinkMetrics).GetField("lastInput", counters)!;
+        var before = activity.GetValue(null);
+        long mouseBefore = LinkMetrics.Mouse;
         string folder = Directory.CreateTempSubdirectory("drag-backlog-").FullName;
         try
         {
@@ -151,6 +157,8 @@ public sealed class DragReadAheadTests
             Encryption.MyKey = oldKey;
             Encryption.MagicNumber = magic;
             Package.PackageSent = sent;
+            activity.SetValue(null, before);
+            typeof(LinkMetrics).GetField("mouse", counters)!.SetValue(null, mouseBefore);
             Setting.Values = settings;
             Directory.Delete(folder, true);
         }

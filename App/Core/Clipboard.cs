@@ -120,21 +120,23 @@ internal static partial class Clipboard
                 ClearOfferCore();
                 HasSwitchedMachineSinceLastCopy = false;
                 Published = fresh;
-            }
-            ClipboardActivity.Record(fresh.Route, "Prepared", bytes.Length, start, fresh.Characters);
-            ClipboardTrial.Prepared(text, fresh);
-            if (bytes.Length > AutomaticLimit)
-            {
-                Common.SendClipboardBeat();
-                Common.SetToggleIcon(new int[Common.TOGGLE_ICONS_SIZE] { Common.ICON_BIG_CLIPBOARD, -1, Common.ICON_BIG_CLIPBOARD, -1 });
-            }
-            else
-            {
-                Common.SetToggleIcon(new int[Common.TOGGLE_ICONS_SIZE] { Common.ICON_SMALL_CLIPBOARD, -1, -1, -1 });
-                var links = Common.Sk?.Hub.Active;
-                if (links == null) return;
-                foreach (var link in links)
-                    if (MachineStuff.InMachineMatrix(link.Name)) link.QueueClipboard(fresh);
+                ClipboardActivity.Record(fresh.Route, "Prepared", bytes.Length, start, fresh.Characters);
+                ClipboardTrial.Prepared(text, fresh);
+                // Enqueue in publication order. An older thread must never
+                // replace a newer inline message at the tail of the queue.
+                if (bytes.Length > AutomaticLimit)
+                {
+                    Common.SendClipboardBeat();
+                    Common.SetToggleIcon(new int[Common.TOGGLE_ICONS_SIZE] { Common.ICON_BIG_CLIPBOARD, -1, Common.ICON_BIG_CLIPBOARD, -1 });
+                }
+                else
+                {
+                    Common.SetToggleIcon(new int[Common.TOGGLE_ICONS_SIZE] { Common.ICON_SMALL_CLIPBOARD, -1, -1, -1 });
+                    var links = Common.Sk?.Hub.Active;
+                    if (links == null) return;
+                    foreach (var link in links)
+                        if (MachineStuff.InMachineMatrix(link.Name)) link.QueueClipboard(fresh);
+                }
             }
         }
         catch (Exception e)

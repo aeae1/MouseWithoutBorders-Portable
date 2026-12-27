@@ -196,45 +196,18 @@ namespace MouseWithoutBorders
             return Environment.TickCount64;
         }
 
-        private string GetClipboardText()
+        internal static string GetClipboardText()
         {
-            string st = string.Empty, tmp = ClipboardMMHelper.GetText(TextDataFormat.UnicodeText);
-            int txtL = 0, rtfL = 0, htmL = 0;
-
-            if (tmp != null && (txtL = tmp.Length) > 0)
-            {
-                st += "TXT" + tmp + TEXT_TYPE_SEP;
-            }
-
-            tmp = ClipboardMMHelper.GetText(TextDataFormat.Rtf);
-
-            if (tmp != null && (rtfL = tmp.Length) > 0)
-            {
-                st += "RTF" + tmp + TEXT_TYPE_SEP;
-            }
-
-            tmp = ClipboardMMHelper.GetText(TextDataFormat.Html);
-
-            if (tmp != null && (htmL = tmp.Length) > 0)
-            {
-                st += "HTM" + tmp + TEXT_TYPE_SEP;
-            }
-
-            if (st.Length > 0)
-            {
-                if (st.Length > MAX_TEXT_SIZE)
-                {
-                    st = null;
-
-                    SendLog(string.Format(CultureInfo.CurrentCulture, "GetClipboardText, Text too big: TXT = {0}, RTF = {1}, HTM = {2}.", txtL, rtfL, htmL));
-                }
-                else
-                {
-                    SendLog(string.Format(CultureInfo.CurrentCulture, "GetClipboardText: TXT = {0}, RTF = {1}, HTM = {2}.", txtL, rtfL, htmL));
-                }
-            }
-
-            return st;
+            // Count the actual UTF-16 envelope including rich formats before
+            // joining. Avoid synchronous Event Log writes for every text copy.
+            string plain = ClipboardMMHelper.GetText(TextDataFormat.UnicodeText);
+            string rich = ClipboardMMHelper.GetText(TextDataFormat.Rtf);
+            string html = ClipboardMMHelper.GetText(TextDataFormat.Html);
+            static long Size(string text) => string.IsNullOrEmpty(text) ? 0 : 3L + text.Length + TEXT_TYPE_SEP.Length;
+            if (Size(plain) + Size(rich) + Size(html) > MAX_TEXT_SIZE) return null;
+            return string.Concat(string.IsNullOrEmpty(plain) ? null : "TXT" + plain + TEXT_TYPE_SEP,
+                string.IsNullOrEmpty(rich) ? null : "RTF" + rich + TEXT_TYPE_SEP,
+                string.IsNullOrEmpty(html) ? null : "HTM" + html + TEXT_TYPE_SEP);
         }
 
 #pragma warning disable CA2213 // Disposing is done by ComponentResourceManager
@@ -291,6 +264,7 @@ namespace MouseWithoutBorders
                         // Do not wrap a rejected null string as a valid nullable payload.
                         string captured = GetClipboardText();
                         if (!string.IsNullOrEmpty(captured)) data = captured;
+                        else if (captured == null) SendLog("Clipboard text exceeds the shared text limit.");
                     }
                     else if (content == ClipboardMMHelper.SharedContent.Image)
                     {

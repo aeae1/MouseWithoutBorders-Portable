@@ -61,11 +61,15 @@ internal static partial class Clipboard
     internal static void CopyUserText(string text)
     {
         double start = ProbeHistory.Clock;
-        SystemClipboard.SetText(text);
-        RecordWrite();
-        var stamp = ReserveCopy();
-        if (!stamp.Claim()) return;
-        if (!CanShare) { ClearOldOffer(); return; }
+        CopyStamp stamp;
+        lock (copyGate)
+        {
+            SystemClipboard.SetText(text);
+            RecordWrite();
+            stamp = ReserveCopy();
+            if (!stamp.Claim()) return;
+            if (!CanShare) { ClearOldOffer(); return; }
+        }
         _ = Task.Run(() => PrepareCopy("TXT" + text + TEXT_TYPE_SEP, stamp, true, start));
     }
 
