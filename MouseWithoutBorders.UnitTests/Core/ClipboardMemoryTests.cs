@@ -19,6 +19,10 @@ public sealed class ClipboardMemoryTests
     private static extern uint GetGuiResources(IntPtr process, uint flags);
     [DllImport("user32.dll")]
     private static extern bool IsClipboardFormatAvailable(uint format);
+    [DllImport("user32.dll")]
+    private static extern bool OpenClipboard(IntPtr owner);
+    [DllImport("user32.dll")]
+    private static extern bool CloseClipboard();
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern uint RegisterClipboardFormat(string name);
 
@@ -85,6 +89,48 @@ public sealed class ClipboardMemoryTests
         for (int i = 4; i < 76; i++) Round(i);
         uint final = GetGuiResources(process.Handle, 0);
         Assert.IsTrue(final <= initial + 4, $"GDI count grew from {initial} to {final}.");
+    });
+
+    [TestMethod]
+    public Task BusyBitmapCanOnlyBeRetriedForItsOriginalSelection() => OnDesktop(owner =>
+    {
+        var sample = new ClipboardSample(327, 640 * 360, 3);
+        using var image = ClipboardPicture.Generate(sample);
+        var sequence = Write(owner, image);
+        using var opened = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var holder = Task.Run(() =>
+        {
+            for (int i = 0; !OpenClipboard(IntPtr.Zero); i++)
+            {
+                if (i == 8) Assert.Fail("Could not acquire the generated selection.");
+                System.Threading.Thread.Sleep(12);
+            }
+            try
+            {
+                opened.Set();
+                Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(5)));
+            }
+            finally { Assert.IsTrue(CloseClipboard()); }
+        });
+        try
+        {
+            Assert.IsTrue(opened.Wait(TimeSpan.FromSeconds(3)));
+            Assert.IsNull(SharedClipboard.ReadBitmap(sequence, out int issue));
+            Assert.AreEqual(ClipboardIssue.BitmapBusy, issue);
+        }
+        finally
+        {
+            release.Set();
+            holder.GetAwaiter().GetResult();
+        }
+        using var recovered = SharedClipboard.ReadBitmap(sequence, out int result);
+        Assert.AreEqual(0, result);
+        Assert.IsTrue(ClipboardPicture.Matches(recovered, sample));
+        WindowsClipboard.SetText("Newer copy");
+        Assert.IsNull(SharedClipboard.ReadBitmap(sequence, out int changed));
+        Assert.AreEqual(ClipboardIssue.Changed, changed);
+        Assert.AreEqual("Newer copy", WindowsClipboard.GetText());
     });
 
     [TestMethod]

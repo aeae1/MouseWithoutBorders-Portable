@@ -440,6 +440,9 @@ namespace MouseWithoutBorders
                     }
                     else return Issue.CaptureProbe;
                 }
+                // A bitmap or PNG buffer can exhaust memory before the final
+                // size check. Fail this selection once, without restarting IPC.
+                catch (OutOfMemoryException) { return Issue.Memory; }
                 catch (InvalidDataException) { return Issue.CapturePack; }
                 catch (Exception ex) when (ex is System.Runtime.InteropServices.ExternalException
                     or InvalidOperationException or ArgumentException or IOException

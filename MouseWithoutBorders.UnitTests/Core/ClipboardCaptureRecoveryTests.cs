@@ -77,6 +77,15 @@ public sealed class ClipboardCaptureRecoveryTests
     }
 
     [TestMethod]
+    public async Task InsufficientMemoryStopsCaptureWithoutRetrying()
+    {
+        int result = await ClipboardCaptureRecovery.RetryAsync(() => true, _ => ClipboardIssue.Memory,
+            _ => throw new InvalidOperationException("Retried under memory pressure."));
+        Assert.AreEqual(ClipboardIssue.Memory, result);
+        Assert.IsFalse(ClipboardIssue.Recoverable(result));
+    }
+
+    [TestMethod]
     public Task DelayedRichFormatsCannotBecomeAPlainTextFallback() => ClipboardTestDesktop.Run(() =>
     {
         var snapshot = new DataObject();
