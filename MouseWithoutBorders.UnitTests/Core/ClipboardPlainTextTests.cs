@@ -27,7 +27,7 @@ public sealed class ClipboardPlainTextTests
             Process.GetCurrentProcess().SessionId != NativeMethods.WTSGetActiveConsoleSessionId())
             Assert.Inconclusive("Requires a disposable hosted Windows desktop.");
 
-        using var owner = new Form();
+        using var owner = new System.Windows.Forms.Form();
         WindowsClipboard.SetText("Initial generated clipboard text");
         try { test(owner.Handle); }
         finally { WindowsClipboard.Clear(); }
@@ -36,7 +36,7 @@ public sealed class ClipboardPlainTextTests
     [TestMethod]
     public Task EnduranceDirectionChangesPreserveSequenceAndUnicode() => OnHostedDesktop(first =>
     {
-        using var second = new Form();
+        using var second = new System.Windows.Forms.Form();
         var plan = ClipboardPlan.Create(ClipboardPlan.Endurance());
         bool sharing = Setting.Values.ShareClipboard;
         try
