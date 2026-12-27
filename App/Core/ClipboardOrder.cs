@@ -144,7 +144,7 @@ internal static partial class Clipboard
         // A zero expectation means a standalone test, still bound to the
         // sequence at its first attempt. Do not sleep while holding copyGate.
         if (expected == 0) expected = GetClipboardSequenceNumber();
-        double start = ProbeHistory.Clock;
+        double start = 0;
         for (int attempt = 0; ; attempt++)
         {
             if (attempt != 0) System.Threading.Thread.Sleep(12);
@@ -152,6 +152,7 @@ internal static partial class Clipboard
             {
                 if (peer != null && (!CanShare || !Targets().Any(l => l.AcceptsCopies && l.ConnectedName == peer))) return 0;
                 if (expected != GetClipboardSequenceNumber()) return 0;
+                if (attempt == 0) start = ProbeHistory.Clock;
                 try { write(); }
                 catch (ExternalException) when (attempt < 8) { continue; }
                 testSequence = GetClipboardSequenceNumber();
@@ -271,7 +272,11 @@ internal static partial class Clipboard
     {
         lock (copyGate)
         {
-            if (testToken == token) { testToken = 0; if (testSequence == GetClipboardSequenceNumber()) Volatile.Write(ref lastWrite, testSequence); }
+            if (testToken == token)
+            {
+                testToken = 0;
+                if (testSequence == GetClipboardSequenceNumber()) Volatile.Write(ref lastWrite, testSequence);
+            }
             if (preparing?.Test == token || Published?.Test == token) ClearOldOffer();
         }
     }

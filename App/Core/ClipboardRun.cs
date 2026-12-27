@@ -128,15 +128,6 @@ internal static class ClipboardRun
     internal static ClipboardTrial Describe(ClipboardTrial t) =>
         session is { Sending: true } s && t.Token == s.Sample.Token ? s.Label(t) : t;
 
-    // Called on the receiving STA immediately before the exclusive clipboard
-    // operation. An unrelated local selection must never be consumed by the test.
-    internal static bool MayEmpty(LiteLink link, int token, uint sequence)
-    {
-        if (token == 0) return true;
-        if (session == null) return window == null || partnerNonce == 0;
-        return session.Allows(link, token, sequence);
-    }
-
     internal static void Emptied(LiteLink link, int token, uint sequence)
     {
         if (token != 0 && session is { } s && s.Link.Peer == link.Peer) s.Sequence = sequence;
@@ -213,7 +204,6 @@ internal static class ClipboardRun
         internal ClipboardSample Sample;
         private int index;
         private int precursor;
-        private bool replaced;
         private Step Step => plan.At(index);
         private string Direction => plan.Reverse(index) ? "B to A" : "A to B";
         private int Key => ClipboardPlan.RowId(Id, index);
@@ -239,13 +229,6 @@ internal static class ClipboardRun
             }
             Clipboard.StopIncomingTest(Link.Peer);
             cancellation.Cancel();
-        }
-
-        internal bool Allows(LiteLink source, int token, uint before)
-        {
-            if (Reason != null || !Receiving || Link.Peer != source.Peer || before != Sequence) return false;
-            if (token == Sample.Token) { replaced = true; return true; }
-            return !replaced && token == precursor && precursor != 0;
         }
 
         internal ClipboardTrial Label(ClipboardTrial t) => t with
@@ -315,7 +298,6 @@ internal static class ClipboardRun
                 Check();
                 Sample = new(ClipboardPlan.SampleId(Id, Step.Group), Step.Characters, Step.Pattern);
                 precursor = Step.ReplaceMs < 0 ? 0 : ClipboardPlan.SampleId(Id, 10000 + Step.Group);
-                replaced = false;
                 priorState = "";
                 replaceElapsed = -1;
                 Sending = initiator != plan.Reverse(index);
@@ -432,6 +414,7 @@ internal static class ClipboardRun
             Check();
             Delivery = new(TaskCreationOptions.RunContinuationsAsynchronously);
             Receiving = true;
+            Clipboard.ArmIncomingTest(Link.Peer, Sample, precursor, Sequence);
             Send(Armed, index);
             var written = await Delivery.Task.WaitAsync(TimeSpan.FromSeconds(90), Token);
             Receiving = false;

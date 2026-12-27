@@ -33,6 +33,34 @@ internal static partial class Clipboard
 
     private static volatile PendingCopy pending;
 
+    // Announcements can arrive on a different socket from the test controls.
+    // Consume a one-use permit before claiming arrival order, even when the
+    // UI thread has not yet processed a late packet after Cancel or Close.
+    private sealed record TestPermit(ID Peer, int Token, int Precursor, bool Image, uint Sequence);
+    private static TestPermit armed;
+
+    internal static void ArmIncomingTest(ID peer, ClipboardSample sample, int precursor, uint sequence)
+    {
+        lock (copyGate) armed = new(peer, sample.Token, precursor, sample.Pattern >= 3, sequence);
+    }
+
+    private static bool TakePermit(ID peer, int token, bool image, uint sequence)
+    {
+        if (token == 0) return true;
+        if (armed is not { } a || a.Peer != peer || a.Image != image ||
+            a.Sequence == 0 || sequence != a.Sequence) return false;
+        if (token == a.Token && a.Precursor == 0) armed = null;
+        else if (token == a.Precursor) armed = a with { Precursor = 0 };
+        else return false;
+        return true;
+    }
+
+    private static void AdvancePermit(PendingCopy copy, uint sequence)
+    {
+        if (copy.Test != 0 && armed is { } a && a.Peer == copy.Link.Peer)
+            armed = a with { Sequence = sequence };
+    }
+
     internal static bool IsExpected(ID peer, int id) =>
         pending is { } p && p.Link.Peer == peer && p.Id == id && p.Active;
 
@@ -47,7 +75,11 @@ internal static partial class Clipboard
         var next = new PendingCopy(link, id, token, image, stamp);
         lock (copyGate)
         {
-            if (!stamp.Claim()) return;
+            if (!TakePermit(link.Peer, token, image, stamp.Sequence) || !stamp.Claim())
+            {
+                ClipboardProtocol.Post(link, ClipboardProtocol.Declined, id);
+                return;
+            }
             pending?.Cleared.TrySetCanceled();
             pending = next;
         }
@@ -88,10 +120,10 @@ internal static partial class Clipboard
             {
                 lock (copyGate)
                 {
-                    if (!copy.Active || !copy.Original.Current ||
-                        !ClipboardRun.MayEmpty(copy.Link, copy.Test, copy.Original.Sequence)) break;
+                    if (!copy.Active || !copy.Original.Current) break;
                     if (TryEmpty(copy.Original, out var cleared))
                     {
+                        AdvancePermit(copy, cleared.Sequence);
                         ClipboardRun.Emptied(copy.Link, copy.Test, cleared.Sequence);
                         ClearOfferCore();
                         ClipboardProtocol.Post(copy.Link, ClipboardProtocol.Empty, copy.Id);
@@ -125,7 +157,11 @@ internal static partial class Clipboard
 
     internal static void StopIncomingTest(ID peer)
     {
-        if (pending is { Test: > 0 } copy && copy.Link.Peer == peer) Reject(copy);
+        lock (copyGate)
+        {
+            if (armed?.Peer == peer) armed = null;
+            if (pending is { Test: > 0 } copy && copy.Link.Peer == peer) Reject(copy);
+        }
     }
 
     internal static void AbortIncoming(LiteLink link, int id)

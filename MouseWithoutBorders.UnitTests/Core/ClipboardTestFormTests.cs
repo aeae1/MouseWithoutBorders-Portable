@@ -113,9 +113,9 @@ public sealed class ClipboardTestFormTests
 
         var history = Field<ListView>("sampleHistory");
         static ClipboardTrial Trial(int id) => new(id, 16_000, 1, 0, "Background", "Pending", -1) { Compression = "Fast" };
-        var trials = Enumerable.Range(1, 640).Select(Trial).ToArray();
+        var trials = Enumerable.Range(1, 800).Select(Trial).ToArray();
         form.Display(trials);
-        Assert.AreEqual(640, history.Items.Count);
+        Assert.AreEqual(800, history.Items.Count);
         Assert.AreEqual("—", history.Items[0].SubItems[7].Text);
         var pinned = history.Items[303];
         pinned.Selected = true;
@@ -128,8 +128,12 @@ public sealed class ClipboardTestFormTests
         };
         trials[303] = receipt;
         trials[304] = receipt with { Token = 305, Milliseconds = 9.5, Repeat = 4 };
-        form.Display([Trial(641), .. trials]);
-        Assert.AreEqual(641, history.Items.Count);
+        form.Display([Trial(801), .. trials]);
+        Assert.AreEqual(801, history.Items.Count);
+        // The first sample of a rapid copy disappears when the second arrives.
+        form.Display([Trial(802), .. trials]);
+        Assert.AreEqual(801, history.Items.Count);
+        Assert.AreEqual(802, (int)history.Items[0].Tag!);
         Assert.AreEqual(1, history.SelectedItems.Count);
         var selected = history.SelectedItems[0];
         Assert.AreSame(pinned, selected, "Updating a receipt should not rebuild completed rows.");
@@ -214,12 +218,13 @@ public sealed class ClipboardTestFormTests
     [DataRow(200, 200)]
     public Task ResultsAndCustomOptionsFitAtIndependentTextAndDisplayScales(int dpi, int text) => ClipboardTestDesktop.Run(() =>
     {
+        // Keep the shared font alive through both forms' disposal.
+        using var font = new Font(SystemFonts.MessageBoxFont!.FontFamily, SystemFonts.MessageBoxFont.SizeInPoints * text / 100f);
         using var owner = new MiniLogForm("Synthetic settings");
         owner.Show();
         ClipboardTestForm.Open(owner);
         Application.DoEvents();
         using var form = owner.OwnedForms.OfType<ClipboardTestForm>().Single();
-        using var font = new Font(form.Font.FontFamily, form.Font.SizeInPoints * text / 100f);
         form.Scale(new SizeF(dpi / 100f, dpi / 100f));
         form.Font = font;
         var examples = ClipboardBattery.Plan().Select((step, i) =>

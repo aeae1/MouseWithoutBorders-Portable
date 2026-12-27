@@ -59,6 +59,7 @@ internal static partial class Clipboard
                 if (Delivery != null)
                 {
                     if (!ReferenceEquals(pending, Delivery)) return;
+                    AdvancePermit(Delivery, sequence);
                     pending = null;
                 }
                 ClearOfferCore();
@@ -85,7 +86,7 @@ internal static partial class Clipboard
     }
 }
 
-// A negotiated peer can acknowledge a sample while the test window is closed.
+// Acknowledgements are scoped to the active copy and paired test.
 // All elapsed times use a monotonic clock on a single PC. No clock sync needed.
 internal sealed record ClipboardTrial(int Token, int Characters, int Pattern, int PackedBytes,
     string Route, string Status, double Milliseconds)

@@ -126,7 +126,11 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
             Report("Test results cleared.");
         };
         export.Click += async (_, _) => await ExportAsync();
-        timer.Tick += (_, _) => RefreshState();
+        timer.Tick += (_, _) =>
+        {
+            if (attached && !Disposing && !IsDisposed && Visible && WindowState != FormWindowState.Minimized)
+                RefreshState();
+        };
         Shown += (_, _) =>
         {
             var area = Screen.FromControl(this).WorkingArea;
@@ -230,10 +234,13 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
     // Windows text size independently of display DPI or the monitor resolution.
     protected override void OnLayout(LayoutEventArgs e)
     {
-        base.OnLayout(e);
-        if (arranging || actions == null || details.Parent == null) return;
+        if (arranging || Disposing || IsDisposed) return;
         arranging = true;
-        try { Arrange(); }
+        try
+        {
+            base.OnLayout(e);
+            if (actions != null && details.Parent == this) Arrange();
+        }
         finally { arranging = false; }
     }
 
@@ -293,7 +300,8 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
     private void FitColumns()
     {
         // Column changes can synchronously change the vertical scroll bar.
-        if (sizingColumns || !history.IsHandleCreated || history.ClientSize.Width <= 0) return;
+        if (sizingColumns || Disposing || IsDisposed || !history.IsHandleCreated ||
+            history.ClientSize.Width <= 0 || history.Columns.Count != 9) return;
         sizingColumns = true;
         try
         {
@@ -345,13 +353,14 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
         var top = history.Items.Count == 0 ? null : history.TopItem;
         var anchor = top is { Index: > 0 } ? top : null;
 
-        // Snapshot is newest first. Preserve the native items and scroll
-        // position for finished rows instead of rebuilding thousands per tick.
-        int added = previous.Length == 0 ? values.Length : Array.FindIndex(values, t => t.Token == previous[0].Token);
-        int keep = added < 0 ? 0 : Math.Min(previous.Length, values.Length - added);
-        for (int i = 0; i < keep; i++)
-            if (previous[i].Token != values[i + added].Token) { keep = 0; break; }
-        if (keep != values.Length - added) keep = 0;
+        // Match from the oldest retained result. Rapid-copy tests remove
+        // their temporary first row, which must not rebuild all older rows.
+        int end = values.Length == 0 ? -1 : Array.FindLastIndex(previous, t => t.Token == values[^1].Token);
+        int keep = 0;
+        while (keep <= end && keep < values.Length && previous[end - keep].Token == values[values.Length - 1 - keep].Token)
+            keep++;
+        int removed = end + 1 - keep;
+        int added = values.Length - keep;
 
         rebuilding = true;
         history.BeginUpdate();
@@ -364,11 +373,12 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
             }
             else
             {
-                while (history.Items.Count > keep) history.Items.RemoveAt(history.Items.Count - 1);
+                while (history.Items.Count > end + 1) history.Items.RemoveAt(history.Items.Count - 1);
+                for (int i = 0; i < removed; ++i) history.Items.RemoveAt(0);
                 for (int i = 0; i < keep; ++i)
                 {
                     var value = values[i + added];
-                    if (previous[i] == value) continue;
+                    if (previous[removed + i] == value) continue;
                     var item = history.Items[i];
                     var update = Row(value);
                     for (int j = 0; j < update.SubItems.Count; j++)
@@ -664,11 +674,12 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
 
         protected override void OnLayout(LayoutEventArgs e)
         {
-            base.OnLayout(e);
-            if (arranging || labels == null) return;
+            if (arranging || Disposing || IsDisposed) return;
             arranging = true;
             try
             {
+                base.OnLayout(e);
+                if (labels == null) return;
                 int line = Font.Height, gap = Math.Max(6, line / 2), pad = 2 * gap;
                 int labelWidth = labels.Max(Measure) + gap;
                 int fieldWidth = Math.Max(14 * line, fields.OfType<ComboBox>().SelectMany(f => f.Items.Cast<object>())
@@ -687,7 +698,8 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
                 int buttonHeight = line + 2 * gap;
                 close.SetBounds(pad + width - Measure(close) - 2 * line, message.Bottom + pad, Measure(close) + 2 * line, buttonHeight);
                 start.SetBounds(close.Left - gap - Measure(start) - 2 * line, close.Top, Measure(start) + 2 * line, buttonHeight);
-                ClientSize = new Size(width + pad * 2, close.Bottom + pad);
+                var size = new Size(width + pad * 2, close.Bottom + pad);
+                if (ClientSize != size) ClientSize = size;
             }
             finally { arranging = false; }
         }

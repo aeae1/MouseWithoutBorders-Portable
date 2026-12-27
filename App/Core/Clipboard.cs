@@ -1021,12 +1021,12 @@ internal static partial class Clipboard
                 _ = IpcChannelHelper.Retry(
                     nameof(SystemClipboard.SetDataObject),
                     () =>
-                {
-                    if (!receipt.Current) { receipt.Failed(); return false; }
-                    SystemClipboard.SetDataObject(data, true, 0, 0);
-                    receipt.Written(sample, start);
-                    return true;
-                },
+                    {
+                        if (!receipt.Current) { receipt.Failed(); return false; }
+                        SystemClipboard.SetDataObject(data, true, 0, 0);
+                        receipt.Written(sample, start);
+                        return true;
+                    },
                     (log) => Logger.TelemetryLogTrace(log, SeverityLevel.Information),
                     () => Clipboard.LastClipboardEventTime = Common.GetTick());
             }

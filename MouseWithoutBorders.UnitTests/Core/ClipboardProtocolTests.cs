@@ -245,9 +245,13 @@ public sealed class ClipboardProtocolTests
     }
 
     [TestMethod]
-    public Task NewReceiverClearsBeforePayloadAndConfirmsOnlyCommittedWrites() => ClipboardTestDesktop.Run(NewReceiverClearsBeforePayloadAndConfirmsOnlyCommittedWritesCore);
+    public Task NewReceiverClearsBeforePayloadAndConfirmsOnlyCommittedWrites() => ClipboardTestDesktop.Run(() => WithHostedClipboard(false));
 
-    private static void NewReceiverClearsBeforePayloadAndConfirmsOnlyCommittedWritesCore()
+    [TestMethod]
+    public Task PairedTesterExchangesRowsChecksActualClipboardAndRejectsLateOffers() =>
+        ClipboardTestDesktop.Run(() => WithHostedClipboard(true));
+
+    private static void WithHostedClipboard(bool paired)
     {
         if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
             Environment.GetEnvironmentVariable("MWB_EXPLORER_SMOKE") != "github-hosted" ||
@@ -297,9 +301,27 @@ public sealed class ClipboardProtocolTests
             Control(LiteLink.Ping, 1, 0, ClipboardProtocol.Enabled);
             Expect(LiteLink.Pong, 1);
             WindowsClipboard.SetText("old");
+            if (paired)
+            {
+                var hub = new LiteHub();
+                const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+                typeof(SocketStuff).GetField("Hub", Hidden)!.SetValue(owner, hub);
+                typeof(LiteHub).GetField("active", Hidden)!.SetValue(hub, new[] { link });
+                Common.Sk = owner;
+                ClipboardTrial.Open = true;
+                try { ExerciseSession(window, link, queue, Control); }
+                finally
+                {
+                    ClipboardRun.Detach(window);
+                    Application.DoEvents();
+                    Common.Sk = null;
+                }
+                return;
+            }
             var sample = new ClipboardSample(403, 100_000, 0);
             string text = sample.Generate();
             var packed = SharedClipboard.CompressText("TXT" + text + SharedClipboard.TEXT_TYPE_SEP, true);
+            SharedClipboard.ArmIncomingTest(link.Peer, sample, 0, SharedClipboard.GetClipboardSequenceNumber());
             Control(ClipboardProtocol.Offer, 2, sample.Token, 0);
             Expect(ClipboardProtocol.Empty, 2);
             Assert.IsFalse(WindowsClipboard.ContainsText());
@@ -309,6 +331,7 @@ public sealed class ClipboardProtocolTests
             Assert.AreEqual(text, WindowsClipboard.GetText());
             Assert.IsFalse(SharedClipboard.IsExpected(link.Peer, 2));
 
+            SharedClipboard.ArmIncomingTest(link.Peer, sample, 0, SharedClipboard.GetClipboardSequenceNumber());
             Control(ClipboardProtocol.Offer, 3, sample.Token, 0);
             Expect(ClipboardProtocol.Empty, 3);
             WindowsClipboard.SetText("newer local text");
@@ -320,6 +343,7 @@ public sealed class ClipboardProtocolTests
             using var image = ClipboardPicture.Generate(picture);
             using var png = new MemoryStream();
             image.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+            SharedClipboard.ArmIncomingTest(link.Peer, picture, 0, SharedClipboard.GetClipboardSequenceNumber());
             Control(ClipboardProtocol.Offer, 4, picture.Token, 1);
             Expect(ClipboardProtocol.Empty, 4);
             SharedClipboard.Incoming(link.Peer, 4, png.ToArray(), true, "Inline", 1);
@@ -340,6 +364,123 @@ public sealed class ClipboardProtocolTests
             SharedClipboard.clipboardCopiedTime = copied;
             WindowsClipboard.Clear();
         }
+    }
+
+    // Exercise the production sender, receiving STA, ordered control path and
+    // result codec on a disposable desktop. The peer is scripted in memory.
+    // No services, real connections, hooks, or desktop capture are involved.
+    private static void ExerciseSession(FrmScreen window, LiteLink link, InputQueue queue, Action<int, int, int, int> control)
+    {
+        void WaitUntil(Func<bool> check, string action)
+        {
+            bool ok = SpinWait.SpinUntil(() => { Application.DoEvents(); return check(); }, 4000);
+            Assert.IsTrue(ok, action + " / " + ClipboardRun.Status);
+        }
+
+        MOUSEDATA Expect(int kind)
+        {
+            InputQueue.Entry item = default;
+            WaitUntil(() =>
+            {
+                while (queue.Take(0, out item))
+                {
+                    if (item.Inline != null) continue;
+                    if (item.Packet.Md.dwFlags == ClipboardRun.Hello && kind != ClipboardRun.Hello) continue;
+                    return true;
+                }
+                return false;
+            }, $"Waiting for {kind:X8}");
+            Assert.AreEqual(kind, item.Packet.Md.dwFlags, ClipboardRun.Status);
+            return item.Packet.Md;
+        }
+
+        ClipboardRun.Attach(window);
+        int local = Expect(ClipboardRun.Hello).X;
+        const int Remote = 143, Run = 737;
+        control(ClipboardRun.Hello, Remote, 0, 0);
+        WaitUntil(() => ClipboardRun.Partner == "Peer", "Pairing");
+        control(ClipboardRun.Request, 51, local ^ 1, Remote);
+        Assert.AreEqual(51, Expect(ClipboardRun.Stop).X);
+        Assert.IsFalse(ClipboardRun.Active);
+
+        var step = new ClipboardBattery.Step(128);
+        ClipboardRun.Start([step, step]);
+        var request = Expect(ClipboardRun.Request);
+        Assert.AreEqual(Remote, request.Y);
+        Assert.AreEqual(local, request.WheelDelta);
+        int id = request.X;
+        control(ClipboardRun.Accept, id, local, 0);
+        var config = Expect(ClipboardRun.Config);
+        control(ClipboardRun.Go, id, 2, 0);
+        int[] report = new int[ClipboardMeasurements.Count];
+        for (int row = 0; row < 2; ++row)
+        {
+            var cue = Expect(ClipboardRun.Cue);
+            Assert.AreEqual(row, cue.Y);
+            control(ClipboardRun.Armed, id, row, 0);
+            WaitUntil(() => ClipboardSample.TryParse(WindowsClipboard.GetText(), out var s) &&
+                s.Token == cue.WheelDelta, "Generated local text");
+            FormHelper.SendCapturedText(new ClipboardHelper(), SharedClipboard.GetClipboardSequenceNumber(),
+                FormHelper.GetClipboardText(), new ClipboardCapture("Classic", ProbeHistory.Clock));
+            var offer = Expect(ClipboardProtocol.Offer);
+            Assert.AreEqual(cue.WheelDelta, offer.Y);
+            ClipboardTrial.Sent(SharedClipboard.Published!, link, "Inline", 0, 1);
+            control(ClipboardProtocol.Empty, offer.X, 0, 0);
+            control(ClipboardProtocol.Read, offer.X, 1000, 2000);
+            control(ClipboardProtocol.Ready, offer.X, 128, 1000);
+            control(ClipboardRun.Verified, id, row, 750);
+            for (int j = 0; j < report.Length; j += 2)
+            {
+                var packet = Expect(ClipboardRun.Row + j / 2);
+                report[j] = packet.Y;
+                report[j + 1] = packet.WheelDelta;
+            }
+            Assert.AreEqual(cue.WheelDelta, report[^1]);
+            control(ClipboardRun.Ack, id, row, 0);
+        }
+        WaitUntil(() => !ClipboardRun.Active, "Send completion");
+        Assert.AreEqual(2, ClipboardRun.Progress);
+        Assert.IsTrue(ClipboardTrial.Snapshot().All(t => t.Validation == "Verified" && t.VerifyMs == .75));
+
+        control(ClipboardRun.Request, Run, local, Remote);
+        Assert.AreEqual(Remote, Expect(ClipboardRun.Accept).Y);
+        control(ClipboardRun.Config, Run, config.Y, config.WheelDelta);
+        Assert.AreEqual(2, Expect(ClipboardRun.Go).Y);
+        int sampleId = ClipboardPlan.SampleId(Run, 1);
+        control(ClipboardRun.Cue, Run, 0, sampleId);
+        Expect(ClipboardRun.Armed);
+        control(ClipboardProtocol.Offer, 41, sampleId + 1, 0);
+        Expect(ClipboardProtocol.Declined);
+        Assert.IsTrue(WindowsClipboard.ContainsText());
+        control(ClipboardProtocol.Offer, 42, sampleId, 0);
+        Expect(ClipboardProtocol.Empty);
+        Assert.IsFalse(WindowsClipboard.ContainsText());
+        control(ClipboardProtocol.Offer, 43, sampleId, 0);
+        Expect(ClipboardProtocol.Declined);
+        Assert.IsTrue(SharedClipboard.IsExpected(link.Peer, 42));
+        string sample = new ClipboardSample(sampleId, 128, 1).Generate();
+        var data = SharedClipboard.CompressText("TXT" + sample + SharedClipboard.TEXT_TYPE_SEP, true);
+        SharedClipboard.Incoming(link.Peer, 42, data, false, "Inline", 1);
+        Expect(ClipboardProtocol.Read);
+        Expect(ClipboardProtocol.Ready);
+        Assert.IsTrue(Expect(ClipboardRun.Verified).WheelDelta >= 0);
+        Assert.AreEqual(sample, WindowsClipboard.GetText());
+        report[^1] = sampleId;
+        for (int j = 0; j < report.Length; j += 2)
+            control(ClipboardRun.Row + j / 2, Run, report[j], report[j + 1]);
+        Assert.AreEqual(0, Expect(ClipboardRun.Ack).Y);
+        Assert.AreEqual("Verified", ClipboardTrial.Find(ClipboardPlan.RowId(Run, 0)).Validation);
+
+        int second = ClipboardPlan.SampleId(Run, 2);
+        control(ClipboardRun.Cue, Run, 1, second);
+        Expect(ClipboardRun.Armed);
+        ClipboardRun.Detach(window);
+        WaitUntil(() => !ClipboardRun.Active, "Cancel on close");
+        Expect(ClipboardRun.Stop);
+        WindowsClipboard.SetText("Keep the new selection");
+        control(ClipboardProtocol.Offer, 44, second, 0);
+        Expect(ClipboardProtocol.Declined);
+        Assert.AreEqual("Keep the new selection", WindowsClipboard.GetText());
     }
 
     private sealed class TestScope : IDisposable
