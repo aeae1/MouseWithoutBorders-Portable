@@ -113,7 +113,7 @@ internal static class ClipboardBattery
                 stats.Count == 0 ? "" : Ms(stats.Max), stats.Count == 0 ? "" : Ms(stats.Average),
                 stats.Count == 0 ? "" : Ms(stats.P95),
                 simulated || t.PriorCharacters < 0 ? "" : t.PriorCharacters.ToString(CultureInfo.InvariantCulture),
-                !simulated && t.Phase == "Clear timing" ? (t.SplitCapture ? "Split" : "Combined") : "",
+                !simulated && t.Phase == "Clear timing" ? t.CapturePath : "",
                 Ms(t.ClearQueuedMs), Ms(t.NotifyToQueueMs), Ms(t.ClearQueueMs), Ms(t.ClearDispatchMs),
                 Ms(t.ClearAttemptMs), Ms(t.ClearRoundTripMs), Ms(t.ClearAckMs), Ms(t.NotifyToEmptyMs),
                 simulated || t.ClearRetries < 0 ? "" : t.ClearRetries.ToString(CultureInfo.InvariantCulture)));

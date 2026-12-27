@@ -321,19 +321,21 @@ namespace MouseWithoutBorders
             }
         }
 
-        internal static async Task<ClipboardCaptureStart> StartCaptureAsync(IClipboardHelper helper, uint sequence)
+        internal static async Task<(ClipboardCaptureStart Start, int Path)> StartCaptureAsync(IClipboardHelper helper, uint sequence)
         {
             try
             {
                 var start = await helper.StartCapture(sequence).WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false);
-                return new(await ReadModeAsync(start.Mode).ConfigureAwait(false), start.Ticket);
+                return (new(await ReadModeAsync(start.Mode).ConfigureAwait(false), start.Ticket),
+                    start.Ticket > 0 ? Core.ClipboardCapture.Combined : Core.ClipboardCapture.Split);
             }
             catch (Exception ex)
             {
                 // If the reply was lost after preparation, the normal
                 // PrepareText call recovers the same sequence's ticket.
                 Debug.WriteLine("Clipboard preflight unavailable: " + ex.GetType().Name);
-                return new(await ComparisonModeAsync(helper, sequence).ConfigureAwait(false), 0);
+                return (new(await ComparisonModeAsync(helper, sequence).ConfigureAwait(false), 0),
+                    Core.ClipboardCapture.Fallback);
             }
         }
 
@@ -341,7 +343,7 @@ namespace MouseWithoutBorders
         // Its SetDataObject call may still be completing on the other process's STA.
         private async System.Threading.Tasks.Task ReadQueuedAsync(uint sequence, Core.ClipboardCapture details, double choiceAt)
         {
-            var start = await StartCaptureAsync(remoteClipboardHelper, sequence).ConfigureAwait(false);
+            var (start, path) = await StartCaptureAsync(remoteClipboardHelper, sequence).ConfigureAwait(false);
             if (start.Mode == "Ignore") return;
             try
             {
@@ -350,7 +352,7 @@ namespace MouseWithoutBorders
                     if (IsDisposed || Disposing || lastSequence != sequence) return;
                     _ = ReadSelectionAsync(sequence, details with
                     {
-                        Mode = start.Mode, ModeMs = Core.ProbeHistory.Clock - choiceAt,
+                        Mode = start.Mode, ModeMs = Core.ProbeHistory.Clock - choiceAt, Preflight = path,
                     }, start.Ticket);
                 }));
             }

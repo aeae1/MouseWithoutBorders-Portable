@@ -406,7 +406,7 @@ public sealed class ClipboardPlanTests
         [
             12654, 2, 2, 9, 3, 8, 1, 125, 250, 4250, 2750, 1250, 375, 500, 3000, 2000, 1750, 625,
             29125, 875, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 25500, 1, 1, -1, 0, 0, 0, 2, 133, 0x1234,
-            -1, -1, -1, -1, -1, -1,
+            -1, -1, -1, -1, -1, -1, -1, -1,
         ];
         Assert.AreEqual(expected.Length, ClipboardMeasurements.Count);
         var packed = ClipboardMeasurements.Pack(Measured);

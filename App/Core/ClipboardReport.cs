@@ -170,7 +170,7 @@ internal static class ClipboardReport
     internal static bool MeasuredClear(ClipboardTrial t)
     {
         static bool Known(double ms) => double.IsFinite(ms) && ms >= 0;
-        return Verified(t) && t.PriorCharacters >= 0 && t.ClearRetries >= 0 &&
+        return Verified(t) && t.PriorCharacters >= 0 && t.ClearRetries >= 0 && t.ExpectedPreflight &&
             Known(t.NotificationMs) && Known(t.ClearQueuedMs) && Known(t.EmptyMs) &&
             Known(t.NotifyToQueueMs) && Known(t.ClearQueueMs) && Known(t.ClearDispatchMs) &&
             Known(t.ClearAttemptMs) && Known(t.ClearRoundTripMs) && Known(t.ClearAckMs) && Known(t.NotifyToEmptyMs);
@@ -184,7 +184,8 @@ internal static class ClipboardReport
         report.AppendLine(Invariant($"Clear timing  {measured}/{trials.Length} measured, {missing} missing ({unverified} unverified, {unknown} prior unknown, {missing - unverified - unknown} incomplete). {rows.Length - trials.Length} setup copies excluded."));
         if (trials.Length == 0) return;
         report.AppendLine("Old→new characters, measured/attempts. 8M = 8,000,000. Split uses two helper calls. Combined uses one.");
-        report.AppendLine("Times in ms, median/p95. Notify, Queued, Empty and Ready start at copy. Empty is confirmation of the remote clear.");
+        report.AppendLine(Invariant($"Fallback or unknown helper path excluded on {trials.Count(t => Verified(t) && !t.ExpectedPreflight)} verified rows."));
+        report.AppendLine("Times in ms, median/p95. Local write, Notify, Queued, Empty and Ready start at copy. Empty confirms the remote clear.");
         report.AppendLine("Queue→ack includes queue wait and round trip. The round trip includes receiver dispatch and clear attempts.");
         static string Size(int n) => n == 8_000_000 ? "8M" : n.ToString(CultureInfo.InvariantCulture);
         var groups = trials.Where(t => t.PriorCharacters >= 0)
@@ -196,7 +197,7 @@ internal static class ClipboardReport
             var good = group.Where(MeasuredClear).ToArray();
             string Times(Func<ClipboardTrial, double> value)
             {
-                var sorted = good.Select(value).Order().ToArray();
+                var sorted = good.Select(value).Where(v => double.IsFinite(v) && v >= 0).Order().ToArray();
                 return $"{Ms(Median(sorted))}/{Ms(P95(sorted))}";
             }
             var (direction, prior, next, split) = group.Key;
@@ -207,7 +208,9 @@ internal static class ClipboardReport
                     $"  Notify→Empty {Times(t => t.NotifyToEmptyMs)}  Ready {Times(t => t.Milliseconds)}" +
                     Invariant($"  Clear retries {good.Sum(t => (long)t.ClearRetries)}/{good.Count(t => t.ClearRetries > 0)}") + Environment.NewLine +
                     $"  Notify→queue {Times(t => t.NotifyToQueueMs)}  Queue wait {Times(t => t.ClearQueueMs)}  Round trip {Times(t => t.ClearRoundTripMs)}" +
-                    $"  Dispatch {Times(t => t.ClearDispatchMs)}  Attempts {Times(t => t.ClearAttemptMs)}  Queue→ack {Times(t => t.ClearAckMs)}";
+                    $"  Dispatch {Times(t => t.ClearDispatchMs)}  Attempts {Times(t => t.ClearAttemptMs)}  Queue→ack {Times(t => t.ClearAckMs)}" +
+                    $"  Local write {Times(t => t.LocalWriteMs)}  Capture {Times(t => t.CaptureMs)}" +
+                    Invariant($"  Empty before capture {good.Count(t => t.EmptyMs < t.CaptureMs)}/{good.Count(t => t.CaptureMs >= 0)}");
             }
             if (report.Length + line.Length > MaxLength - 86)
             {

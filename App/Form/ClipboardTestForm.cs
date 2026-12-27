@@ -490,7 +490,8 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
             if (!string.IsNullOrEmpty(trial.Failure) && trial.Failure != trial.Status)
                 validation += $"  ·  {trial.Failure}";
             string packed = trial.PackedBytes > 0 ? $"  ·  {trial.PackedBytes:N0} packed bytes" : "";
-            string method = timing ? (trial.SplitCapture ? "Split" : "Combined") : trial.Mode;
+            string method = timing ? (trial.Details.Preflight >= 0 ? trial.CapturePath :
+                trial.SplitCapture ? "Split" : "Combined") : trial.Mode;
             selectedTest.Text = $"{step}  ·  {trial.Phase}{repeat}  ·  {trial.Direction}  ·  {method}  ·  {trial.Status}{validation}";
             if (timing)
             {

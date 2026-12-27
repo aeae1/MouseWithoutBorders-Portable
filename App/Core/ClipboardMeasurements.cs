@@ -8,7 +8,7 @@ namespace MouseWithoutBorders.Core;
 // The local recipe supplies labels and dimensions. Unknown fields fail closed.
 internal static class ClipboardMeasurements
 {
-    internal const int Count = 48;
+    internal const int Count = 50;
 
     // The test receipt fits one control message. The other word holds
     // the full duration in microseconds, including failed readbacks.
@@ -55,6 +55,7 @@ internal static class ClipboardMeasurements
             t.CaptureRetries, t.GdiCount, t.SampleId,
             Time(t.ClearQueuedMs), Time(t.ClearQueueMs), Time(t.ClearDispatchMs),
             Time(t.ClearAttemptMs), Time(t.ClearRoundTripMs), t.ClearRetries,
+            d.Preflight, t.PriorCharacters,
         ];
     }
 
@@ -69,10 +70,10 @@ internal static class ClipboardMeasurements
             a[33] is < 0 or > 3 || a[34] != (failed ? 0 : 1) || a[35] > 1_048_576 ||
             a[36] != issue || (uint)a[37] > 10 || (uint)a[38] > 10 || a[41] != template.SampleId ||
             (uint)a[39] > 4 || a[40] > 65535 ||
-            !ClipboardClearTiming.Valid(a) ||
+            !ClipboardClearTiming.Valid(a) || !ClipboardCapture.ValidPreflight(a[48]) || a[49] != template.PriorCharacters ||
             Array.Exists(a, n => n < -1)) throw new InvalidOperationException("Malformed test result.");
         var details = new ClipboardCapture(template.Mode, -1, Ms(a[20]), Ms(a[21]), Ms(a[22]),
-            Ms(a[23]), Ms(a[24]), Ms(a[25]), Ms(a[26]), Ms(a[27]), Ms(a[28]), Ms(a[29]), Ms(a[30]), Ms(a[31]));
+            Ms(a[23]), Ms(a[24]), Ms(a[25]), Ms(a[26]), Ms(a[27]), Ms(a[28]), Ms(a[29]), Ms(a[30]), Ms(a[31]), a[48]);
         return template with
         {
             PackedBytes = a[0], Route = ClipboardBattery.Routes[a[1]],

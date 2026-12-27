@@ -724,7 +724,7 @@ public sealed class ClipboardProtocolTests
             double notifiedAt = ProbeHistory.Clock;
             uint selection = SharedClipboard.GetClipboardSequenceNumber();
             var helper = new ClipboardHelper();
-            var start = helper.StartCapture(selection).GetAwaiter().GetResult();
+            var (start, path) = FormHelper.StartCaptureAsync(helper, selection).GetAwaiter().GetResult();
             Assert.AreEqual("Queued", start.Mode);
             Assert.AreEqual(row == 0, start.Ticket > 0);
             if (row == 1) Assert.IsTrue(helper.PrepareText(selection).GetAwaiter().GetResult() > 0);
@@ -734,7 +734,7 @@ public sealed class ClipboardProtocolTests
             var reply = ClipboardClearTiming.Response(100, 100, 100, 0);
             control(ClipboardProtocol.Empty, offer.X, reply.Dispatch, reply.Attempt);
             FormHelper.SendCapturedText(helper, selection, FormHelper.GetClipboardText(),
-                new ClipboardCapture("Queued", notifiedAt));
+                new ClipboardCapture("Queued", notifiedAt, Preflight: path));
             ClipboardTrial.Sent(SharedClipboard.Published!, link, "Inline", 0, 1);
             control(ClipboardProtocol.Read, offer.X, 1000, 2000);
             control(ClipboardProtocol.Ready, offer.X, 128, 1000);

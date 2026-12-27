@@ -11,6 +11,7 @@ public sealed class ClipboardClearReportTests
     private static ClipboardTrial Trial(int repeat = 1) => new(repeat, 128, 1, 300, "Inline", "Received", 10 + repeat)
     {
         Row = repeat, Phase = "Clear timing", Mode = "Queued", Repeat = repeat, Validation = "Verified",
+        Details = new ClipboardCapture("Queued", -1, Preflight: ClipboardCapture.Combined), LocalWriteMs = .2,
         PriorCharacters = 128, NotificationMs = 0.25, ClearQueuedMs = 0.75, ClearQueueMs = 0.25,
         ClearRoundTripMs = 1 + repeat, ClearDispatchMs = 0.125, ClearAttemptMs = 0.5,
         ClearRetries = repeat == 3 ? 2 : 0, EmptyMs = 2 + repeat, CaptureMs = 8,
@@ -23,6 +24,7 @@ public sealed class ClipboardClearReportTests
         var rows = plan.Steps.Select((step, i) => Trial(step.Repeat) with
         {
             Token = i + 1, Row = i + 1, Phase = step.Phase, Mode = step.Mode, SplitCapture = step.SplitCapture,
+            Details = new ClipboardCapture("Queued", -1, Preflight: step.SplitCapture ? ClipboardCapture.Split : ClipboardCapture.Combined),
             Characters = step.Characters, Direction = plan.Reverse(i) ? "B to A" : "A to B",
             PriorCharacters = step.Phase == "Clear setup" ? -1 : plan.At(i - 1).Characters,
             Milliseconds = step.Phase == "Clear setup" ? 4000 : 10 + step.Repeat,
@@ -42,6 +44,7 @@ public sealed class ClipboardClearReportTests
         }
         StringAssert.Contains(report, "Notify→queue 0.5/0.5  Queue wait 0.25/0.25  Round trip 4/6");
         StringAssert.Contains(report, "Dispatch 0.125/0.125  Attempts 0.5/0.5  Queue→ack 4.25/6.25");
+        StringAssert.Contains(report, "Local write 0.2/0.2  Capture 8/8  Empty before capture 5/5");
     }
 
     [TestMethod]
@@ -64,6 +67,20 @@ public sealed class ClipboardClearReportTests
     }
 
     [TestMethod]
+    public void FallbackStillVerifiesButCannotBiasTheCombinedResult()
+    {
+        var good = Trial();
+        var other = good with { Details = good.Details with { Preflight = ClipboardCapture.Split } };
+        var fallback = good with { Details = good.Details with { Preflight = ClipboardCapture.Fallback } };
+        Assert.IsFalse(ClipboardReport.MeasuredClear(other));
+        Assert.IsFalse(ClipboardReport.MeasuredClear(fallback));
+        Assert.AreEqual("Fallback", other.CapturePath);
+        var report = ClipboardReport.Format([good, other, fallback], "", 3, 3);
+        StringAssert.Contains(report, "1/3 measured");
+        StringAssert.Contains(report, "Fallback or unknown helper path excluded on 2 verified rows.");
+    }
+
+    [TestMethod]
     public void CsvAppendsNumericStagesAndDistinguishesEarlyClearFromMissingTimings()
     {
         var culture = CultureInfo.CurrentCulture;
@@ -74,7 +91,7 @@ public sealed class ClipboardClearReportTests
             var split = Trial() with
             {
                 SplitCapture = true, Direction = secret, Connection = secret, Status = secret,
-                Details = new ClipboardCapture(secret, 987654321),
+                Details = new ClipboardCapture(secret, 987654321, Preflight: ClipboardCapture.Split),
             };
             var setup = new ClipboardTrial(2, 128, 1, 0, "Auto", "Capturing", -1)
                 { Phase = "Clear setup", CaptureMs = 1 };

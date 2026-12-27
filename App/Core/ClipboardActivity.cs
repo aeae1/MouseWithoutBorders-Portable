@@ -106,6 +106,9 @@ internal sealed record ClipboardTrial(int Token, int Characters, int Pattern, in
     internal double EmptyMs { get; init; } = -1;
     internal int PriorCharacters { get; init; } = -1;
     internal bool SplitCapture { get; init; }
+    internal bool ExpectedPreflight => Details.Preflight == (SplitCapture ? ClipboardCapture.Split : ClipboardCapture.Combined);
+    internal string CapturePath => ExpectedPreflight ? (SplitCapture ? "Split" : "Combined") :
+        Details.Preflight < 0 ? "Unknown" : "Fallback";
     internal double ClearQueuedMs { get; init; } = -1;
     internal double ClearQueueMs { get; init; } = -1;
     internal double ClearDispatchMs { get; init; } = -1;

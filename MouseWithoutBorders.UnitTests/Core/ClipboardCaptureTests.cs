@@ -135,7 +135,8 @@ public sealed class ClipboardCaptureTests
                 double notified = ProbeHistory.Clock;
                 bool marked = ClipboardCapture.HasSnapshotMarker();
                 Assert.AreEqual(requested is "Snapshot" or "Deferred", marked);
-                var start = FormHelper.StartCaptureAsync(rpc.Proxy, sequence).GetAwaiter().GetResult();
+                var (start, path) = FormHelper.StartCaptureAsync(rpc.Proxy, sequence).GetAwaiter().GetResult();
+                Assert.AreEqual(ClipboardCapture.Combined, path);
                 string mode = start.Mode;
                 Assert.AreEqual(requested, mode);
                 Assert.IsTrue(start.Ticket > 0, "Reserve the selection before rendering any text.");

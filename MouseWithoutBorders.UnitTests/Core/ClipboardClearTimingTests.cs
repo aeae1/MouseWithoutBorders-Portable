@@ -11,7 +11,8 @@ public sealed class ClipboardClearTimingTests
     {
         Phase = "Clear timing", Direction = "A to B", PriorCharacters = 8_000_000, SplitCapture = true,
         Validation = "Verified", Connection = "Input", Mode = "Queued", NotificationMs = 9,
-        CaptureMs = 53, VerifyMs = 0.125, LocalWriteMs = 8.375, Details = new ClipboardCapture("Queued", -1),
+        CaptureMs = 53, VerifyMs = 0.125, LocalWriteMs = 8.375,
+        Details = new ClipboardCapture("Queued", -1, Preflight: ClipboardCapture.Split),
     };
 
     [TestMethod]
@@ -69,7 +70,7 @@ public sealed class ClipboardClearTimingTests
         var wire = ClipboardMeasurements.Pack(t);
         CollectionAssert.AreEqual(wire, ClipboardMeasurements.Pack(ClipboardMeasurements.Unpack(Sample, wire)));
         foreach (var (index, value) in new[] { (42, -1), (43, 0), (44, -1), (45, int.MaxValue),
-            (46, -1), (46, int.MaxValue), (47, -1), (47, 8) })
+            (46, -1), (46, int.MaxValue), (47, -1), (47, 8), (48, 0), (48, 4), (49, 128) })
         {
             int[] invalid = (int[])wire.Clone();
             invalid[index] = value;
