@@ -20,6 +20,7 @@ internal sealed class MiniLogForm : System.Windows.Forms.Form
     private readonly Label descriptionLabel;
     private readonly TextBox logTextBox;
     private readonly Button testButton;
+    private readonly Button transferButton;
     private readonly Button copyButton;
     private bool arranging;
 
@@ -93,6 +94,14 @@ internal sealed class MiniLogForm : System.Windows.Forms.Form
         };
         testButton.Click += (_, _) => ClipboardTestForm.Open(this);
 
+        transferButton = new Button
+        {
+            Name = "testTransfers",
+            Text = "Test trans&fers…",
+            UseVisualStyleBackColor = true,
+        };
+        transferButton.Click += (_, _) => TransferTestForm.Open(this);
+
         copyButton = new Button
         {
             Name = "copyAll",
@@ -105,6 +114,7 @@ internal sealed class MiniLogForm : System.Windows.Forms.Form
         Controls.Add(descriptionLabel);
         Controls.Add(logTextBox);
         Controls.Add(testButton);
+        Controls.Add(transferButton);
         Controls.Add(copyButton);
         ResumeLayout(true);
     }
@@ -122,17 +132,24 @@ internal sealed class MiniLogForm : System.Windows.Forms.Form
             // GrowOnly button's preferred size can include its current size.
             var area = new Rectangle(Padding.Left, Padding.Top,
                 ClientSize.Width - Padding.Horizontal, ClientSize.Height - Padding.Vertical);
-            int gap = Math.Max(6, Font.Height * 2 / 5);
+            // Large text on an unscaled display can need a second row.
+            // Keep its margins compact enough for the log to remain usable.
+            int gap = Math.Max(6, Math.Min(Font.Height * 2 / 5, Padding.Left / 2));
             static Size Caption(Button button) =>
                 TextRenderer.MeasureText(button.Text.Replace("&", string.Empty), button.Font);
             Size test = Caption(testButton);
+            Size transfer = Caption(transferButton);
             Size copy = Caption(copyButton);
-            int height = Math.Max(test.Height, copy.Height) + 2 * gap + 2;
+            int height = Math.Max(transfer.Height, Math.Max(test.Height, copy.Height)) + 2 * gap + 2;
             int testWidth = Math.Max(test.Width + 3 * gap, LogicalToDeviceUnits(134));
+            int transferWidth = Math.Max(transfer.Width + 3 * gap, LogicalToDeviceUnits(134));
             int copyWidth = Math.Max(copy.Width + 3 * gap, LogicalToDeviceUnits(86));
             int bottom = area.Bottom - height;
-            bool stack = testWidth + gap + copyWidth > area.Width;
+            bool stack = testWidth + transferWidth + copyWidth + 2 * gap > area.Width;
+            bool split = testWidth + transferWidth + gap > area.Width;
             testButton.SetBounds(area.Left, stack ? bottom - height - gap : bottom, testWidth, height);
+            transferButton.SetBounds(split ? area.Left : testButton.Right + gap, split ? bottom : testButton.Top,
+                transferWidth, height);
             copyButton.SetBounds(area.Right - copyWidth, bottom, copyWidth, height);
 
             titleLabel.Location = area.Location;

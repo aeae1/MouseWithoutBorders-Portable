@@ -687,7 +687,7 @@ internal static partial class DurableTransfers
     private static void RequireOk(TransferMessage reply)
     { if (reply.Op != "Ok") throw new InvalidDataException(reply.Error ?? "The other PC rejected the transfer operation."); }
 
-    private sealed class Connection : IDisposable
+    internal sealed class Connection : IDisposable
     {
         private readonly TcpClient client;
         private readonly FileTransferSession session;
@@ -722,6 +722,12 @@ internal static partial class DurableTransfers
         {
             Initialize(); CheckPolicy(false);
             var message = TransferWire.Read(input);
+            if (message.Op == TransferLab.HelloOp)
+            {
+                socket.SendBufferSize = 256 * 1024;
+                TransferLab.Accept(peer, message, input, output, session);
+                return;
+            }
             if (message.Op == "Hello")
             { TransferWire.Write(output, new TransferMessage { Op = "Ok", Version = Application.ProductVersion, StartOfferSupported = true, SourceInfoSupported = true, QueueSupported = true }); return; }
             if (message.Protocol != 2) throw new InvalidDataException("File transfer versions are incompatible. Update both PCs.");

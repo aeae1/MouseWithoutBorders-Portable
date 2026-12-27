@@ -50,11 +50,15 @@ internal sealed class InputQueue
 
     internal bool Push(DATA snapshot, byte[] inline = null) => Push(snapshot, inline, false);
 
-    private bool Push(DATA snapshot, byte[] inline, bool release)
+    // Diagnostic traffic is best effort. Never fill the reliable queue with
+    // pings or allow a dropped ping to disconnect a user.
+    internal bool Probe(DATA packet) => Push(packet, null, false, true);
+
+    private bool Push(DATA snapshot, byte[] inline, bool release, bool probe = false)
     {
         lock (entries)
         {
-            if (stopped) return false;
+            if (stopped || (probe && count >= Math.Min(8, entries.Length / 4))) return false;
             int index = (first + count) % entries.Length;
             long now = Environment.TickCount64;
             if (count > 0 && inline != null)
@@ -145,6 +149,8 @@ internal sealed class InputQueue
 // Keep older control packets within the window, but never rewind input.
 internal sealed class PacketWindow
 {
+    // Each side can select a different primary socket for the same peer.
+    internal TransferProbes TransferSampler;
     internal readonly ClipboardClock Copies = new();
     // 1.1.1 can deliver a down event first on one connection and its up
     // first on the other. Deduplication and held state must have the same scope.

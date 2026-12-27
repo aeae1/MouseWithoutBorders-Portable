@@ -89,6 +89,14 @@ internal sealed class LiteLink
         return false;
     }
 
+    internal bool PostProbe(int type, int session, int sequence) => Alive && queue.Probe(new DATA
+    {
+        Des = Peer, Type = PackageType.Hi,
+        Md = new MOUSEDATA { dwFlags = type, X = session, Y = sequence },
+    });
+
+    internal void ProbeMovement(int session, int sequence) => motion?.ProbeTransfer(session, sequence);
+
     internal void CancelInput(DATA cancel) => queue.CancelInput(cancel);
 
     internal void ReleaseInput()
@@ -163,6 +171,8 @@ internal sealed class LiteLink
         if (packet.Md.dwFlags == ClipboardInline.Tag) { inlineReader.Receive(tcp, this, packet); return; }
         if (packet.Src != Peer || packet.Des != Common.MachineID) return;
         var data = packet.Md;
+        if (TransferLab.Control(this, data)) return;
+        if (TransferProbes.Control(this, data)) return;
         if (ClipboardReady && protocol.Control(this, data)) return;
         if (data.dwFlags == ClipboardTrial.Receipt)
         {
@@ -373,7 +383,7 @@ internal sealed class LiteLink
             try
             {
                 int port = Volatile.Read(ref remotePort);
-                motion ??= new(tcp.BackingSocket, tcp.OutboundSeed, tcp.InboundSeed, ReceiveMotion);
+                motion ??= new(tcp.BackingSocket, tcp.OutboundSeed, tcp.InboundSeed, ReceiveMotion, this);
                 motion.Configure(port);
             }
             catch (Exception e)
@@ -465,6 +475,7 @@ internal sealed class LiteLink
 
     private void Send(DATA packet, long now)
     {
+        if (packet.Type == PackageType.Hi && !TransferProbes.BeforeSend(this, packet.Md)) return;
         // Assign in dequeue order. Two simultaneous producers can enter the
         // queue in the reverse of the order in which they created their events.
         packet.Id = Interlocked.Increment(ref Package.PackageID);
