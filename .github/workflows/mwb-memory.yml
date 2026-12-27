@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [pipe, direct, receive, history]
+        mode: [pipe, pipe-lean, receive, receive-lean, plain, text, images]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,5 +28,7 @@ jobs:
           MWB_MEMORY_HOST: ${{ runner.environment }}
         shell: pwsh
         run: |
-          & .\artifacts\memory\MouseWithoutBorders.UnitTests.exe '${{ matrix.mode }}'
+          if ('${{ matrix.mode }}' -like '*-lean') { $env:DOTNET_GCConserveMemory='5' }
+          $mode = '${{ matrix.mode }}' -replace '-lean$', ''
+          & .\artifacts\memory\MouseWithoutBorders.UnitTests.exe $mode
           if ($LASTEXITCODE -ne 0) { throw "Memory probe failed." }

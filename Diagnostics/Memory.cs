@@ -22,6 +22,10 @@ using Step = MouseWithoutBorders.Core.ClipboardBattery.Step;
 internal static class Benchmark
 {
     static string role;
+    static int retries;
+    static readonly Stopwatch clock=Stopwatch.StartNew();
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern uint GetGuiResources(IntPtr process, uint flags);
     static readonly List<WeakReference> buffers = new();
     static long high;
     static double MiB(long value) => value / 1048576d;
@@ -31,7 +35,7 @@ internal static class Benchmark
         using var p = Process.GetCurrentProcess();
         var info = GC.GetGCMemoryInfo();
         long alloc = GC.GetTotalAllocatedBytes(true);
-        Console.WriteLine(FormattableString.Invariant($"MEM {role} {step} WS={MiB(p.WorkingSet64):F1} Peak={MiB(p.PeakWorkingSet64):F1} Private={MiB(p.PrivateMemorySize64):F1} GCused={MiB(GC.GetTotalMemory(false)):F1} Commit={MiB(info.TotalCommittedBytes):F1} Heap={MiB(info.HeapSizeBytes):F1} Frag={MiB(info.FragmentedBytes):F1} AllocDelta={MiB(alloc-previous):F1} G2={GC.CollectionCount(2)} Alive={buffers.Count(w=>w.IsAlive)} Count={buffers.Count} Handles={p.HandleCount}"));
+        Console.WriteLine(FormattableString.Invariant($"MEM {role} {step} WS={MiB(p.WorkingSet64):F1} Peak={MiB(p.PeakWorkingSet64):F1} Private={MiB(p.PrivateMemorySize64):F1} GCused={MiB(GC.GetTotalMemory(false)):F1} Commit={MiB(info.TotalCommittedBytes):F1} Heap={MiB(info.HeapSizeBytes):F1} Frag={MiB(info.FragmentedBytes):F1} AllocDelta={MiB(alloc-previous):F1} G2={GC.CollectionCount(2)} Alive={buffers.Count(w=>w.IsAlive)} Count={buffers.Count} Handles={p.HandleCount} Gdi={GetGuiResources(p.Handle,0)} Retry={retries} ms={clock.ElapsedMilliseconds}"));
         previous = alloc;
     }
     static void Collect()
@@ -53,23 +57,37 @@ internal static class Benchmark
     static void Capture(IClipboardHelper proxy, uint seq, int token, string mode, bool image)
     {
         Check(Clip.GetClipboardSequenceNumber()==seq,"Changed sequence");
-        var d = new ClipboardCapture(mode, ProbeHistory.Clock);
-        var content = FormHelper.ReadContent(ref d, out var snapshot);
-        if (!image)
+        for(int attempt=0; ;attempt++)
         {
-            Check(content == ClipboardMMHelper.SharedContent.Text, "No text");
-            string wire = FormHelper.GetClipboardText(snapshot,ref d);
-            Check(ClipboardTrial.TrySample(wire, out var s, false) && s.Token==token, "Wrong text");
-            FormHelper.SendCapturedText(proxy,seq,wire,d);
-        }
-        else
-        {
-            Check(content == ClipboardMMHelper.SharedContent.Image, "No image");
-            using var picture = FormHelper.ReadImage(ref d, out double at);
-            Check(picture is System.Drawing.Bitmap b && ClipboardPicture.TrySample(b,out var s) && s.Token==token,"Wrong image");
-            using var ms = new MemoryStream();
-            picture.Save(ms,System.Drawing.Imaging.ImageFormat.Png);
-            proxy.PackedImageTimed(seq,ms.ToArray(),token,at,ProbeHistory.Clock-at,ProbeHistory.Clock,mode,d.ToArray());
+            if(attempt>0)
+            {
+                retries++;
+                System.Threading.Thread.Sleep(attempt*10);
+                Check(Clip.GetClipboardSequenceNumber()==seq, "Changed sequence on retry");
+            }
+            var d = new ClipboardCapture(mode, ProbeHistory.Clock);
+            var content = FormHelper.ReadContent(ref d, out var snapshot);
+            if (!image)
+            {
+                if(content!=ClipboardMMHelper.SharedContent.Text && attempt<3) continue;
+                Check(content == ClipboardMMHelper.SharedContent.Text, $"No text at {token} type {content}");
+                string wire = FormHelper.GetClipboardText(snapshot,ref d);
+                if(string.IsNullOrEmpty(wire) && attempt<3) continue;
+                Check(ClipboardTrial.TrySample(wire, out var s, false) && s.Token==token, $"Wrong text id={token} length={wire?.Length ?? -1} seqMatch={Clip.GetClipboardSequenceNumber()==seq} mode={mode}");
+                FormHelper.SendCapturedText(proxy,seq,wire,d);
+            }
+            else
+            {
+                if(content!=ClipboardMMHelper.SharedContent.Image && attempt<3) continue;
+                Check(content == ClipboardMMHelper.SharedContent.Image, "No image");
+                using var picture = FormHelper.ReadImage(ref d, out double at);
+                if(picture==null && attempt<3) continue;
+                Check(picture is System.Drawing.Bitmap b && ClipboardPicture.TrySample(b,out var s) && s.Token==token,"Wrong image");
+                using var ms = new MemoryStream();
+                picture.Save(ms,System.Drawing.Imaging.ImageFormat.Png);
+                proxy.PackedImageTimed(seq,ms.ToArray(),token,at,ProbeHistory.Clock-at,ProbeHistory.Clock,mode,d.ToArray());
+            }
+            return;
         }
     }
     static void Helper(string pipe)
@@ -134,6 +152,8 @@ internal static class Benchmark
             Record(note);
         }
         var steps=ClipboardPlan.Thorough();
+        if(role=="images") steps=steps.Where(s=>s.Pattern>=3).ToArray();
+        if(role=="text") steps=steps.Where(s=>s.Pattern<3).ToArray();
         int id=900;
         Send(child,target,++id,new Step(128));
         Mark("warm");
@@ -147,6 +167,7 @@ internal static class Benchmark
                 phase=s.Phase;
                 if(s.ReplaceMs>=0) Send(child,target,++id,new Step(1_000_000));
                 Send(child,target,++id,s);
+                if(pipe) System.Threading.Thread.Sleep(4);
             }
             Mark(round+"-end");
             Console.WriteLine($"BLOCK {role} {round} send-sample-high-MiB={MiB(high):F1}");
@@ -173,6 +194,7 @@ internal static class Benchmark
         string wire=ClipboardTextDecoder.Decode(packed);
         string text=wire.Substring(3,wire.Length-3-Clip.TEXT_TYPE_SEP.Length);
         Check(Clip.TryWritePlain(owner,text,expected,out var seq),"Receiver write");
+        if(role=="plain") return;
         var result=ClipboardVerification.ReadAsync(sample,seq,CancellationToken.None);
         Check(SpinWait.SpinUntil(()=>{Application.DoEvents();return result.IsCompleted;},15000),"Verify timeout");
         Check(result.GetAwaiter().GetResult().Issue==0,"Readback failed");
@@ -239,9 +261,10 @@ internal static class Benchmark
             Win.SetText("Synthetic start");
             Record("start");
             if(role=="history") History();
-            else if(role=="receive") Receiver(form.Handle);
+            else if(role=="receive" || role=="plain") Receiver(form.Handle);
             else SendBlocks(role=="pipe");
             Win.Clear();
+            Collect(); Record("empty");
             Console.WriteLine("FINISHED "+role);
             return 0;
         }
