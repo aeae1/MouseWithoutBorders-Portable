@@ -11,8 +11,10 @@ namespace MouseWithoutBorders.UnitTests.Core;
 [TestClass, DoNotParallelize]
 public sealed class MiniLogCopyTests
 {
-    [STATestMethod]
-    public void CopyAllWritesTheFullReportLocallyAndSharesOnlyOnRequest()
+    [TestMethod]
+    public Task CopyAllWritesTheFullReportLocallyAndSharesOnlyOnRequest() => ClipboardTestDesktop.Run(CheckCopyAll);
+
+    private static void CheckCopyAll()
     {
         // This exercises the real Windows clipboard. Never overwrite a developer's clipboard.
         if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||

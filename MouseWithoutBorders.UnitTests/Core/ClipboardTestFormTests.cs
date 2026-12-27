@@ -100,7 +100,7 @@ public sealed class ClipboardTestFormTests
         owner.Show();
         owner.Controls.OfType<Button>().Single(b => b.Name == "testClipboard").PerformClick();
         Application.DoEvents();
-        var form = owner.OwnedForms.OfType<ClipboardTestForm>().Single();
+        using var form = owner.OwnedForms.OfType<ClipboardTestForm>().Single();
         Assert.IsTrue(ClipboardTrial.Open);
         ClipboardTestForm.Open(owner);
         Assert.AreSame(form, owner.OwnedForms.OfType<ClipboardTestForm>().Single());
@@ -185,7 +185,7 @@ public sealed class ClipboardTestFormTests
         owner.Show();
         ClipboardTestForm.Open(owner);
         Application.DoEvents();
-        var form = owner.OwnedForms.OfType<ClipboardTestForm>().Single();
+        using var form = owner.OwnedForms.OfType<ClipboardTestForm>().Single();
         using var font = new Font(form.Font.FontFamily, form.Font.SizeInPoints * 1.4f);
         form.Scale(new SizeF(1.4f, 1.4f));
         form.Font = font;

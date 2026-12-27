@@ -150,7 +150,8 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
         summary.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 52));
         summary.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 48));
         heading.TextAlign = ContentAlignment.MiddleLeft;
-        progress.Margin = new Padding(3, 7, 3, 7);
+        summary.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        progress.Margin = new Padding(3, 4, 3, 4);
         summary.Controls.Add(heading, 0, 0);
         summary.Controls.Add(progress, 1, 0);
         page.Controls.Add(summary, 0, 4);

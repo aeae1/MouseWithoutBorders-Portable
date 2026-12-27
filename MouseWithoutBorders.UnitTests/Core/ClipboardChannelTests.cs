@@ -134,7 +134,7 @@ public sealed class ClipboardChannelTests
         private int calls;
         private int Fragment(int size)
         {
-            if (++calls % 211 == 0) Thread.Sleep(3);
+            if (++calls % 211 == 0) System.Threading.Thread.Sleep(3);
             return Math.Min(size, 1 + calls * 173 % 1400);
         }
 
