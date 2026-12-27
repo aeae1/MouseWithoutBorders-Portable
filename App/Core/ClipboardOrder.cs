@@ -35,7 +35,24 @@ internal static partial class Clipboard
         }
     }
 
-    internal static CopyStamp ReserveCopy() => new(Interlocked.Increment(ref nextOrder), GetClipboardSequenceNumber());
+    internal static CopyStamp ReserveCopy()
+    {
+        // Legacy receivers also need a sequence from outside a write/clear.
+        lock (copyGate) return new(Interlocked.Increment(ref nextOrder), GetClipboardSequenceNumber());
+    }
+
+    // One attempt only. A newer offer must see either the whole write and
+    // updated receipt or neither. Never hold the gate while waiting to retry.
+    internal static bool TryCommitIncoming(Func<bool> current, Action write, Action written)
+    {
+        lock (copyGate)
+        {
+            if (!current()) return false;
+            write();
+            written();
+            return true;
+        }
+    }
 
     private static void ClearOfferCore()
     {

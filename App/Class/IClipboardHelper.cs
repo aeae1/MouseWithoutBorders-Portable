@@ -470,6 +470,7 @@ namespace MouseWithoutBorders
         internal static SharedContent ShareableContent(ref ClipboardCapture details, IDataObject snapshot = null)
         {
             double start = ProbeHistory.Clock, files = -1, text = -1, image = -1;
+            bool textOnly = details.Mode is "Snapshot" or "Deferred";
             try
             {
                 return IpcChannelHelper.Retry(nameof(ShareableContent), () =>
@@ -486,9 +487,11 @@ namespace MouseWithoutBorders
                     double afterText = ProbeHistory.Clock;
                     text = afterText - afterFiles;
                     if (hasText) return SharedContent.Text;
-                    // Snapshot comparisons only apply to generated text.
-                    if (snapshot != null) return SharedContent.LocalOnly;
-                    bool hasImage = SystemClipboard.ContainsImage();
+                    // Only the marked comparison modes are text-only. Ordinary
+                    // queued copies can be screenshots on the same data object.
+                    if (textOnly) return SharedContent.LocalOnly;
+                    bool hasImage = snapshot == null ? SystemClipboard.ContainsImage() :
+                        snapshot.GetDataPresent(DataFormats.Bitmap, true);
                     image = ProbeHistory.Clock - afterText;
                     return hasImage ? SharedContent.Image : SharedContent.LocalOnly;
                 }, Log);

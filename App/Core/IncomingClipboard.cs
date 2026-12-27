@@ -71,15 +71,18 @@ internal static partial class Clipboard
             ClipboardProtocol.Post(link, ClipboardProtocol.Declined, id, ClipboardIssue.Access);
             return;
         }
-        CopyStamp stamp = ReserveCopy();
-        var next = new PendingCopy(link, id, token, image, stamp);
+        PendingCopy next;
         lock (copyGate)
         {
+            // EmptyFor and a completed write both advance the permit. Sample
+            // the Windows sequence and consume that permit in the same turn.
+            CopyStamp stamp = ReserveCopy();
             if (!TakePermit(link.Peer, token, image, stamp.Sequence) || !stamp.Claim())
             {
                 ClipboardProtocol.Post(link, ClipboardProtocol.Declined, id, ClipboardIssue.Unexpected);
                 return;
             }
+            next = new PendingCopy(link, id, token, image, stamp);
             pending?.Cleared.TrySetCanceled();
             pending = next;
         }

@@ -237,7 +237,9 @@ namespace MouseWithoutBorders
                 double started = Core.ProbeHistory.Clock;
                 snapshot = System.Windows.Forms.Clipboard.GetDataObject();
                 details = details with { SnapshotMs = Core.ProbeHistory.Clock - started };
-                if (snapshot == null) return ClipboardMMHelper.SharedContent.LocalOnly;
+                // A queued read may need the normal Windows reader. It must
+                // check FileDrop first, just as it would for a fresh copy.
+                if (snapshot == null && details.Mode != "Queued") return ClipboardMMHelper.SharedContent.LocalOnly;
             }
             return ClipboardMMHelper.ShareableContent(ref details, snapshot);
         }
@@ -334,10 +336,12 @@ namespace MouseWithoutBorders
 
         private void ReadSelection(uint sequence, Core.ClipboardCapture details)
         {
+            bool Current() => lastSequence == sequence && sequence == Core.Clipboard.GetClipboardSequenceNumber();
             ByteArrayOrString? data = null;
             double imageRead = 0, encoded = 0;
             int imageToken = 0;
             var content = ReadContent(ref details, out var snapshot);
+            if (!Current()) return;
             if (content == ClipboardMMHelper.SharedContent.Text)
             {
                 string captured = GetClipboardText(snapshot, ref details);
@@ -348,6 +352,7 @@ namespace MouseWithoutBorders
             {
                 using MemoryStream ms = new();
                 using Image im = ReadImage(ref details, out imageRead);
+                if (!Current()) return;
                 if (im == null) SendLog("ClipboardMMHelper image (GetImage) is null.");
                 else
                 {
@@ -363,7 +368,7 @@ namespace MouseWithoutBorders
             }
 
             // A retry can pump a newer clipboard message.
-            if (lastSequence != sequence) return;
+            if (!Current()) return;
             try
             {
                 if (!data.HasValue) remoteClipboardHelper.InvalidateCopy(sequence);

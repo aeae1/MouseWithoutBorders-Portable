@@ -92,9 +92,9 @@ public sealed class MiniLogCopyTests
             Assert.AreEqual("Received by First", received.Status);
             Assert.IsTrue(received.Milliseconds >= 0);
 
-            // Exercise capture above the former limit, serialization through
-            // the actual local RPC proxy, and the decoded-size guard on routing.
-            var large = new ClipboardSample(43, 22_000_000, 2);
+            // Exercise capture at the plain-text cap through the actual RPC
+            // proxy and keep the decoded-size guard on legacy routing.
+            var large = new ClipboardSample(43, ClipboardSample.MaxCharacters, 2);
             SharedClipboard.CopyTestText(large.Generate(), large);
             uint seq = SharedClipboard.GetClipboardSequenceNumber();
             string selection = FormHelper.GetClipboardText();
@@ -122,6 +122,8 @@ public sealed class MiniLogCopyTests
             }).WaitAsync(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult();
             Assert.AreEqual("Background", ClipboardTrial.Snapshot()[0].Route);
             Assert.IsTrue(string.Equals(selection, ClipboardTextDecoder.Decode(SharedClipboard.Published!.Bytes), StringComparison.Ordinal));
+            WindowsClipboard.SetText(new string('x', ClipboardSample.MaxCharacters + 1));
+            Assert.IsNull(FormHelper.GetClipboardText(), "An oversized selection must not be truncated and shared.");
         }
         finally
         {

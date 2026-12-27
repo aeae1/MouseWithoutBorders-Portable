@@ -376,6 +376,18 @@ public sealed class ClipboardProtocolTests
             // the short replacement is offered. Never accept a late replay.
             var final = new ClipboardSample(405, 128, 1);
             var body = SharedClipboard.CompressText("TXT" + final.Generate() + SharedClipboard.TEXT_TYPE_SEP, true);
+            // Zero-delay burst. The helper never observed the first selection.
+            SharedClipboard.ArmIncomingTest(link.Peer, final, sample.Token,
+                SharedClipboard.GetClipboardSequenceNumber(), optional: true);
+            Control(ClipboardProtocol.Offer, 30, final.Token, 0);
+            Expect(ClipboardProtocol.Empty, 30);
+            Control(ClipboardProtocol.Offer, 31, sample.Token, 0);
+            Expect(ClipboardProtocol.Declined, 31);
+            SharedClipboard.Incoming(link.Peer, 30, body, false, "Inline", 1);
+            Expect(ClipboardProtocol.Read, 30);
+            Expect(ClipboardProtocol.Ready, 30);
+            Assert.AreEqual(final.Generate(), WindowsClipboard.GetText());
+
             foreach (bool completeFirst in new[] { false, true })
             {
                 int id = completeFirst ? 20 : 10;
@@ -488,6 +500,58 @@ public sealed class ClipboardProtocolTests
         Assert.AreEqual(2, ClipboardRun.Progress);
         Assert.IsTrue(ClipboardTrial.Snapshot().All(t => t.Validation == "Verified" && t.VerifyMs == .75));
 
+        // Clear refusal is a recorded failure, never a successful measurement.
+        // Both sides commit that row before moving to the next sample.
+        ClipboardRun.Start();
+        int fullId = Expect(ClipboardRun.Request).X;
+        control(ClipboardRun.Accept, fullId, local, 0);
+        var fullConfig = Expect(ClipboardRun.Config);
+        int total = ClipboardPlan.Create(null!).Transfers;
+        control(ClipboardRun.Go, fullId, total, 0);
+        var initial = Expect(ClipboardRun.Cue);
+        control(ClipboardRun.Armed, fullId, 0, 0);
+        WaitUntil(() => ClipboardSample.TryParse(WindowsClipboard.GetText(), out var first) &&
+            first.Token == initial.WheelDelta, "Generated sample for a busy peer");
+        FormHelper.SendCapturedText(new ClipboardHelper(), SharedClipboard.GetClipboardSequenceNumber(),
+            FormHelper.GetClipboardText(), new ClipboardCapture("Classic", ProbeHistory.Clock));
+        var rejected = Expect(ClipboardProtocol.Offer);
+        control(ClipboardProtocol.Declined, rejected.X, ClipboardIssue.Busy, 0);
+        var skip = Expect(ClipboardRun.Skip);
+        Assert.AreEqual(0, skip.Y);
+        Assert.AreEqual(ClipboardIssue.Busy, skip.WheelDelta);
+        for (int j = 0; j < report.Length; j += 2) Expect(ClipboardRun.Row + j / 2);
+        control(ClipboardRun.Ack, fullId, 0, 0);
+        var nextCue = Expect(ClipboardRun.Cue);
+        Assert.AreEqual(1, nextCue.Y);
+        ClipboardRun.Cancel();
+        Expect(ClipboardRun.Stop);
+        WaitUntil(() => !ClipboardRun.Active, "Cancel at a checkpoint");
+        Assert.IsTrue(ClipboardRun.CanResume);
+        Assert.AreEqual(1, ClipboardRun.Progress);
+        var failed = ClipboardTrial.Snapshot().Single();
+        Assert.AreEqual(ClipboardIssue.Busy, failed.FailureCode);
+        Assert.AreEqual("Failed", failed.Validation);
+        Assert.IsTrue(failed.Milliseconds < 0);
+
+        // Copying a report after cancel is legitimate. Explicit resume starts
+        // with the new sequence and keeps the original seed and failed row.
+        WindowsClipboard.SetText("Clipboard test report");
+        ClipboardRun.Resume();
+        int resumed = Expect(ClipboardRun.Request).X;
+        control(ClipboardRun.Accept, resumed, local, 0);
+        var continuation = Expect(ClipboardRun.Config);
+        Assert.AreEqual(fullId, continuation.WheelDelta);
+        Assert.AreEqual(fullConfig.Y | 1 << 30 | 1, continuation.Y);
+        control(ClipboardRun.Go, resumed, total, 1);
+        var resumedCue = Expect(ClipboardRun.Cue);
+        Assert.AreEqual(nextCue.Y, resumedCue.Y);
+        Assert.AreEqual(nextCue.WheelDelta, resumedCue.WheelDelta);
+        Assert.AreEqual(failed, ClipboardTrial.Snapshot().Single());
+        control(ClipboardRun.Stop, resumed, 2, ClipboardIssue.Connection << 8 | 1);
+        WaitUntil(() => !ClipboardRun.Active, "Stop reason from peer");
+        StringAssert.Contains(ClipboardRun.StopDetail, "Peer Step 2");
+        Assert.AreEqual("Clipboard test report", WindowsClipboard.GetText());
+
         control(ClipboardRun.Request, Run, local, Remote);
         Assert.AreEqual(Remote, Expect(ClipboardRun.Accept).Y);
         control(ClipboardRun.Config, Run, config.Y, config.WheelDelta);
@@ -519,6 +583,24 @@ public sealed class ClipboardProtocolTests
 
         int second = ClipboardPlan.SampleId(Run, 2);
         control(ClipboardRun.Cue, Run, 1, second);
+        Expect(ClipboardRun.Armed);
+        control(ClipboardRun.Skip, Run, 1, ClipboardIssue.Busy);
+        var failureData = ClipboardMeasurements.Pack(new ClipboardTrial(second, 128, 1, 0, "Inline", "", -1)
+            .FailedResult(ClipboardIssue.Busy));
+        for (int j = 0; j < failureData.Length; j += 2)
+            control(ClipboardRun.Row + j / 2, Run, failureData[j], failureData[j + 1]);
+        Assert.AreEqual(1, Expect(ClipboardRun.Ack).Y);
+        WaitUntil(() => !ClipboardRun.Active, "Receiver confirmed failed row");
+        Assert.AreEqual(ClipboardIssue.Busy, ClipboardTrial.Find(ClipboardPlan.RowId(Run, 1)).FailureCode);
+        Assert.AreEqual(sample, WindowsClipboard.GetText());
+
+        const int Closing = Run + 1;
+        control(ClipboardRun.Request, Closing, local, Remote);
+        Expect(ClipboardRun.Accept);
+        control(ClipboardRun.Config, Closing, config.Y, config.WheelDelta);
+        Expect(ClipboardRun.Go);
+        second = ClipboardPlan.SampleId(Closing, 1);
+        control(ClipboardRun.Cue, Closing, 0, second);
         Expect(ClipboardRun.Armed);
         ClipboardRun.Detach(window);
         WaitUntil(() => !ClipboardRun.Active, "Cancel on close");

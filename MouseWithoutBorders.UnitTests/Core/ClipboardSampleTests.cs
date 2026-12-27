@@ -44,7 +44,26 @@ public sealed class ClipboardSampleTests
         int log = RoundTrip(100_000, 0);
         Assert.IsTrue(log is > 10 * 1024 and < 15 * 1024, $"Log compressed to {log} bytes.");
         Assert.IsTrue(RoundTrip(100_000, 2) < 1024);
-        Assert.IsTrue(RoundTrip(12_000_000, 1) > Clipboard.AutomaticLimit);
+        Assert.IsTrue(RoundTrip(ClipboardSample.MaxCharacters, 1) > 4 * 1024 * 1024);
+    }
+
+    [TestMethod]
+    public void UnicodeSamplesKeepExactCodeUnitLengthAndCompleteSurrogatePairs()
+    {
+        var strict = new System.Text.UnicodeEncoding(false, false, true);
+        foreach (int size in new[] { 128, 129, 130, 2049, 44000, 65537 })
+        {
+            var sample = new ClipboardSample(42, size, 1, true);
+            string text = sample.Generate();
+            Assert.AreEqual(size, text.Length);
+            StringAssert.Contains(text, "🚲");
+            Assert.AreEqual(text, strict.GetString(strict.GetBytes(text)));
+            Assert.IsTrue(ClipboardSample.TryParse(text, out var parsed));
+            Assert.AreEqual(sample, parsed);
+            string wire = "TXT" + text + Clipboard.TEXT_TYPE_SEP;
+            Assert.AreEqual(wire, ClipboardTextDecoder.Decode(Clipboard.CompressText(wire, true)));
+        }
+        Assert.ThrowsException<ArgumentOutOfRangeException>(() => new ClipboardSample(42, 128, 0, true).Generate());
     }
 
     [TestMethod]

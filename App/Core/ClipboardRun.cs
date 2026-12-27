@@ -238,6 +238,7 @@ internal static class ClipboardRun
         private string Direction => plan.Reverse(index) ? "B to A" : "A to B";
         private int seed = id, startAt, failures, consecutive, skipped;
         private ClipboardAutosave backup;
+        private Task<bool> checkpointWrite;
         private Stage stage = Stage.Pairing;
         private int Key => ClipboardPlan.RowId(seed, index);
         private int CurrentStep => plan == null ? 0 : Math.Min(index + 1, plan.Total);
@@ -381,7 +382,16 @@ internal static class ClipboardRun
         {
             if (backup == null || !ClipboardTrial.Open) return;
             bool ok;
-            try { ok = await backup.SaveAsync(ClipboardTrial.Snapshot()); }
+            try
+            {
+                stage = Stage.Backup;
+                ok = await backup.SaveAsync(ClipboardTrial.Snapshot()).WaitAsync(TimeSpan.FromSeconds(2));
+            }
+            catch (TimeoutException)
+            {
+                if (window != null) Status += " CSV still saving. Copy results is available.";
+                return;
+            }
             catch (Exception) { ok = false; }
             if (window != null) Status += ok ? " CSV saved in Clipboard-tests." : " Auto-save failed. Use Copy results.";
         }
@@ -427,11 +437,11 @@ internal static class ClipboardRun
                     Interrupt("Too many failures", issue: ClipboardIssue.Repeated);
                     Token.ThrowIfCancellationRequested();
                 }
-                if (backup != null && Progress % 500 == 0 && Progress < plan.Transfers)
-                {
-                    stage = Stage.Backup;
-                    await backup.SaveAsync(ClipboardTrial.Snapshot());
-                }
+                // Keep slow removable media out of the peer's response timeout.
+                // Coalesce intermediate saves while an earlier snapshot is on disk.
+                if (backup != null && Progress % 500 == 0 && Progress < plan.Transfers &&
+                    checkpointWrite is not { IsCompleted: false })
+                    checkpointWrite = backup.SaveAsync(ClipboardTrial.Snapshot());
             }
             if (plan.Simulations)
             {

@@ -28,19 +28,22 @@ internal static class ClipboardReport
         var simulations = rows.Where(r => r.Pattern == 7).ToArray();
         bool partial = total > 0 && completed < total;
         bool current = status == ClipboardRun.Status && completed == ClipboardRun.Progress && total == ClipboardRun.Maximum;
-        string source = current ? ClipboardRun.Role : "";
+        // A failed handshake can leave a previous run's counters and rows in
+        // the window. Keep the latest stop visible even for a full counter.
+        string stop = current ? ClipboardRun.StopDetail : "";
+        bool interrupted = !string.IsNullOrEmpty(stop);
+        string source = current && (!interrupted || partial) ? ClipboardRun.Role : "";
         string role = source is "A" or "B" ? $" Copied on PC {source}." : "";
         bool issues = copies.Any(r => !Verified(r)) || simulations.Any(r => r.Status != "Passed");
-        string state = partial ? "Partial" : total <= 0 ? "History" : issues ? "Finished with issues" : "Complete";
+        string state = partial ? "Partial" : interrupted ? "Stopped. Retained progress" :
+            total <= 0 ? "History" : issues ? "Finished with issues" : "Complete";
         report.AppendLine($"MWB {Version} clipboard tests");
         report.AppendLine(Invariant($"{state} {completed}/{total} steps. {rows.Length} saved rows. PC A started the run.{role}"));
-        if (partial || (rows.Length == 0 && !string.IsNullOrWhiteSpace(status)))
+        if (partial || interrupted || (rows.Length == 0 && !string.IsNullOrWhiteSpace(status)))
         {
             // StopDetail is made from local stage labels and step counts only.
-            string reason = current ? ClipboardRun.StopDetail : "";
-            if (string.IsNullOrEmpty(reason) || reason.Length > 240) reason = StopReason(status);
             if (partial) report.Append(Invariant($"Next unconfirmed step {completed + 1}. "));
-            report.AppendLine(reason);
+            report.AppendLine(interrupted && stop.Length <= 240 ? stop : StopReason(status));
         }
         if (rows.Length == 0) return report.ToString().TrimEnd();
 
@@ -55,6 +58,14 @@ internal static class ClipboardReport
             if (memory.Length > 0)
                 report.Append(Invariant($" Sender working set (MiB) first {memory[^1]}, last {memory[0]}, peak {memory.Max()}."));
             report.AppendLine();
+            var replacements = g.Where(t => t.ReplaceAfterMs >= 0).ToArray();
+            if (replacements.Length > 0)
+            {
+                int early = replacements.Count(t => t.ReplacedState == "Before empty");
+                int active = replacements.Count(t => t.ReplacedState == "In flight");
+                int late = replacements.Count(t => t.ReplacedState == "Already ready");
+                report.AppendLine(Invariant($"  Replacements {replacements.Count(Verified)}/{replacements.Length} verified. Before empty {early}, in flight {active}, already ready {late}."));
+            }
         }
         foreach (var g in simulations.GroupBy(r => Direction(r.Direction)).OrderBy(g => g.Key, StringComparer.Ordinal))
         {
@@ -189,13 +200,13 @@ internal static class ClipboardReport
         }
         return t with
         {
-            Status = sim ? (pass ? "Passed" : "Failed") : Verified(t) ? "Received" : Outcome(t),
+            Status = sim ? (pass ? "Passed" : "Failed") : Verified(t) ? "Received" : Failed(t) ? "Failed" : Outcome(t),
             Validation = validation, Failure = ClipboardIssue.Label(t.FailureCode),
             Phase = phase, Direction = Direction(t.Direction), Mode = Mode(t), Compression = Codec(t),
             Route = string.IsNullOrEmpty(t.Route) ? "" : Route(t.Route),
             FirstRoute = string.IsNullOrEmpty(t.FirstRoute) ? "" : Route(t.FirstRoute),
             Connection = t.Connection is "New" or "Reused" or "Input" ? t.Connection : "",
-            ReplacedState = t.ReplacedState is "In flight" or "Already ready" ? t.ReplacedState : "",
+            ReplacedState = t.ReplacedState is "In flight" or "Already ready" or "Before empty" ? t.ReplacedState : "",
         };
     }
 

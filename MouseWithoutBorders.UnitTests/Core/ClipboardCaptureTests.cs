@@ -1,4 +1,5 @@
 // Licensed under the MIT license.
+using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO.Pipes;
 using System.Windows.Forms;
@@ -49,6 +50,27 @@ public sealed class ClipboardCaptureTests
         Assert.IsTrue(details.FileDropMs >= 0);
         Assert.AreEqual(-1.0, details.TextProbeMs);
         Assert.AreEqual(-1.0, details.PlainMs);
+    });
+
+    [TestMethod]
+    public Task QueuedBitmapUsesTheSnapshotAndKeepsFilePreviewsLocal() => ClipboardTestDesktop.Run(() =>
+    {
+        using var bitmap = new Bitmap(24, 12);
+        var snapshot = new DataObject();
+        snapshot.SetImage(bitmap);
+        var queued = new ClipboardCapture("Queued", ProbeHistory.Clock);
+        Assert.AreEqual(ClipboardMMHelper.SharedContent.Image, ClipboardMMHelper.ShareableContent(ref queued, snapshot));
+        Assert.IsTrue(queued.ImageProbeMs >= 0);
+        foreach (var mode in new[] { "Snapshot", "Deferred" })
+        {
+            var comparison = new ClipboardCapture(mode, ProbeHistory.Clock);
+            Assert.AreEqual(ClipboardMMHelper.SharedContent.LocalOnly,
+                ClipboardMMHelper.ShareableContent(ref comparison, snapshot));
+        }
+        snapshot.SetData(DataFormats.FileDrop, false, new[] { @"C:\MWB-test\preview.png" });
+        Assert.AreEqual(ClipboardMMHelper.SharedContent.LocalOnly, ClipboardMMHelper.ShareableContent(ref queued, snapshot));
+        Assert.AreEqual(-1d, queued.TextProbeMs);
+        Assert.AreEqual(-1d, queued.ImageProbeMs);
     });
 
     [TestMethod]
@@ -151,6 +173,40 @@ public sealed class ClipboardCaptureTests
             Assert.IsTrue(received.Details.ImageProbeMs >= 0 && received.Details.ImageMs >= 0);
             Assert.AreEqual(-1.0, received.Details.BeginTextMs);
             Assert.IsTrue(SharedClipboard.Published!.Image);
+
+            // A regular screenshot does not carry a test token. CopyTestImage
+            // requests Classic, so it alone cannot exercise this path.
+            // Write from a separate app so the controller's process-owner
+            // echo guard does not treat our test fixture as a received item.
+            var writer = new System.Diagnostics.ProcessStartInfo(
+                Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"))
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                ArgumentList = { "-NoProfile", "-NonInteractive", "-STA", "-Command",
+                    "$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.Windows.Forms; " +
+                    "$b=[Drawing.Bitmap]::new(48,24); $b.SetPixel(4,7,[Drawing.Color]::Red); " +
+                    "[Windows.Forms.Clipboard]::SetImage($b); $b.Dispose()" },
+            };
+            using var external = System.Diagnostics.Process.Start(writer)!;
+            Assert.IsTrue(external.WaitForExit(15000));
+            Assert.AreEqual(0, external.ExitCode);
+            uint ordinary = SharedClipboard.GetClipboardSequenceNumber();
+            string selected = FormHelper.ComparisonModeAsync(rpc.Proxy, ordinary).GetAwaiter().GetResult();
+            Assert.AreEqual("Queued", selected);
+            var queued = new ClipboardCapture(selected, ProbeHistory.Clock);
+            Assert.AreEqual(ClipboardMMHelper.SharedContent.Image, FormHelper.ReadContent(ref queued, out var source));
+            Assert.IsNotNull(source);
+            using var copy = FormHelper.ReadImage(ref queued, out double started);
+            Assert.IsNotNull(copy);
+            Assert.AreEqual(new Size(48, 24), copy.Size);
+            using var encoded = new MemoryStream();
+            copy.Save(encoded, ImageFormat.Png);
+            double packedAt = ProbeHistory.Clock;
+            rpc.Proxy.PackedImage(ordinary, encoded.ToArray(), 0, started, packedAt - started, packedAt);
+            Assert.IsTrue(System.Threading.SpinWait.SpinUntil(() =>
+                SharedClipboard.Published is { Image: true, Test: 0 } item && item.Sequence == ordinary, 5000));
+            CollectionAssert.AreEqual(encoded.ToArray(), SharedClipboard.Published!.Bytes);
         }
         finally
         {

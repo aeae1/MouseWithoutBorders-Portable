@@ -1008,6 +1008,17 @@ internal static partial class Clipboard
         }
     }
 
+    private static bool WriteReceivedOnce(DataObject data, ReceivedCopy receipt, ClipboardSample sample, double start)
+    {
+        // Disable WinForms' internal retries. Recheck both selection order
+        // and the OS sequence on every attempt after a busy clipboard.
+        if (TryCommitIncoming(() => receipt.Current,
+            () => SystemClipboard.SetDataObject(data, true, 0, 0),
+            () => receipt.Written(sample, start))) return true;
+        receipt.Failed();
+        return false;
+    }
+
     private static void SetImage(Image image, ReceivedCopy receipt, ClipboardSample sample = default)
     {
         Common.DoSomethingInUIThread(() =>
@@ -1020,13 +1031,7 @@ internal static partial class Clipboard
                 double start = ProbeHistory.Clock;
                 _ = IpcChannelHelper.Retry(
                     nameof(SystemClipboard.SetDataObject),
-                    () =>
-                    {
-                        if (!receipt.Current) { receipt.Failed(); return false; }
-                        SystemClipboard.SetDataObject(data, true, 0, 0);
-                        receipt.Written(sample, start);
-                        return true;
-                    },
+                    () => WriteReceivedOnce(data, receipt, sample, start),
                     (log) => Logger.TelemetryLogTrace(log, SeverityLevel.Information),
                     () => Clipboard.LastClipboardEventTime = Common.GetTick());
             }
@@ -1089,23 +1094,9 @@ internal static partial class Clipboard
             {
                 if (!receipt.Current) { receipt.Failed(); return; }
                 double start = ProbeHistory.Clock;
-                if (receipt.Delivery != null)
-                {
-                    // Recheck the sequence on every retry so an intervening
-                    // local copy always wins over a delayed remote write.
-                    _ = IpcChannelHelper.Retry(nameof(SystemClipboard.SetDataObject), () =>
-                    {
-                        if (!receipt.Current) { receipt.Failed(); return false; }
-                        SystemClipboard.SetDataObject(dataObject, true, 0, 0);
-                        receipt.Written(sample, start);
-                        return true;
-                    }, message => Logger.Log(message));
-                }
-                else
-                {
-                    SystemClipboard.SetDataObject(dataObject, true, 10, 200);
-                    receipt.Written(sample, start);
-                }
+                _ = IpcChannelHelper.Retry(nameof(SystemClipboard.SetDataObject),
+                    () => WriteReceivedOnce(dataObject, receipt, sample, start),
+                    message => Logger.Log(message));
             }
             catch (ExternalException e)
             {

@@ -66,6 +66,32 @@ public sealed class ClipboardReportTests
     }
 
     [TestMethod]
+    public void FailedHandshakeKeepsTheStopReasonBesidePreviousRunTotals()
+    {
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic |
+            System.Reflection.BindingFlags.Static;
+        var stop = typeof(ClipboardRun).GetProperty("StopDetail", flags)!;
+        var progress = typeof(ClipboardRun).GetProperty("Progress", flags)!;
+        var maximum = typeof(ClipboardRun).GetProperty("Maximum", flags)!;
+        var old = (ClipboardRun.StopDetail, ClipboardRun.Progress, ClipboardRun.Maximum);
+        try
+        {
+            stop.SetValue(null, "Step 1 · Pairing · Response timeout");
+            progress.SetValue(null, 1);
+            maximum.SetValue(null, 1);
+            string report = ClipboardReport.Format([Copy(1, 80)], ClipboardRun.Status, 1, 1);
+            StringAssert.Contains(report, "Stopped. Retained progress 1/1");
+            StringAssert.Contains(report, "Pairing · Response timeout");
+        }
+        finally
+        {
+            stop.SetValue(null, old.StopDetail);
+            progress.SetValue(null, old.Progress);
+            maximum.SetValue(null, old.Maximum);
+        }
+    }
+
+    [TestMethod]
     public void ReportExcludesArbitraryLabelsPathsAndNamesButIncludesControlledReasons()
     {
         const string secret = "PRIVATE-HOST\\Document.txt\r\n=1+1";
@@ -118,6 +144,8 @@ public sealed class ClipboardReportTests
         StringAssert.Contains(text, "Capture");
         StringAssert.Contains(text, "Snapshot");
         StringAssert.Contains(text, "Crossover");
+        int replacements = plan.Steps.Count(s => s.ReplaceMs >= 0);
+        StringAssert.Contains(text, $"Replacements {replacements}/{replacements} verified");
         Assert.IsTrue(text.Length <= ClipboardReport.MaxLength);
     }
 
@@ -206,10 +234,13 @@ public sealed class ClipboardReportTests
             };
             var sim = ClipboardStress.Unpack(0, 1, 1);
             var log = new ClipboardAutosave(folder.FullName);
-            Assert.IsTrue(await log.SaveAsync([trial, trial with { Pattern = 7, Phase = sim.Scenario, Status = "Passed" }]));
+            var burst = Copy(2, 15) with { Phase = "Burst", ReplacedState = "Before empty", ReplaceAfterMs = 0 };
+            StringAssert.Contains(ClipboardReport.Format([burst], "", 1, 1), "Before empty 1");
+            Assert.IsTrue(await log.SaveAsync([trial, burst, trial with { Pattern = 7, Phase = sim.Scenario, Status = "Passed" }]));
             string text = File.ReadAllText(log.FilePath);
             Assert.IsFalse(text.Contains(secret) || text.Contains("987654321"));
             StringAssert.Contains(text, "Decode failed");
+            StringAssert.Contains(text, "Before empty");
             StringAssert.Contains(text, sim.Scenario);
             StringAssert.Contains(text, sim.Outcome);
             StringAssert.Contains(text, "14.5");
