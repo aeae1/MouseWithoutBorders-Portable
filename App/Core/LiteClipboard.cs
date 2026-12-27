@@ -34,7 +34,12 @@ internal static partial class Clipboard
     private static extern IntPtr GetClipboardOwner();
 
     private static uint lastWrite;
-    private static void RecordWrite() => Volatile.Write(ref lastWrite, GetClipboardSequenceNumber());
+    private static uint RecordWrite()
+    {
+        uint sequence = GetClipboardSequenceNumber();
+        Volatile.Write(ref lastWrite, sequence);
+        return sequence;
+    }
 
     internal static bool IsOurWrite(uint sequence)
     {

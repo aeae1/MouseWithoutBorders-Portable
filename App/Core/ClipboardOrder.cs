@@ -4,7 +4,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Drawing;
 using System.Linq;
+using System.Runtime.InteropServices;
 using MouseWithoutBorders.Class;
+using DataObject = System.Windows.Forms.DataObject;
 using SystemClipboard = System.Windows.Forms.Clipboard;
 
 namespace MouseWithoutBorders.Core;
@@ -90,8 +92,7 @@ internal static partial class Clipboard
         lock (copyGate)
         {
             SystemClipboard.SetText(text);
-            RecordWrite();
-            sequence = GetClipboardSequenceNumber();
+            sequence = RecordWrite();
             ticket = BeginSelection(sequence, text.Length + 3 + TEXT_TYPE_SEP.Length, 0, explicitCopy: true);
         }
         if (ticket == 0) return;
@@ -117,34 +118,53 @@ internal static partial class Clipboard
         return WriteTest(() =>
         {
             if (mode is "Snapshot" or "Deferred") ClipboardCapture.WriteSnapshotText(text);
-            else SystemClipboard.SetText(text);
+            else
+            {
+                var data = new DataObject();
+                data.SetText(text, System.Windows.Forms.TextDataFormat.UnicodeText);
+                SystemClipboard.SetDataObject(data, true, 0, 0);
+            }
         }, sample, expectedSequence, peer, route, compression, mode);
     }
 
     internal static uint CopyTestImage(Bitmap image, ClipboardSample sample, uint expectedSequence, string peer, string route = "Auto")
     {
         if (!ClipboardPicture.TrySample(image, out var test) || test != sample) throw new ArgumentException("Invalid image sample.");
-        return WriteTest(() => SystemClipboard.SetImage(image), sample, expectedSequence, peer, route, "PNG", "Classic");
+        return WriteTest(() =>
+        {
+            var data = new DataObject();
+            data.SetImage(image);
+            SystemClipboard.SetDataObject(data, true, 0, 0);
+        }, sample, expectedSequence, peer, route, "PNG", "Classic");
     }
 
     private static uint WriteTest(Action write, ClipboardSample sample, uint expected, string peer, string route, string compression, string mode)
     {
-        lock (copyGate)
+        // Never let an internal WinForms retry overwrite a newer user copy.
+        // A zero expectation means a standalone test, still bound to the
+        // sequence at its first attempt. Do not sleep while holding copyGate.
+        if (expected == 0) expected = GetClipboardSequenceNumber();
+        double start = ProbeHistory.Clock;
+        for (int attempt = 0; ; attempt++)
         {
-            if (peer != null && (!CanShare || !Targets().Any(l => l.AcceptsCopies && l.ConnectedName == peer))) return 0;
-            if (expected != 0 && expected != GetClipboardSequenceNumber()) return 0;
-            double start = ProbeHistory.Clock;
-            write();
-            double written = ProbeHistory.Clock - start;
-            testSequence = GetClipboardSequenceNumber();
-            testToken = CanShare ? sample.Token : 0;
-            testPeer = peer;
-            testRoute = route;
-            testCompression = compression;
-            testMode = mode;
-            ClipboardTrial.Start(sample, start, testToken != 0, compression, written, mode);
-            if (testToken == 0) ClearOldOffer();
-            return testSequence;
+            if (attempt != 0) System.Threading.Thread.Sleep(12);
+            lock (copyGate)
+            {
+                if (peer != null && (!CanShare || !Targets().Any(l => l.AcceptsCopies && l.ConnectedName == peer))) return 0;
+                if (expected != GetClipboardSequenceNumber()) return 0;
+                try { write(); }
+                catch (ExternalException) when (attempt < 8) { continue; }
+                testSequence = GetClipboardSequenceNumber();
+                double written = ProbeHistory.Clock - start;
+                testToken = CanShare ? sample.Token : 0;
+                testPeer = peer;
+                testRoute = route;
+                testCompression = compression;
+                testMode = mode;
+                ClipboardTrial.Start(sample, start, testToken != 0, compression, written, mode);
+                if (testToken == 0) ClearOldOffer();
+                return testSequence;
+            }
         }
     }
 
@@ -164,7 +184,7 @@ internal static partial class Clipboard
             {
                 if (testToken != sample) return 0;
                 testToken = 0;
-                RecordWrite();
+                Volatile.Write(ref lastWrite, sequence);
             }
             else if (!explicitCopy && IsOurWrite(sequence)) return 0;
             if (!CanShare || (!image && (characters <= 0 || characters > ClipboardTextDecoder.MaxCharacters)))
@@ -251,7 +271,7 @@ internal static partial class Clipboard
     {
         lock (copyGate)
         {
-            if (testToken == token) { testToken = 0; if (testSequence == GetClipboardSequenceNumber()) RecordWrite(); }
+            if (testToken == token) { testToken = 0; if (testSequence == GetClipboardSequenceNumber()) Volatile.Write(ref lastWrite, testSequence); }
             if (preparing?.Test == token || Published?.Test == token) ClearOldOffer();
         }
     }

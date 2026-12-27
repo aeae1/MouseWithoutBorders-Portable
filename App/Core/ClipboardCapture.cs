@@ -33,7 +33,8 @@ internal readonly record struct ClipboardCapture(
         data.SetText(text, TextDataFormat.UnicodeText);
         using var marker = new MemoryStream(new byte[] { 1 }, writable: false);
         data.SetData(Marker, false, marker);
-        SystemClipboard.SetDataObject(data, true);
+        // The caller rechecks the selection before retrying a busy clipboard.
+        SystemClipboard.SetDataObject(data, true, 0, 0);
     }
 
     // Keep the local RPC contract primitive. A bad diagnostic sample must

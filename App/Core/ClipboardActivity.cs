@@ -49,8 +49,10 @@ internal static partial class Clipboard
 
         internal void Written(ClipboardSample sample, double writeStart)
         {
+            // Keep the exact sequence used by the echo filter. Logging and
+            // queuing receipts may overlap a subsequent copy in another app.
+            uint sequence = RecordWrite();
             double written = ProbeHistory.Clock - writeStart;
-            RecordWrite();
             lock (copyGate)
             {
                 if (Stamp.Order != currentOrder) return;
@@ -78,7 +80,7 @@ internal static partial class Clipboard
                 ClipboardProtocol.Micros(ReceiveMs), ClipboardProtocol.Micros(DecodeMs));
             ClipboardProtocol.Post(Delivery.Link, ClipboardProtocol.Ready, Delivery.Id,
                 sample.Characters, ClipboardProtocol.Micros(written));
-            ClipboardRun.Written(Delivery.Link, sample, GetClipboardSequenceNumber());
+            ClipboardRun.Written(Delivery.Link, sample, sequence);
         }
     }
 }

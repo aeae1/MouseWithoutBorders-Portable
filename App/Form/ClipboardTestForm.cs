@@ -27,9 +27,9 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
     private readonly Button clear = ActionButton("clearResults", "Clear");
     private readonly Button verify = ActionButton("verifyPaste", "&Verify paste");
     private readonly Label warning = Caption("testWarning",
-        "While this window is open, either PC can start a test and replace BOTH clipboards. A full test clears earlier results on both PCs.");
+        "While this window is open, either PC can start a test and replace BOTH clipboards. Full and quick tests clear earlier results.");
     private readonly Label guide = Caption("testGuide",
-        "Open this window on both PCs. Start on one PC (A). Tests use generated samples only. Copy something else to stop.");
+        "Open this window on both PCs. Start on one PC (A). Tests use generated text and images only. Copy something else to stop.");
     private readonly Label peerLabel = Caption("testPeer", "Waiting for the other PC", true);
     private readonly Label counter = Caption("testCount", "0 results");
     private readonly Label outcome = Caption("sampleResult", "");
@@ -171,9 +171,10 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
         string status = ClipboardRun.Status;
         if (active || lastStatus != status) feedback = null;
         lastStatus = status;
-        string message = feedback ?? (string.IsNullOrWhiteSpace(status)
-            ? "Run the full test for both directions. Quick test runs 24 samples one way. Export a combined CSV from either PC."
-            : status);
+        string prompt = string.IsNullOrEmpty(peer)
+            ? "Connect one other PC and enable clipboard sharing on both. You can export combined results from either PC."
+            : "Run the full test in both directions or try 24 samples one way with Quick test. Export a combined CSV from either PC.";
+        string message = feedback ?? (string.IsNullOrWhiteSpace(status) ? prompt : status);
         ShowProgress(peer, message, ClipboardRun.Progress, ClipboardRun.Maximum);
         Display(ClipboardTrial.Snapshot());
         bool idle = !active && checking == null;
@@ -379,7 +380,7 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
             previous = values.ToArray();
         }
         finally { history.EndUpdate(); rebuilding = false; }
-        if (selected != null && history.SelectedItems.Count == 0)
+        if (selected != null && (history.SelectedItems.Count == 0 || !Equals(history.SelectedItems[0].Tag, selected)))
         {
             int index = Array.FindIndex(values, t => Equals(t.Token, selected));
             if (index >= 0) history.Items[index].Selected = true;

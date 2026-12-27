@@ -231,7 +231,6 @@ internal static class ClipboardRun
         {
             if (Reason != null) return;
             Reason = reason;
-            cancellation.Cancel();
             if (notify) ClipboardProtocol.Post(Link, Stop, Id);
             if (Sending)
             {
@@ -239,6 +238,7 @@ internal static class ClipboardRun
                 if (precursor != 0) ClipboardTrial.Cancel(precursor);
             }
             Clipboard.StopIncomingTest(Link.Peer);
+            cancellation.Cancel();
         }
 
         internal bool Allows(LiteLink source, int token, uint before)
@@ -314,7 +314,7 @@ internal static class ClipboardRun
             {
                 Check();
                 Sample = new(ClipboardPlan.SampleId(Id, Step.Group), Step.Characters, Step.Pattern);
-                precursor = Step.ReplaceMs < 0 ? 0 : ClipboardPlan.SampleId(Id, 10000 + index);
+                precursor = Step.ReplaceMs < 0 ? 0 : ClipboardPlan.SampleId(Id, 10000 + Step.Group);
                 replaced = false;
                 priorState = "";
                 replaceElapsed = -1;
@@ -438,9 +438,10 @@ internal static class ClipboardRun
             Check();
             double start = ProbeHistory.Clock;
             bool verified = written == Sequence && await Verify();
+            int verifyUs = ClipboardProtocol.Micros(ProbeHistory.Clock - start);
             if (precursor != 0) await Task.Delay(150, Token);
             Check();
-            Send(Verified, index, verified ? ClipboardProtocol.Micros(ProbeHistory.Clock - start) : -1);
+            Send(Verified, index, verified ? verifyUs : -1);
             if (!verified) throw new InvalidOperationException("Test sample mismatch.");
             var data = new int[ClipboardMeasurements.Count];
             for (int j = 0; j < data.Length; j += 2)

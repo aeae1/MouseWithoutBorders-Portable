@@ -1014,14 +1014,16 @@ internal static partial class Clipboard
         {
             try
             {
-                if (!receipt.Current) return;
+                if (!receipt.Current) { receipt.Failed(); return; }
+                var data = new DataObject();
+                data.SetImage(image);
+                double start = ProbeHistory.Clock;
                 _ = IpcChannelHelper.Retry(
-                    nameof(SystemClipboard.SetImage),
+                    nameof(SystemClipboard.SetDataObject),
                     () =>
                 {
-                    if (!receipt.Current) return false;
-                    double start = ProbeHistory.Clock;
-                    SystemClipboard.SetImage(image);
+                    if (!receipt.Current) { receipt.Failed(); return false; }
+                    SystemClipboard.SetDataObject(data, true, 0, 0);
                     receipt.Written(sample, start);
                     return true;
                 },
@@ -1030,14 +1032,17 @@ internal static partial class Clipboard
             }
             catch (ExternalException e)
             {
+                receipt.Failed();
                 Logger.Log(e);
             }
             catch (ThreadStateException e)
             {
+                receipt.Failed();
                 Logger.Log(e);
             }
             catch (ArgumentNullException e)
             {
+                receipt.Failed();
                 Logger.Log(e);
             }
             finally { image.Dispose(); }

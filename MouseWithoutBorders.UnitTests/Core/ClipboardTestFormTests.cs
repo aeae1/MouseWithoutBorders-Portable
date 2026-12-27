@@ -109,7 +109,7 @@ public sealed class ClipboardTestFormTests
         Assert.IsFalse(Field<Button>("exportResults").Enabled);
         Assert.IsTrue(Field<Button>("verifyPaste").Enabled);
         StringAssert.Contains(Field<Label>("testWarning").Text, "BOTH clipboards");
-        StringAssert.Contains(Field<Label>("testGuide").Text, "generated samples");
+        StringAssert.Contains(Field<Label>("testGuide").Text, "generated text and images");
 
         var history = Field<ListView>("sampleHistory");
         static ClipboardTrial Trial(int id) => new(id, 16_000, 1, 0, "Background", "Pending", -1) { Compression = "Fast" };
@@ -185,7 +185,7 @@ public sealed class ClipboardTestFormTests
             Assert.AreEqual(1, pattern.SelectedIndex);
             Assert.IsTrue(characters.Value >= 128 && characters.Value <= ClipboardSample.MaxCharacters);
         }
-        Assert.IsTrue(characters.Value >= 8_000_000);
+        Assert.IsTrue(characters.Value >= (ClipboardSample.MaxCharacters >= 32_000_000 ? 32_000_000 : 8_000_000));
         characters.Value = 4321;
         Assert.AreEqual(0, preset.SelectedIndex);
         pattern.SelectedIndex = 2;
