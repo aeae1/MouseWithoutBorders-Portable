@@ -346,6 +346,39 @@ public sealed class ClipboardTestFormTests
 
     [TestMethod]
     [DataRow(100, 100)]
+    [DataRow(125, 125)]
+    [DataRow(150, 150)]
+    [DataRow(200, 200)]
+    [DataRow(100, 150)]
+    [DataRow(100, 200)]
+    public Task MiniLogKeepsBothButtonsVisibleWhenResized(int dpi, int text) => ClipboardTestDesktop.Run(() =>
+    {
+        using var font = new Font(SystemFonts.MessageBoxFont!.FontFamily, SystemFonts.MessageBoxFont.SizeInPoints * text / 100f);
+        using var log = new MiniLogForm("Connected to LAPTOP\r\nRound trip 5 ms");
+        log.Show();
+        log.Scale(new SizeF(dpi / 100f, dpi / 100f));
+        log.Font = font;
+        var initial = log.Size;
+        var report = log.Controls.OfType<TextBox>().Single();
+        foreach (var size in new[] { initial, log.MinimumSize, initial })
+        {
+            log.Size = size;
+            log.PerformLayout();
+            Application.DoEvents();
+            AssertLayout(log);
+            Assert.IsTrue(report.Height >= report.Font.Height + 4, "Log text must stay visible.");
+            foreach (Button button in log.Controls.OfType<Button>())
+            {
+                var preferred = button.GetPreferredSize(Size.Empty);
+                Assert.IsTrue(button.Width >= preferred.Width && button.Height >= preferred.Height, button.Name);
+                Assert.IsTrue(button.Top > report.Bottom && button.Bottom <= log.ClientSize.Height - log.Padding.Bottom, button.Name);
+            }
+            if (size == log.MinimumSize) SavePreview(log, $"mini-log-{dpi}-text-{text}");
+        }
+    });
+
+    [TestMethod]
+    [DataRow(100, 100)]
     [DataRow(140, 140)]
     [DataRow(100, 140)]
     [DataRow(200, 200)]

@@ -16,7 +16,12 @@ namespace MouseWithoutBorders;
 internal sealed class MiniLogForm : System.Windows.Forms.Form
 {
     private static MiniLogForm activeForm;
+    private readonly Label titleLabel;
+    private readonly Label descriptionLabel;
     private readonly TextBox logTextBox;
+    private readonly Button testButton;
+    private readonly Button copyButton;
+    private bool arranging;
 
     internal static void ShowOrActivate(IWin32Window owner, string miniLog)
     {
@@ -40,6 +45,7 @@ internal sealed class MiniLogForm : System.Windows.Forms.Form
 
     internal MiniLogForm(string miniLog)
     {
+        SuspendLayout();
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(700, 561);
@@ -55,54 +61,41 @@ internal sealed class MiniLogForm : System.Windows.Forms.Form
 
         StandaloneBranding.Apply(this);
 
-        var titleLabel = new Label
+        titleLabel = new Label
         {
             AutoSize = true,
             Font = new Font(SystemFonts.MessageBoxFont, FontStyle.Bold),
-            Location = new Point(12, 12),
             Text = "Diagnostic Log",
         };
 
-        var descriptionLabel = new Label
+        descriptionLabel = new Label
         {
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-            AutoSize = false,
-            Location = new Point(12, 38),
-            Size = new Size(676, 38),
-            Text = "With clipboard sharing on, Copy all can send PC names, IP addresses and paths to connected PCs. The security key is redacted.",
+            UseMnemonic = false,
+            Text = "Copy all can share PC names, IP addresses and paths with connected PCs. The key is redacted.",
         };
 
         logTextBox = new TextBox
         {
-            Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
             Font = new Font(FontFamily.GenericMonospace, 9F),
-            Location = new Point(12, 82),
             Multiline = true,
             ReadOnly = true,
             ScrollBars = ScrollBars.Both,
             ShortcutsEnabled = true,
-            Size = new Size(676, 428),
             Text = miniLog ?? string.Empty,
             WordWrap = false,
         };
 
-        var testButton = new Button
+        testButton = new Button
         {
             Name = "testClipboard",
-            Anchor = AnchorStyles.Bottom | AnchorStyles.Left,
-            Location = new Point(12, 526),
-            Size = new Size(134, 27),
             Text = "&Test clipboard…",
             UseVisualStyleBackColor = true,
         };
         testButton.Click += (_, _) => ClipboardTestForm.Open(this);
 
-        var copyButton = new Button
+        copyButton = new Button
         {
             Name = "copyAll",
-            Anchor = AnchorStyles.Bottom | AnchorStyles.Right,
-            Location = new Point(608, 526),
-            Size = new Size(80, 27),
             Text = "Copy &all",
             UseVisualStyleBackColor = true,
         };
@@ -113,6 +106,41 @@ internal sealed class MiniLogForm : System.Windows.Forms.Form
         Controls.Add(logTextBox);
         Controls.Add(testButton);
         Controls.Add(copyButton);
+        ResumeLayout(true);
+    }
+
+    protected override void OnLayout(LayoutEventArgs e)
+    {
+        if (arranging || Disposing || IsDisposed) return;
+        arranging = true;
+        try
+        {
+            base.OnLayout(e);
+            if (copyButton?.Parent != this) return;
+
+            // Text scaling and monitor DPI are independent. Reserve both buttons'
+            // preferred sizes before giving the remaining space to the log.
+            var area = new Rectangle(Padding.Left, Padding.Top,
+                ClientSize.Width - Padding.Horizontal, ClientSize.Height - Padding.Vertical);
+            int gap = Math.Max(6, Font.Height / 2);
+            Size test = testButton.GetPreferredSize(Size.Empty);
+            Size copy = copyButton.GetPreferredSize(Size.Empty);
+            int height = Math.Max(test.Height, copy.Height) + gap;
+            int testWidth = Math.Max(test.Width + 2 * gap, LogicalToDeviceUnits(134));
+            int copyWidth = Math.Max(copy.Width + 2 * gap, LogicalToDeviceUnits(86));
+            int bottom = area.Bottom - height;
+            bool stack = testWidth + gap + copyWidth > area.Width;
+            testButton.SetBounds(area.Left, stack ? bottom - height - gap : bottom, testWidth, height);
+            copyButton.SetBounds(area.Right - copyWidth, bottom, copyWidth, height);
+
+            titleLabel.Location = area.Location;
+            int width = Math.Max(1, area.Width);
+            int descriptionHeight = descriptionLabel.GetPreferredSize(new Size(width, 0)).Height;
+            descriptionLabel.SetBounds(area.Left, titleLabel.Bottom + gap, width, descriptionHeight + 2);
+            int top = descriptionLabel.Bottom + gap;
+            logTextBox.SetBounds(area.Left, top, width, Math.Max(0, testButton.Top - gap - top));
+        }
+        finally { arranging = false; }
     }
 
     private void CopyButton_Click(object sender, EventArgs e)
