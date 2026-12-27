@@ -205,7 +205,7 @@ internal static partial class DurableTransfers
             if (!peer.Confirmed)
             {
                 var hello = Request(name, new TransferMessage { Op = "Hello" }, timeout.Token); RequireOk(hello);
-                if (!hello.QueueSupported) throw new IOException("Queue arrows require RC13 or newer on the sender.");
+                if (!hello.QueueSupported) throw new IOException("Update MWB on the sending PC to change the transfer order.");
             }
             var reply = Request(name, move ?? new TransferMessage { Op = "QueueState" }, timeout.Token); RequireOk(reply);
             lock (Sync)
@@ -218,7 +218,8 @@ internal static partial class DurableTransfers
         catch (Exception error)
         {
             failed = true;
-            lock (Sync) { peer.Confirmed = false; peer.Error = move == null ? error.Message : "Queue move was not confirmed: " + error.Message; }
+            string detail = TransferErrors.Describe(error);
+            lock (Sync) { peer.Confirmed = false; peer.Error = move == null ? detail : "Queue move not confirmed. " + detail; }
             if (move != null) Logger.Log("Transfers: queue change to " + name + " was not confirmed: " + error.Message);
         }
         finally

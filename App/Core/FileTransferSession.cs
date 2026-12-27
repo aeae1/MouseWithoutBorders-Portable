@@ -59,6 +59,7 @@ internal sealed class FileTransferSession : IDisposable
     internal string Name { get; }
     internal long Length { get; }
     internal bool Sending { get; }
+    internal string Failure { get; private set; } = "";
     // A screen capture opens in Paint and should not also launch Explorer.
     internal bool RevealOnReceive { get; init; } = true;
     internal CancellationToken Token => cancellation.Token;
@@ -137,7 +138,9 @@ internal sealed class FileTransferSession : IDisposable
             if (finished) return;
             finished = true;
             clock.Stop();
-            status = cancelled ? "Cancelled" : "Interrupted: " + error.Message + " Send the file again to retry.";
+            if (cancelled) { status = "Cancelled"; return; }
+            status = Sending ? "Interrupted. Send the file again." : "Interrupted. Send the file again from the other PC.";
+            Failure = TransferErrors.Describe(error);
         }
     }
 

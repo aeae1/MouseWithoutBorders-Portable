@@ -100,6 +100,24 @@ public sealed class FileTransferEngineTests
         Assert.AreEqual(-1, await read.WaitAsync(TimeSpan.FromSeconds(5)));
         transfer.Fail(new IOException("Disconnected"));
         Assert.AreEqual("Cancelled", transfer.Snapshot.Status);
+        Assert.AreEqual("", transfer.Failure);
+    }
+
+    [TestMethod]
+    public void LegacyReceiveKeepsTheRetryActionAndFriendlyReasonAfterCleanup()
+    {
+        using var transfer = new FileTransferSession("example.bin", 100, false);
+        var entry = new ClipboardTransfers.Entry(transfer);
+        var reset = new IOException("Raw socket detail", new SocketException((int)SocketError.ConnectionReset));
+        transfer.Fail(reset);
+        transfer.Dispose();
+        entry.Refresh();
+
+        Assert.IsTrue(entry.Finished && !entry.Succeeded);
+        Assert.IsNull(entry.Live);
+        StringAssert.Contains(entry.Row.State, "Send the file again from the other PC");
+        Assert.IsFalse(string.IsNullOrWhiteSpace(entry.Row.Error));
+        Assert.IsFalse(entry.Row.Error.Contains(reset.Message));
     }
 
     [TestMethod]

@@ -75,7 +75,7 @@ internal static class DiagnosticLog
         report.AppendLine("NETWORK DIAGNOSTICS");
         report.AppendLine(new string('-', 64));
         report.AppendLine($"Automatic UDP: {(automaticUdp ? "on" : "off")}    Relative mouse: {(relative ? "on" : "off")}");
-        report.AppendLine($"Mouse events since startup: {LinkMetrics.Mouse:N0}    Transfer priority: {(LinkMetrics.Busy ? "input" : "normal")}");
+        report.AppendLine($"Mouse events since startup: {LinkMetrics.Mouse:N0}    Transfer priority: {(LinkMetrics.FileBusy ? "input" : "normal")}");
         double now = ProbeHistory.Clock;
         long tick = Environment.TickCount64;
         bool connected = false;

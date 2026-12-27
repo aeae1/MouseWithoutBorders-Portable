@@ -156,7 +156,7 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
                     closingCancelled = true;
                     Text = "Cancelling and cleaning up…";
                 }
-                catch (Exception error) { MessageBox.Show(this, error.Message, "Could not cancel transfers"); }
+                catch (Exception error) { Logger.Log(error); MessageBox.Show(this, TransferErrors.Describe(error), "Could not cancel transfers"); }
             }
             else if (!DurableTransfers.LocalCleanupFinished || !clipboard.Clean)
             { HidePendingCleanup(); }
@@ -364,7 +364,7 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
             if (DurableTransfers.RecoveryError.Length != 0) return;
             var owner = InstanceForDialog;
             owner?.PrepareForModal();
-            MessageBox.Show(owner, error.Message, "Transfer unavailable");
+            MessageBox.Show(owner, TransferErrors.Describe(error), "Transfer unavailable");
         }
     }
     private void Foreground()
@@ -651,7 +651,9 @@ internal sealed partial class TransferCenter : System.Windows.Forms.Form
         int issues = jobs.Count(j => j.State is "Error" or "Skipped");
         if (issues > 0) return name + $" — {issues} {(issues == 1 ? "item needs" : "items need")} attention";
         if (jobs.All(j => j.State == "Completed")) return name + " — Completed";
-        if (jobs.All(j => j.Terminal)) return name + " — " + (jobs.All(j => j.State == "Cancelled") ? "Cancelled" : "Finished · some cancelled");
+        if (jobs.All(j => j.State == "Cancelled"))
+            return name + (jobs.All(j => j.CanceledByPeer) ? " — Canceled on the other PC" : " — Canceled");
+        if (jobs.All(j => j.Terminal)) return name + " — Finished · some canceled";
         if (jobs.Where(j => !j.Terminal).All(j => j.State == "Paused")) return name + " — Paused";
         int paused = jobs.Count(j => j.State == "Paused");
         if (paused != 0)

@@ -27,7 +27,7 @@ internal static partial class DurableTransfers
     internal static void ValidateStartSupport(TransferMessage reply, bool required)
     {
         if (required && !reply.StartOfferSupported)
-            throw new InvalidDataException("Update both PCs to RC12 or newer to start this file transfer.");
+            throw new InvalidDataException("Update MWB on both PCs to start this transfer.");
     }
 
     private static void EnsureDeclared(TransferJob job, CancellationToken token)
@@ -231,7 +231,7 @@ internal static partial class DurableTransfers
             }
             catch (Exception error)
             {
-                string detail = "Cleanup pending: " + error.Message;
+                string detail = "Cleanup pending: " + TransferErrors.Describe(error);
                 if (job.Detail != detail) TransferEvent(job, detail);
                 job.Detail = detail;
             }
@@ -254,8 +254,9 @@ internal static partial class DurableTransfers
                     catch (Exception error)
                     {
                         group.CleanupPending = true;
-                        if (group.CleanupError != error.Message) { Logger.Log("Transfers: folder cleanup pending: " + error.Message); changed = true; }
-                        group.CleanupError = error.Message;
+                        string message = TransferErrors.Describe(error);
+                        if (group.CleanupError != message) { Logger.Log("Transfers: folder cleanup pending: " + error.Message); changed = true; }
+                        group.CleanupError = message;
                     }
                 }
             }

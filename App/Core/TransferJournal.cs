@@ -23,6 +23,9 @@ internal sealed class TransferJob
     public DateTime ModifiedUtc { get; set; }
     public bool Declared { get; set; }
     public bool CleanupPending { get; set; }
+    // Local history only. WireJob never imports this from a peer's manifest.
+    [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+    public bool CanceledByPeer { get; set; }
     public int Protocol { get; set; }
     public string Source { get; set; }
     public string Folder { get; set; }
@@ -117,6 +120,8 @@ internal sealed class TransferJournal
                 throw new InvalidDataException("Invalid transfer recovery entry.");
             if (job.GroupId != null && (!groupIds.Contains(job.GroupId) || !TransferFolders.ValidRelative(job.RelativePath)))
                 throw new InvalidDataException("Invalid recovered folder entry.");
+            // Older versions could save a socket exception just before Cancel.
+            if (job.State == "Cancelled") job.Error = "";
             job.Error ??= "";
             if (!job.Terminal)
             {

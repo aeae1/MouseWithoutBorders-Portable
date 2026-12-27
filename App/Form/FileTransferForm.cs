@@ -65,6 +65,7 @@ internal sealed class ClipboardTransfers
             Location = Live.Location;
             Row.Name = Live.DisplayName;
             Row.State = snapshot.Status;
+            if (snapshot.Finished) Row.Error = Live.Failure;
             Row.Speed = snapshot.Seconds > 0 ? snapshot.Bytes / snapshot.Seconds : 0;
             Row.Bytes = snapshot.Bytes;
             Finished = snapshot.Finished;

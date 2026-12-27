@@ -452,6 +452,42 @@ public sealed class TransferWindowTests
     }
 
     [TestMethod]
+    public async Task PeerCancellationReplacesTheSocketErrorAndOlderCancellationsStayNeutral()
+    {
+        await OnSta(() =>
+        {
+            var dir = Directory.CreateTempSubdirectory("MWB-peer-cancel");
+            try
+            {
+                const string socketError = "An existing connection was forcibly closed by the remote host.";
+                TransferJob Job(string name, string state, string error) => new()
+                {
+                    Name = name, Peer = "PC", Sending = true, Source = Path.Combine(dir.FullName, name),
+                    State = state, Error = error
+                };
+                var interrupted = Job("Current.bin", "Error", socketError);
+                var older = Job("Older.bin", "Cancelled", socketError);
+                var failed = Job("Missing.bin", "Error", "The source file is missing.");
+                DurableTransfers.ConfigureForTests(Path.Combine(dir.FullName, "test.json"), interrupted, older, failed);
+                using var window = new TransferCenter(autoCloseFinished: () => false);
+                window.Show(); Pump();
+
+                string Status(TransferJob job) => AllControls(FileRow(window, job.Name))
+                    .Single(c => c.Visible && c.Name == "transferState").Text;
+                StringAssert.Contains(Status(interrupted), "Error");
+                DurableTransfers.ApplyPeerActions(interrupted.Peer, new[] { interrupted.Id }, "cancel");
+                Pump();
+
+                StringAssert.Contains(Status(interrupted), "Canceled on the other PC");
+                StringAssert.EndsWith(Status(older), "Canceled");
+                Assert.IsFalse(AllControls(window).Any(c => c.Visible && c.Text.Contains(socketError)));
+                Assert.IsTrue(AllControls(FileRow(window, failed.Name)).Any(c => c.Visible && c.Text == failed.Error));
+            }
+            finally { DurableTransfers.ResetAfterTests(); dir.Delete(true); }
+        });
+    }
+
+    [TestMethod]
     public async Task OfflineCleanupCanBeHiddenAndRestoredWithoutDiscardingWork()
     {
         await OnSta(() =>

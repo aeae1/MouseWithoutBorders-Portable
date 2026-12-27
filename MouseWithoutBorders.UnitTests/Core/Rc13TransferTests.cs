@@ -123,7 +123,9 @@ public sealed class Rc13TransferTests
         Assert.IsFalse(title.Contains(" / "));
         a.State = "Paused"; StringAssert.Contains(TransferCenter.TitleSummary(new[] { a }), "Paused");
         a.State = "Error"; StringAssert.Contains(TransferCenter.TitleSummary(new[] { a }), "needs attention");
-        a.State = "Cancelled"; StringAssert.Contains(TransferCenter.TitleSummary(new[] { a }), "Cancelled");
+        a.State = "Cancelled"; StringAssert.Contains(TransferCenter.TitleSummary(new[] { a }), "Canceled");
+        a.CanceledByPeer = true;
+        StringAssert.Contains(TransferCenter.TitleSummary(new[] { a }), "Canceled on the other PC");
         StringAssert.Contains(TransferCenter.TitleSummary(new[] { a }, true), "Preparing");
     }
 

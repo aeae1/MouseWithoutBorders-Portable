@@ -264,7 +264,8 @@ internal static partial class Clipboard
                 Common.ICON_BIG_CLIPBOARD,
                 -1, Common.ICON_BIG_CLIPBOARD, -1,
             });
-            Common.ShowToolTip(e.Message, 1000, ToolTipIcon.Warning, Setting.Values.ShowClipNetStatus);
+            Common.ShowToolTip(IsFileTransfer(requested) ? TransferErrors.Describe(e) : e.Message,
+                1000, ToolTipIcon.Warning, Setting.Values.ShowClipNetStatus);
             return;
         }
 
@@ -281,6 +282,9 @@ internal static partial class Clipboard
         }
         finally { clipboardTcpClient?.Dispose(); }
     }
+
+    private static bool IsFileTransfer(ClipboardPostAction action) => action is ClipboardPostAction.Desktop
+        or ClipboardPostAction.Mspaint or ClipboardPostAction.QueuedFiles or ClipboardPostAction.DurableFiles;
 
     internal static bool AcceptsPayload(ClipboardPostAction action, TransferHeader header) => action switch
     {
@@ -467,6 +471,7 @@ internal static partial class Clipboard
                     catch (Exception e)
                     {
                         Logger.Log(e);
+                        transfer.Fail(e);
                         CloseDestinationFile();
                     }
 
@@ -497,6 +502,7 @@ internal static partial class Clipboard
                     catch (Exception e)
                     {
                         Logger.Log(e);
+                        transfer.Fail(e);
                         CloseDestinationFile();
                     }
 
@@ -712,7 +718,9 @@ internal static partial class Clipboard
                 Common.ICON_BIG_CLIPBOARD,
                 -1, Common.ICON_BIG_CLIPBOARD, -1,
             });
-            Common.ShowToolTip(e.Message, 1000, ToolTipIcon.Info, Setting.Values.ShowClipNetStatus);
+            if (transfer?.Token.IsCancellationRequested != true)
+                Common.ShowToolTip(IsFileTransfer(action) ? TransferErrors.Describe(e) : e.Message,
+                    1000, ToolTipIcon.Info, Setting.Values.ShowClipNetStatus);
             CloseDestinationFile();
 
             return;
@@ -839,7 +847,9 @@ internal static partial class Clipboard
             {
                 string msg = $"Clipboard connection rejected: {name}:{remoteName}/{package.Src}\r\n\r\nMake sure you run the same version in all machines.";
                 Logger.Log(msg);
-                Common.ShowToolTip(msg, 3000, ToolTipIcon.Warning);
+                Common.ShowToolTip(IsFileTransfer(postAction)
+                    ? "The other PC did not accept the file transfer. Check that both PCs are connected and running the same version."
+                    : msg, 3000, ToolTipIcon.Warning);
                 Common.SetToggleIcon(new int[Common.TOGGLE_ICONS_SIZE] { Common.ICON_BIG_CLIPBOARD, -1, -1, -1 });
             }
         }
@@ -866,7 +876,8 @@ internal static partial class Clipboard
                 -1, Common.ICON_BIG_CLIPBOARD, -1,
             });
             Common.MainForm.UpdateNotifyIcon();
-            Common.ShowToolTip(e.Message + "\r\n\r\nMake sure you run the same version in all machines.", 1000, ToolTipIcon.Warning, Setting.Values.ShowClipNetStatus);
+            Common.ShowToolTip(IsFileTransfer(postAction) ? TransferErrors.Describe(e) :
+                e.Message + "\r\n\r\nMake sure you run the same version in all machines.", 1000, ToolTipIcon.Warning, Setting.Values.ShowClipNetStatus);
         }
 
         return handShaken;

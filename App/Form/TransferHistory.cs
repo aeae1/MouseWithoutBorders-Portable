@@ -29,7 +29,7 @@ internal sealed class TransferHistory
             Id = j.Id, GroupId = j.GroupId, Name = j.Name, RelativePath = j.RelativePath,
             IsDirectory = j.IsDirectory, Peer = j.Peer, Sending = j.Sending,
             Source = j.Source, Folder = j.Folder, Destination = j.Destination,
-            Length = j.Length, Bytes = j.Bytes, State = j.State, Error = j.Error,
+            Length = j.Length, Bytes = j.Bytes, State = j.State, Error = j.Error, CanceledByPeer = j.CanceledByPeer,
             Order = j.Order, RootOrder = j.RootOrder, Offer = j.Offer,
         }).ToArray();
         var ids = Jobs.Where(j => j.GroupId != null).Select(j => j.GroupId).ToHashSet();

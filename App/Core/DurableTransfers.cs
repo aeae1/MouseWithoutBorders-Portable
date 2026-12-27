@@ -194,7 +194,7 @@ internal static partial class DurableTransfers
             job.State = "Paused";
             job.PendingAction = null;
             job.CommandRevision++;
-            job.Error = "File list not confirmed. Resume to check with the other PC. " + error.Message;
+            job.Error = "Choose Resume to confirm the file list with the other PC. " + TransferErrors.Describe(error);
         }
         Save();
     }
@@ -226,14 +226,22 @@ internal static partial class DurableTransfers
         }
     }
 
-    internal static void ApplyAction(TransferJob job, string action)
+    internal static void ApplyAction(TransferJob job, string action, bool fromPeer = false)
     {
         switch (action)
         {
             case "pause": job.State = "Paused"; break;
             case "resume": case "queue":
                 job.State = "Waiting"; job.Deferred = action == "queue"; if (action == "queue") job.Order = DateTime.UtcNow.Ticks; job.Error = ""; job.RetryAfter = default; break;
-            case "cancel": job.State = "Cancelled"; job.CleanupPending = !job.Sending; break;
+            case "cancel":
+                // The data socket may close before the separate cancel command arrives.
+                // Preserve the first decision when the other PC echoes a local action.
+                if (job.Terminal) return;
+                job.CanceledByPeer = fromPeer;
+                job.Error = job.Detail = "";
+                job.CleanupPending = !job.Sending;
+                job.State = "Cancelled";
+                break;
             case "fail": job.State = "Error"; break;
             default: throw new InvalidDataException("Unknown file action.");
         }
@@ -434,12 +442,12 @@ internal static partial class DurableTransfers
         }
         catch (Exception error)
         {
-            string detail = "Waiting for the other PC: " + error.Message;
+            string detail = "Waiting for the other PC. " + TransferErrors.Describe(error);
             lock (Sync)
             {
                 if (batch.Keys.Any(item => item.Detail != detail)) TransferEvent(job, command + " synchronization pending: " + error.Message);
                 foreach (var (item, revision) in batch)
-                    if (item.CommandRevision == revision) item.Detail = detail;
+                    if (item.CommandRevision == revision && item.PendingAction == command && !item.CleanupPending) item.Detail = detail;
             }
         }
         finally
@@ -582,8 +590,9 @@ internal static partial class DurableTransfers
         var reply = ReadReply(connection.Input);
         if (HandleState(job, reply)) return;
         RequireOk(reply);
+        bool pipeline = reply.Protocol == 2 && reply.PipelineSupported;
         long offset = reply.Offset;
-        if (offset < 0 || offset > job.Length) throw new InvalidDataException("Invalid resume offset.");
+        if (offset < 0 || offset > job.Length) throw new InvalidDataException("The saved progress doesn’t match the original file. Cancel and drag the file again.");
         source.Position = 0;
         string Prefix() => TransferJournal.HashStream(source, offset, token);
         string verified = offset > 0 && reply.PrefixProgress
@@ -595,28 +604,7 @@ internal static partial class DurableTransfers
         }
         source.Position = offset; job.Bytes = offset; job.Detail = "";
         SetState(job, "Transferring");
-        var clock = Stopwatch.StartNew(); long startedAt = offset;
-        using var pacing = new TransferPacing.FileSender(job.Peer);
-        using var payload = new TransferBuffer(job.Length - offset);
-        byte[] buffer = payload.Bytes;
-        while (offset < job.Length)
-        {
-            CheckPolicy(true); token.ThrowIfCancellationRequested();
-            int size = (int)Math.Min(payload.Capacity, job.Length - offset);
-            source.ReadExactly(buffer.AsSpan(0, size));
-            TransferWire.Write(connection.Output, new TransferMessage { Op = "Chunk", Id = job.Id, Offset = offset,
-                Size = size, Hash = Convert.ToHexString(SHA256.HashData(buffer.AsSpan(0, size))) });
-            pacing.Write(connection.Output, buffer.AsSpan(0, size), token);
-            FileTransferEngine.WritePadding(connection.Output, size);
-            reply = ReadReply(connection.Input);
-            if (HandleState(job, reply)) return;
-            RequireOk(reply);
-            if (reply.Offset != offset + size) throw new InvalidDataException("Unexpected file acknowledgement.");
-            offset = reply.Offset;
-            lock (Sync) { job.Bytes = offset; job.Updated = DateTime.UtcNow; SaveProgress(); }
-            double elapsed = clock.Elapsed.TotalSeconds;
-            if (elapsed >= 0.5) { double speed = (offset - startedAt) / elapsed; job.Speed = job.Speed == 0 ? speed : job.Speed * 0.65 + speed * 0.35; clock.Restart(); startedAt = offset; }
-        }
+        if (!SendChunks(job, source, connection.Output, connection.Input, offset, pipeline, token)) return;
         CheckPolicy(true); token.ThrowIfCancellationRequested();
         SetState(job, "Verifying"); job.Detail = "Receiver is verifying and saving";
         TransferWire.Write(connection.Output, new TransferMessage { Op = "Finish", Id = job.Id });
@@ -628,6 +616,7 @@ internal static partial class DurableTransfers
     private static void MarkCompleted(TransferJob job)
     {
         if (!job.Sending) job.ReceivedHere = true;
+        job.CanceledByPeer = false; job.CleanupPending = false; job.Detail = "";
         job.State = "Completed"; job.Bytes = job.Length; job.Error = ""; job.Updated = DateTime.UtcNow;
     }
 
@@ -641,7 +630,7 @@ internal static partial class DurableTransfers
                 // Cancellation wins over a late reply from the data connection.
                 // Preserve a newer local Pause/Resume until its own command is acknowledged.
                 if (reply.State == "Cancelled" && job.State != "Completed")
-                { ApplyAction(job, "cancel"); job.PendingAction = null; MarkGroupCleanup(job); }
+                { ApplyAction(job, "cancel", fromPeer: true); job.PendingAction = null; MarkGroupCleanup(job); }
                 else if (!job.Terminal && job.PendingAction == null && !stopping)
                 { job.State = reply.State; job.Error = reply.Error ?? ""; }
                 Save();
@@ -663,7 +652,7 @@ internal static partial class DurableTransfers
             if (stopping) return;
             var failed = jobs.Where(j => !j.Terminal && j.State != "Paused" && j.PendingAction == null).ToArray();
             if (failed.Length == 0) return;
-            foreach (var job in failed) { job.State = "Error"; job.Error = error.Message; job.PendingAction = job.Protocol == 2 ? "fail" : null; job.Updated = DateTime.UtcNow; }
+            foreach (var job in failed) { job.State = "Error"; job.Error = TransferErrors.Describe(error); job.PendingAction = job.Protocol == 2 ? "fail" : null; job.Updated = DateTime.UtcNow; }
             if (failed.Length == 1) TransferEvent(failed[0], "failed: " + error.Message);
             else Logger.Log($"Transfers: {failed.Length} items failed: {error.Message}");
             Save();
@@ -709,7 +698,7 @@ internal static partial class DurableTransfers
                 bool push = true; var action = ClipboardPostAction.DurableFiles;
                 string expected = peer;
                 if (!Clipboard.ShakeHand(ref peer, client.Client, out Stream output, out Stream input, ref push, ref action)
-                    || !string.Equals(expected, peer, StringComparison.OrdinalIgnoreCase)) throw new IOException("Transfer handshake failed.");
+                    || !string.Equals(expected, peer, StringComparison.OrdinalIgnoreCase)) throw new IOException("MWB couldn’t confirm the connection. Check that both PCs are connected in Settings.");
                 Input = input; Output = output;
                 client.Client.SendBufferSize = 256 * 1024;
             }
@@ -808,9 +797,9 @@ internal static partial class DurableTransfers
             if (job != null && !job.Sending) lock (Sync)
             {
                 if (!job.Terminal && job.State != "Paused" && job.PendingAction == null)
-                { job.State = error is InvalidDataException or UnauthorizedAccessException ? "Error" : "Waiting"; job.Error = error.Message; Save(); }
+                { job.State = error is InvalidDataException or UnauthorizedAccessException ? "Error" : "Waiting"; job.Error = TransferErrors.Describe(error); Save(); }
             }
-            try { TransferWire.Write(output, new TransferMessage { Op = "Error", State = job?.State, Error = error.Message }); } catch (Exception) { }
+            try { TransferWire.Write(output, new TransferMessage { Op = "Error", State = job?.State, Error = TransferErrors.Describe(error) }); } catch (Exception) { }
         }
         finally
         {
@@ -845,8 +834,14 @@ internal static partial class DurableTransfers
             string prefix = offset == 0 ? TransferJournal.HashStream(file, 0, token)
                 : Work(output, () => { file.Position = 0; return TransferJournal.HashStream(file, offset, token); }, token, job.Attempt);
             file.Position = offset;
-            lock (Sync) { job.Bytes = offset; if (job.State == "Waiting") job.State = "Transferring"; Save(); }
-            TransferWire.Write(output, new TransferMessage { Op = "Ok", Offset = offset, Hash = prefix, PrefixProgress = true });
+            lock (Sync)
+            {
+                token.ThrowIfCancellationRequested();
+                job.Bytes = offset;
+                if (job.State == "Waiting") { job.Error = ""; job.State = "Transferring"; }
+                Save();
+            }
+            TransferWire.Write(output, new TransferMessage { Op = "Ok", Offset = offset, Hash = prefix, PrefixProgress = true, PipelineSupported = true });
             var clock = Stopwatch.StartNew(); long startedAt = offset;
             // A Reset can return to offset zero after a mismatched prefix.
             using var payload = new TransferBuffer(job.Length);
@@ -868,7 +863,7 @@ internal static partial class DurableTransfers
                     if (offset != job.Length) throw new InvalidDataException("The received file is incomplete.");
                     lock (Sync) { token.ThrowIfCancellationRequested(); job.State = "Verifying"; job.Detail = "Verifying received contents"; }
                     string actual = Work(output, () => { file.Flush(true); file.Position = 0; return TransferJournal.HashStream(file, job.Length, token); }, token, job.Attempt);
-                    if (actual != hash) throw new InvalidDataException("Checksum mismatch. Retry will verify and replace the incomplete data.");
+                    if (actual != hash) throw new InvalidDataException("The saved copy doesn’t match the original. Retry to check and replace the incomplete copy.");
                     file.Dispose();
                     if (job.ModifiedUtc != default) File.SetLastWriteTimeUtc(job.Partial, job.ModifiedUtc);
                     (policy ?? (() => CheckPolicy(false)))(); token.ThrowIfCancellationRequested();
@@ -880,10 +875,10 @@ internal static partial class DurableTransfers
                     TransferWire.Write(output, Status(job)); return;
                 }
                 if (message.Op != "Chunk" || message.Size < 1 || message.Offset != offset || message.Size > job.Length - offset)
-                    throw new InvalidDataException("Invalid file chunk offset.");
+                    throw new InvalidDataException("Part of the file arrived out of order. Retry to check the saved copy.");
                 var bytes = buffer.AsSpan(0, message.Size); input.ReadExactly(bytes); FileTransferEngine.ReadPadding(input, bytes.Length);
                 token.ThrowIfCancellationRequested();
-                if (Convert.ToHexString(SHA256.HashData(bytes)) != message.Hash) throw new InvalidDataException("File chunk checksum mismatch.");
+                if (Convert.ToHexString(SHA256.HashData(bytes)) != message.Hash) throw new InvalidDataException("Part of the file arrived damaged. Retry to send it again.");
                 CheckSpace(job, immediateBytes: bytes.Length);
                 file.Write(bytes); file.Flush(true); offset += bytes.Length;
                 LinkMetrics.Transfer(bytes.Length);
@@ -897,7 +892,7 @@ internal static partial class DurableTransfers
         finally
         {
             lock (Sync) { job.Running = false; job.Attempt?.Dispose(); job.Attempt = null; job.Speed = 0; if (!job.Terminal) Save(); }
-            if (job.State == "Cancelled") { try { DeletePartial(job); job.CleanupPending = false; } catch (Exception e) { job.CleanupPending = true; job.Detail = e.Message; } }
+            if (job.State == "Cancelled") { try { DeletePartial(job); job.CleanupPending = false; } catch (Exception e) { job.CleanupPending = true; job.Detail = "Cleanup pending: " + TransferErrors.Describe(e); } }
         }
     }
 
@@ -967,7 +962,8 @@ internal static partial class DurableTransfers
             }
             using var parent = DirectoryLease.Open(job.Folder);
             if (job.FolderIdentity != null && parent.Identity != job.FolderIdentity) throw new IOException("The receiving folder was replaced. Temporary data remains in its original folder; restore that folder to finish cleanup.");
-            if (File.Exists(job.Partial)) File.Delete(job.Partial);
+            // File.Delete is idempotent when missing. File.Exists can hide access failures.
+            File.Delete(job.Partial);
         }
     }
     private static void CheckPolicy(bool sending)

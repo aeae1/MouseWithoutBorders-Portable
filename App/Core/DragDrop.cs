@@ -207,7 +207,7 @@ internal static partial class DragDrop
         catch (Exception error)
         {
             Logger.Log(error);
-            RejectSelection(error.Message);
+            RejectSelection(TransferErrors.Describe(error));
         }
     }
 
@@ -363,7 +363,7 @@ internal static partial class DragDrop
                         catch (Exception error) { preparation.Fail(error); Logger.Log("Transfer unavailable: " + error.Message); }
                     });
                 }
-                catch (Exception error) { Logger.Log(error); TransferCenter.ReportFailure(error.Message); }
+                catch (Exception error) { Logger.Log(error); TransferCenter.ReportFailure(TransferErrors.Describe(error)); }
             });
         }
         else Clipboard.GetRemoteClipboard(ClipboardPostAction.Desktop);
