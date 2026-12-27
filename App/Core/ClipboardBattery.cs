@@ -48,7 +48,7 @@ internal static class ClipboardBattery
     // Use the nearest rank. Failed transfers never contribute to latency.
     private static Summary Summarize(IEnumerable<ClipboardTrial> trials)
     {
-        var values = trials.Where(t => t.Milliseconds >= 0 && t.Validation != "Failed")
+        var values = trials.Where(t => t.Milliseconds >= 0 && t.Validation != "Failed" && t.FailureCode == 0)
             .Select(t => t.Milliseconds).Order().ToArray();
         return values.Length == 0 ? default : new Summary(values.Length, values[0], values[^1], values.Average(),
             values[(int)Math.Ceiling(values.Length * .95) - 1]);
@@ -70,7 +70,7 @@ internal static class ClipboardBattery
         static string Ms(double value) => value < 0 ? "" : value.ToString("0.###", CultureInfo.InvariantCulture);
         var text = new StringBuilder();
         text.AppendLine("Test ID,Pattern,Size,Unit,Packed bytes,Route,Compression,Status," +
-            "Direction,Step,Phase,Group,Repeat,Sample ID,Read mode,Connection,Validation,Verify ms," +
+            "Direction,Step,Phase,Group,Repeat,Sample ID,Read mode,Connection,Validation,Verify ms,Write retries,Verify retries," +
             "Local write ms,Notification ms,Sequence ms,Choose mode ms,Snapshot ms,File check ms,Text check ms,Image check ms," +
             "Plain read ms,RTF read ms,HTML read ms,Image read ms,Assemble ms,Begin RPC ms,After capture to empty ms,Empty to ready ms," +
             "Ping ms,Jitter ms,Queue ms,Recent input,First route,Replacement target ms,Actual replacement ms,First state,Simulation ms,Memory MiB,Failure," +
@@ -87,6 +87,8 @@ internal static class ClipboardBattery
                 Field(t.Route), Field(t.Compression), Field(t.Status.StartsWith("Received by ", StringComparison.Ordinal) ? "Received" : t.Status),
                 Field(t.Direction), t.Row, Field(t.Phase), t.Group, t.Repeat, simulated ? "" : t.SampleId.ToString("X8"),
                 Field(t.Mode), Field(t.Connection), Field(t.Validation), Ms(t.VerifyMs),
+                simulated ? "" : t.WriteRetries.ToString(CultureInfo.InvariantCulture),
+                simulated ? "" : t.VerifyRetries.ToString(CultureInfo.InvariantCulture),
                 Ms(t.LocalWriteMs), Ms(t.NotificationMs), Ms(d.SequenceMs), Ms(d.ModeMs), Ms(d.SnapshotMs), Ms(d.FileDropMs),
                 Ms(d.TextProbeMs), Ms(d.ImageProbeMs), Ms(d.PlainMs), Ms(d.RtfMs), Ms(d.HtmlMs), Ms(d.ImageMs), Ms(d.AssembleMs),
                 Ms(d.BeginTextMs), t.CaptureMs >= 0 && t.Pattern < 3 ? Ms(t.EmptyMs - t.CaptureMs) : "",

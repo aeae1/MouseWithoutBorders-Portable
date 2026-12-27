@@ -147,7 +147,7 @@ internal static partial class Clipboard
                 data.SetText(text, System.Windows.Forms.TextDataFormat.UnicodeText);
                 SystemClipboard.SetDataObject(data, true, 0, 0);
             }
-        }, sample, expectedSequence, peer, route, compression, mode);
+        }, sample, expectedSequence, peer, route, compression, mode, text);
     }
 
     internal static uint CopyTestImage(Bitmap image, ClipboardSample sample, uint expectedSequence, string peer, string route = "Auto")
@@ -161,7 +161,8 @@ internal static partial class Clipboard
         }, sample, expectedSequence, peer, route, "PNG", "Classic");
     }
 
-    private static uint WriteTest(Action write, ClipboardSample sample, uint expected, string peer, string route, string compression, string mode)
+    private static uint WriteTest(Action write, ClipboardSample sample, uint expected, string peer, string route, string compression, string mode,
+        string plain = null)
     {
         // Never let an internal WinForms retry overwrite a newer user copy.
         // A zero expectation means a standalone test, still bound to the
@@ -176,9 +177,23 @@ internal static partial class Clipboard
                 if (peer != null && (!CanShare || !Targets().Any(l => l.AcceptsCopies && l.ConnectedName == peer))) return 0;
                 if (expected != GetClipboardSequenceNumber()) return 0;
                 if (attempt == 0) start = ProbeHistory.Clock;
-                try { write(); }
+                try
+                {
+                    if (plain != null && mode is ("Classic" or "Queued") &&
+                        Common.MainForm is { IsHandleCreated: true, IsDisposed: false } form)
+                    {
+                        if (!TryWritePlain(form.Handle, plain, expected, out uint written) ||
+                            written != GetClipboardSequenceNumber()) return 0;
+                        testSequence = written;
+                    }
+                    else
+                    {
+                        // A marked comparison, bitmap or isolated test fixture.
+                        write();
+                        testSequence = GetClipboardSequenceNumber();
+                    }
+                }
                 catch (ExternalException) when (attempt < 8) { continue; }
-                testSequence = GetClipboardSequenceNumber();
                 double written = ProbeHistory.Clock - start;
                 testToken = CanShare ? sample.Token : 0;
                 testPeer = peer;

@@ -42,6 +42,34 @@ public sealed class ClipboardReportTests
     }
 
     [TestMethod]
+    public void FailedReadbackKeepsReadyTimeAndRetriesButDoesNotSkewLatency()
+    {
+        foreach (var issue in new[] { ClipboardIssue.Unreadable, ClipboardIssue.WrongReadId, ClipboardIssue.Mismatch })
+        {
+            var good = Copy(1, 10) with { WriteRetries = 1 };
+            var reverse = Copy(2, 70) with { Direction = "B to A", VerifyRetries = 2 };
+            var failed = Copy(3, 800.75).FailedResult(issue) with
+            {
+                VerifyMs = 45.25, WriteRetries = 2, VerifyRetries = 4,
+            };
+            ClipboardTrial[] rows = [failed, reverse, good];
+            var text = ClipboardReport.Format(rows, "", 3, 3);
+            StringAssert.Contains(text, "A to B  1 verified, 1 failed, 0 unverified. Ready ms median 10, p95 10, max 10.");
+            StringAssert.Contains(text, "Retries (total/affected rows) write 3/2, verify 4/1.");
+            StringAssert.Contains(text, "Retries (total/affected rows) write 0/0, verify 2/1.");
+            StringAssert.Contains(text, "Ready 800.75  Verify 45.25  Retries write 2, verify 4");
+            StringAssert.Contains(text, ClipboardIssue.Label(issue));
+            StringAssert.Contains(text, "1/2 10/10 8.5 1.2 | 1/1 70/70 8.5 1.2");
+            Assert.AreEqual(0, ClipboardBattery.Statistics(rows, failed).Count);
+            var csv = ClipboardBattery.Csv(rows).Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+            string[] header = csv[0].Split(','), data = csv[^1].Split(',');
+            Assert.AreEqual("800.75", data[Array.IndexOf(header, "Ready ms")]);
+            Assert.AreEqual("0", data[Array.IndexOf(header, "Completed repeats")]);
+            Assert.AreEqual("", data[Array.IndexOf(header, "P95 ms")]);
+        }
+    }
+
+    [TestMethod]
     public void StoppedRunIncludesLastAttemptAndReceiversCanReportMissingStep()
     {
         var failure = Copy(197, -1) with
@@ -112,10 +140,8 @@ public sealed class ClipboardReportTests
         Assert.IsFalse(text.Contains("MWB-CLIP"));
     }
 
-    [TestMethod]
-    public void FullSuiteGroupsDirectionsAndDistinguishesSimulationsFromTransfers()
+    private static string SuiteReport(ClipboardPlan plan)
     {
-        var plan = ClipboardPlan.Create(null!);
         var results = new List<ClipboardTrial>();
         for (int i = 0; i < plan.Transfers; i++)
         {
@@ -124,12 +150,13 @@ public sealed class ClipboardReportTests
             {
                 Characters = s.Characters, Pattern = s.Pattern, Phase = s.Phase, Mode = s.Mode, Compression = s.Compression,
                 Direction = plan.Reverse(i) ? "B to A" : "A to B", Route = s.Route, ReplaceAfterMs = s.ReplaceMs,
-                FirstRoute = s.ReplaceMs >= 0 ? s.Route : "", Repeat = s.Repeat,
+                FirstRoute = s.ReplaceMs >= 0 ? s.Route : "", Repeat = s.Repeat, Group = s.Group,
+                WriteRetries = i % 3, VerifyRetries = i % 5,
             });
         }
         foreach (string pc in new[] { "PC A", "PC B" })
         {
-            for (int i = 0; i < ClipboardStress.Count; ++i)
+            for (int i = 0; plan.Simulations && i < ClipboardStress.Count; ++i)
             {
                 var sim = ClipboardStress.Unpack(i, 50, 1300);
                 results.Add(new ClipboardTrial(results.Count + 1, 50, 7, 0, sim.Route,
@@ -138,7 +165,15 @@ public sealed class ClipboardReportTests
             }
         }
         results.Reverse();
-        string text = ClipboardReport.Format(results.ToArray(), "", results.Count, results.Count);
+        Assert.AreEqual(plan.Total, results.Count);
+        return ClipboardReport.Format(results.ToArray(), "", results.Count, results.Count);
+    }
+
+    [TestMethod]
+    public void FullSuiteGroupsDirectionsAndDistinguishesSimulationsFromTransfers()
+    {
+        var plan = ClipboardPlan.Create(null!);
+        string text = SuiteReport(plan);
         StringAssert.Contains(text, "PC A simulations  " + ClipboardStress.Count + "/" + ClipboardStress.Count + " passed, 0 failed");
         StringAssert.Contains(text, "PC B failed  " + ClipboardStress.Unpack(0, 1, 0).Scenario);
         StringAssert.Contains(text, "Capture");
@@ -147,6 +182,22 @@ public sealed class ClipboardReportTests
         int replacements = plan.Steps.Count(s => s.ReplaceMs >= 0);
         StringAssert.Contains(text, $"Replacements {replacements}/{replacements} verified");
         Assert.IsTrue(text.Length <= ClipboardReport.MaxLength);
+    }
+
+    [TestMethod]
+    public void EnduranceAndCombinedReportsFitOnePasteWithBothDirectionsAndRetries()
+    {
+        foreach (int kind in new[] { ClipboardPlan.Endure, ClipboardPlan.All })
+        {
+            var plan = ClipboardPlan.Decode(kind, 0, 0)!;
+            string text = SuiteReport(plan);
+            Assert.IsTrue(text.Length <= 12_000);
+            StringAssert.Contains(text, $"{plan.Total}/{plan.Total} steps");
+            StringAssert.Contains(text, "Endurance first 10%");
+            StringAssert.Contains(text, "Endurance last 10%");
+            Assert.AreEqual(2, text.Split("Retries (total/affected rows)").Length - 1);
+            if (plan.Simulations) StringAssert.Contains(text, "PC B simulations");
+        }
     }
 
     [TestMethod]

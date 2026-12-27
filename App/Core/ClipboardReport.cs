@@ -54,6 +54,9 @@ internal static class ClipboardReport
             var ready = g.Where(Verified).Select(t => t.Milliseconds).Order().ToArray();
             if (ready.Length > 0)
                 report.Append($" Ready ms median {Typical(Median(ready))}, p95 {Typical(P95(ready))}, max {Typical(ready[^1])}.");
+            // Count retry work even if the final readback failed. One row can
+            // have retries at both stages, possibly more than once at each.
+            report.Append(Invariant($" Retries (total/affected rows) write {g.Sum(t => (long)t.WriteRetries)}/{g.Count(t => t.WriteRetries > 0)}, verify {g.Sum(t => (long)t.VerifyRetries)}/{g.Count(t => t.VerifyRetries > 0)}."));
             var memory = g.Select(t => t.MemoryMiB).Where(m => m >= 0).ToArray();
             if (memory.Length > 0)
                 report.Append(Invariant($" Sender working set (MiB) first {memory[^1]}, last {memory[0]}, peak {memory.Max()}."));
@@ -87,7 +90,7 @@ internal static class ClipboardReport
         {
             report.AppendLine(Invariant($"#{t.Row} {Direction(t.Direction)} {Label(t, false)} repeat {t.Repeat}  {t.PackedBytes} bytes  {Outcome(t)}"));
             report.AppendLine($"Local {Ms(t.LocalWriteMs)}  Notify {Ms(t.NotificationMs)}  Capture {Ms(t.CaptureMs)}  IPC {Ms(t.IpcMs)}  Compress {Ms(t.CompressMs)}  Empty {Ms(t.EmptyMs)}");
-            report.AppendLine($"Connect {Ms(t.ConnectMs)}  Send {Ms(t.SendMs)}  Receive {Ms(t.ReceiveMs)}  Decode {Ms(t.DecodeMs)}  Write {Ms(t.WriteMs)}  Ready {Ms(t.Milliseconds)}  Verify {Ms(t.VerifyMs)}");
+            report.AppendLine(Invariant($"Connect {Ms(t.ConnectMs)}  Send {Ms(t.SendMs)}  Receive {Ms(t.ReceiveMs)}  Decode {Ms(t.DecodeMs)}  Write {Ms(t.WriteMs)}  Ready {Ms(t.Milliseconds)}  Verify {Ms(t.VerifyMs)}  Retries write {t.WriteRetries}, verify {t.VerifyRetries}"));
             report.AppendLine($"Ping {Ms(t.Ping)}  Jitter {Ms(t.Jitter)}  Queue {Ms(t.QueueMs)}  Recent input {(t.InputActive ? "yes" : "no")}");
         }
 

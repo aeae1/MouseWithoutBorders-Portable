@@ -573,7 +573,11 @@ public sealed class ClipboardProtocolTests
         SharedClipboard.Incoming(link.Peer, 42, data, false, "Inline", 1);
         Expect(ClipboardProtocol.Read);
         Expect(ClipboardProtocol.Ready);
-        Assert.IsTrue(Expect(ClipboardRun.Verified).WheelDelta >= 0);
+        var verified = Expect(ClipboardRun.Verified);
+        Assert.IsTrue(verified.WheelDelta >= 0);
+        report[19] = verified.WheelDelta;
+        report[37] = verified.Y >> 16 & 15;
+        report[38] = verified.Y >> 20 & 15;
         Assert.AreEqual(sample, WindowsClipboard.GetText());
         report[^1] = sampleId;
         for (int j = 0; j < report.Length; j += 2)
@@ -594,7 +598,43 @@ public sealed class ClipboardProtocolTests
         Assert.AreEqual(ClipboardIssue.Busy, ClipboardTrial.Find(ClipboardPlan.RowId(Run, 1)).FailureCode);
         Assert.AreEqual(sample, WindowsClipboard.GetText());
 
-        const int Closing = Run + 1;
+        // Valid markers and length with a changed middle character. Both
+        // PCs must record a failed readback including Ready before stopping.
+        const int Damaged = Run + 1;
+        control(ClipboardRun.Request, Damaged, local, Remote);
+        Expect(ClipboardRun.Accept);
+        control(ClipboardRun.Config, Damaged, config.Y, config.WheelDelta);
+        Expect(ClipboardRun.Go);
+        int damaged = ClipboardPlan.SampleId(Damaged, 1);
+        control(ClipboardRun.Cue, Damaged, 0, damaged);
+        Expect(ClipboardRun.Armed);
+        control(ClipboardProtocol.Offer, 48, damaged, 0);
+        Expect(ClipboardProtocol.Empty);
+        string altered = new ClipboardSample(damaged, 128, 1).Generate();
+        altered = altered[..67] + "!" + altered[68..];
+        SharedClipboard.Incoming(link.Peer, 48, SharedClipboard.CompressText("TXT" + altered +
+            SharedClipboard.TEXT_TYPE_SEP, true), false, "Inline", 1);
+        Expect(ClipboardProtocol.Read);
+        Expect(ClipboardProtocol.Ready);
+        var mismatch = Expect(ClipboardRun.Verified);
+        Assert.AreEqual(ClipboardIssue.Mismatch, mismatch.Y >> 24);
+        Assert.AreEqual(0, mismatch.Y >> 20 & 15);
+        report[19] = mismatch.WheelDelta;
+        report[34] = 0;
+        report[36] = ClipboardIssue.Mismatch;
+        report[37] = mismatch.Y >> 16 & 15;
+        report[38] = 0;
+        report[^1] = damaged;
+        for (int j = 0; j < report.Length; j += 2)
+            control(ClipboardRun.Row + j / 2, Damaged, report[j], report[j + 1]);
+        Assert.AreEqual(0, Expect(ClipboardRun.Ack).Y);
+        WaitUntil(() => !ClipboardRun.Active, "Mismatch after Ready stops without advancing");
+        Assert.AreEqual(0, ClipboardRun.Progress);
+        var bad = ClipboardTrial.Find(ClipboardPlan.RowId(Damaged, 0));
+        Assert.AreEqual("Failed", bad.Validation);
+        Assert.IsTrue(bad.Milliseconds >= 0);
+        StringAssert.Contains(ClipboardRun.StopDetail, "Verification failed");
+        const int Closing = Run + 2;
         control(ClipboardRun.Request, Closing, local, Remote);
         Expect(ClipboardRun.Accept);
         control(ClipboardRun.Config, Closing, config.Y, config.WheelDelta);

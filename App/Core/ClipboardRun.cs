@@ -2,13 +2,11 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Drawing;
 using System.Linq;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 using System.Windows.Forms;
-using WindowsClipboard = System.Windows.Forms.Clipboard;
 using Step = MouseWithoutBorders.Core.ClipboardBattery.Step;
 using Timer = System.Windows.Forms.Timer;
 
@@ -20,7 +18,7 @@ namespace MouseWithoutBorders.Core;
 // reader only dispatches to the form, never waits on clipboard work.
 internal static class ClipboardRun
 {
-    internal const int Hello = 0x43540400, Request = Hello + 1, Accept = Hello + 2,
+    internal const int Hello = 0x43540500, Request = Hello + 1, Accept = Hello + 2,
         Config = Hello + 3, Go = Hello + 4, Cue = Hello + 5, Armed = Hello + 6,
         Verified = Hello + 7, Ack = Hello + 8, Stop = Hello + 9, Final = Hello + 10, Skip = Hello + 11,
         Row = Hello + 16, Simulation = Row + ClipboardMeasurements.Count / 2, Last = Simulation + 31;
@@ -162,11 +160,15 @@ internal static class ClipboardRun
         if (token != 0 && session is { } s && s.Link.Peer == link.Peer) s.Sequence = sequence;
     }
 
-    internal static void Written(LiteLink link, ClipboardSample sample, uint sequence)
+    internal static void Written(LiteLink link, ClipboardSample sample, uint sequence, int retries)
     {
         if (session is not { } s || link.Peer != s.Link.Peer || s.Sending || !s.Receiving) return;
         s.Sequence = sequence;
-        if (sample == s.Sample) s.Delivery?.TrySetResult(sequence);
+        if (sample == s.Sample)
+        {
+            s.WriteRetries = retries;
+            s.Delivery?.TrySetResult(sequence);
+        }
     }
 
     internal static bool Control(LiteLink link, MOUSEDATA data)
@@ -230,6 +232,7 @@ internal static class ClipboardRun
         internal string Reason;
         internal uint Sequence = Clipboard.GetClipboardSequenceNumber();
         internal bool Sending, Receiving;
+        internal int WriteRetries;
         internal TaskCompletionSource<uint> Delivery;
         internal ClipboardSample Sample;
         private int index;
@@ -543,18 +546,22 @@ internal static class ClipboardRun
                 await Task.Delay(15, Token);
             }
             stage = Stage.Verify;
-            var verification = await Next(Verified, index, 30);
+            var verification = await Next(Verified, timeout: 30);
             Check();
-            if (verification.WheelDelta < 0)
-            {
-                ClipboardTrial.Store(trial.FailedResult(ClipboardIssue.Mismatch));
-                Interrupt("Verification failed.", issue: ClipboardIssue.Mismatch);
-                Token.ThrowIfCancellationRequested();
-            }
-            trial = trial with { VerifyMs = ClipboardMeasurements.Ms(verification.WheelDelta),
-                Validation = "Verified", Status = "Received" };
+            trial = ClipboardMeasurements.ApplyReceipt(trial, index, verification.Y, verification.WheelDelta);
             ClipboardTrial.Store(trial);
             await SendResult(trial);
+            if (trial.FailureCode != 0) StopReadback(trial.FailureCode);
+        }
+
+        // A failed readback is terminal. First exchange and acknowledge the
+        // same failed measurement on both PCs so Stop cannot outrun the row.
+        private void StopReadback(int issue)
+        {
+            stage = Stage.Verify;
+            StopDetail = StopText(CurrentStep, issue, (int)stage);
+            Interrupt("Readback failed.", notify: false, issue: issue);
+            Token.ThrowIfCancellationRequested();
         }
 
         private async Task SendResult(ClipboardTrial trial)
@@ -597,6 +604,7 @@ internal static class ClipboardRun
             var cue = await Next(Cue, index, 30);
             if (cue.WheelDelta != Sample.Token) throw new InvalidOperationException("Different test versions.");
             Check();
+            WriteRetries = 0;
             Delivery = new(TaskCreationOptions.RunContinuationsAsynchronously);
             Receiving = true;
             stage = Stage.Receive;
@@ -605,20 +613,27 @@ internal static class ClipboardRun
             var written = await Delivery.Task.WaitAsync(TimeSpan.FromSeconds(90), Token);
             Receiving = false;
             Check();
+            int issue = skipped, reads = 0, verifyUs = -1;
             if (skipped == 0)
             {
                 stage = Stage.Verify;
-                double start = ProbeHistory.Clock;
-                bool verified = written == Sequence && await Verify();
-                int verifyUs = ClipboardProtocol.Micros(ProbeHistory.Clock - start);
-                if (precursor != 0) await Task.Delay(150, Token);
-                Check();
-                Send(Verified, index, verified ? verifyUs : -1);
-                if (!verified)
+                if (written != Sequence)
                 {
-                    Interrupt("Verification failed.", issue: ClipboardIssue.Mismatch);
+                    Interrupt("A newer selection won.", issue: ClipboardIssue.Changed);
                     Token.ThrowIfCancellationRequested();
                 }
+                double start = ProbeHistory.Clock;
+                (issue, reads) = await ClipboardVerification.ReadAsync(Sample, written, Token);
+                verifyUs = ClipboardProtocol.Micros(ProbeHistory.Clock - start);
+                if (issue == ClipboardIssue.Changed)
+                {
+                    Interrupt("Clipboard changed during readback.", issue: issue);
+                    Token.ThrowIfCancellationRequested();
+                }
+                if (issue == ClipboardIssue.Marker) issue = ClipboardIssue.WrongReadId;
+                if (precursor != 0) await Task.Delay(150, Token);
+                Check();
+                Send(Verified, ClipboardMeasurements.Receipt(index, WriteRetries, reads, issue), verifyUs);
             }
             stage = Stage.Results;
             var data = new int[ClipboardMeasurements.Count];
@@ -630,24 +645,15 @@ internal static class ClipboardRun
             }
             Check();
             var blank = Label(new ClipboardTrial(Key, Sample.Characters, Sample.Pattern, 0, "", "", -1));
-            ClipboardTrial.Store(ClipboardMeasurements.Unpack(blank, data, skipped));
+            var result = ClipboardMeasurements.Unpack(blank, data, issue);
+            if (skipped == 0 && (result.WriteRetries != WriteRetries || result.VerifyRetries != reads ||
+                ClipboardMeasurements.Time(result.VerifyMs) != verifyUs))
+                throw new InvalidOperationException("Readback data changed in transit.");
+            ClipboardTrial.Store(result);
             stage = Stage.Confirm;
             Send(Ack, index);
             Delivery = null;
-        }
-
-        // Read back only the just-committed test selection. Verification runs
-        // after READY, so it is not charged to the measured paste-ready time.
-        private async Task<bool> Verify()
-        {
-            if (Sample.Pattern < 3)
-            {
-                string text = WindowsClipboard.GetText(TextDataFormat.UnicodeText);
-                if (!ClipboardSample.TryParse(text, out var parsed) || parsed != Sample) return false;
-                return await Task.Run(() => string.Equals(Sample.Generate(), text, StringComparison.Ordinal), Token);
-            }
-            using var image = WindowsClipboard.GetImage() as Bitmap;
-            return image != null && await Task.Run(() => ClipboardPicture.Matches(image, Sample), Token);
+            if (ClipboardIssue.VerificationFailure(issue)) StopReadback(issue);
         }
     }
 }

@@ -138,15 +138,21 @@ internal static partial class Clipboard
             }
         }
         catch (Exception ex) { Logger.Log("Clipboard clear failed: " + ex.GetType().Name); }
-        Reject(copy, copy.Original.Current ? ClipboardIssue.Clear : ClipboardIssue.Stale);
+        Reject(copy, copy.Original.Current ? ClipboardIssue.Clear : ClipboardIssue.BeforeClear);
     }
 
-    private static void Reject(PendingCopy copy, int issue = ClipboardIssue.Stale)
+    private static void Reject(PendingCopy copy, int issue)
     {
         bool notify;
         lock (copyGate)
         {
             if (!ReferenceEquals(pending, copy)) return;
+            if (issue is ClipboardIssue.BeforeClear or ClipboardIssue.BeforeDecode or ClipboardIssue.DuringDecode or
+                ClipboardIssue.BeforeWrite or ClipboardIssue.DuringWrite)
+            {
+                if (!copy.Link.ClipboardReady || !CanReceive) issue = ClipboardIssue.Access;
+                else if (copy.Original.Order != currentOrder) issue = ClipboardIssue.NewOrder;
+            }
             notify = copy.Cleared.Task.IsCompletedSuccessfully && copy.Cleared.Task.Result.Current;
             pending = null;
             copy.Cleared.TrySetCanceled();
@@ -183,7 +189,7 @@ internal static partial class Clipboard
             try
             {
                 var stamp = await copy.Cleared.Task.WaitAsync(TimeSpan.FromSeconds(4)).ConfigureAwait(false);
-                if (!copy.Active || !stamp.Current) { Reject(copy); return; }
+                if (!copy.Active || !stamp.Current) { Reject(copy, ClipboardIssue.BeforeDecode); return; }
                 double now = ProbeHistory.Clock;
                 var receipt = new ReceivedCopy(stamp, peer, now - receiveMs, route, bytes.Length, copy, receiveMs);
                 if (image)

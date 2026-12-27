@@ -946,16 +946,20 @@ internal static partial class Clipboard
         if (!Setting.Values.ShareClipboard) return;
         string st = ClipboardTextDecoder.Decode(data);
 
-        if (!receipt.Current) { receipt.Failed(); return; }
+        if (!receipt.Current) { receipt.Failed(ClipboardIssue.DuringDecode); return; }
         // The usual single-format text does not need Split plus a second
         // full-size substring. Keep the original multi-format reader below.
         if (st.StartsWith("TXT", StringComparison.Ordinal) && st.IndexOf(TEXT_TYPE_SEP, StringComparison.Ordinal) == st.Length - TEXT_TYPE_SEP.Length
             && st.Length > 3 + TEXT_TYPE_SEP.Length)
         {
-            var plain = new DataObject();
-            plain.SetData(DataFormats.UnicodeText, st.Substring(3, st.Length - 3 - TEXT_TYPE_SEP.Length));
+            string text = st.Substring(3, st.Length - 3 - TEXT_TYPE_SEP.Length);
             ClipboardTrial.TrySample(st, out var selection, requireWindow: receipt.Delivery == null);
-            SetDataObject(plain, receipt.Decoded(), selection);
+            if (receipt.Delivery is { Test: > 0 } test && test.Test != selection.Token)
+            {
+                receipt.Failed(ClipboardIssue.Marker);
+                return;
+            }
+            SetPlainText(text, receipt.Decoded(), selection);
             return;
         }
         int textTypeCount = 0;
@@ -1005,6 +1009,56 @@ internal static partial class Clipboard
         {
             ClipboardTrial.TrySample(st, out var sample, requireWindow: receipt.Delivery == null);
             SetDataObject(data1, receipt.Decoded(), sample);
+        }
+    }
+
+    // Do not release the Windows clipboard between the last sequence
+    // comparison and publishing Unicode text. The controller gate also
+    // orders our own offers. Never pump UI events or sleep with either held.
+    private static void SetPlainText(string text, ReceivedCopy receipt, ClipboardSample sample) =>
+        Common.DoSomethingInUIThread(() => CommitPlainText(text, receipt, sample));
+
+    private static async void CommitPlainText(string text, ReceivedCopy receipt, ClipboardSample sample)
+    {
+        double start = ProbeHistory.Clock;
+        int attempts = 0;
+        try
+        {
+            while (true)
+            {
+                lock (copyGate)
+                {
+                    if (!receipt.Current) { receipt.Failed(); return; }
+                    if (Common.MainForm is not { IsHandleCreated: true, IsDisposed: false } form)
+                    {
+                        receipt.Failed(ClipboardIssue.Windows);
+                        return;
+                    }
+                    try
+                    {
+                        if (!TryWritePlain(form.Handle, text, receipt.Stamp.Sequence, out uint written))
+                        {
+                            receipt.Failed(ClipboardIssue.BeforeWrite);
+                            return;
+                        }
+                        receipt.Written(sample, start, written, attempts);
+                        return;
+                    }
+                    catch (ExternalException)
+                    {
+                        // If an attempt changed anything it must never be
+                        // repeated, even if this process still owns the data.
+                        if (!receipt.Current) { receipt.Failed(ClipboardIssue.DuringWrite); return; }
+                        if (attempts == 8) { receipt.Failed(ClipboardIssue.Busy); return; }
+                    }
+                }
+                await Task.Delay(Math.Min(48, 4 << attempts++));
+            }
+        }
+        catch (Exception error)
+        {
+            receipt.Failed(error is OutOfMemoryException ? ClipboardIssue.Memory : ClipboardIssue.Windows);
+            ClipboardActivity.Record(receipt.Route, error.GetType().Name, receipt.Bytes, start);
         }
     }
 

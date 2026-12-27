@@ -42,16 +42,22 @@ internal static partial class Clipboard
         internal bool Current => Stamp.Current && CanReceive && (Delivery == null || Delivery.Active);
         internal ReceivedCopy Decoded() => this with { DecodeMs = Math.Max(0, ProbeHistory.Clock - Start - ReceiveMs) };
 
-        internal void Failed(int issue = ClipboardIssue.Stale)
+        internal void Failed(int issue = ClipboardIssue.BeforeWrite)
         {
             if (Delivery != null) Reject(Delivery, issue);
         }
 
-        internal void Written(ClipboardSample sample, double writeStart)
+        internal void Written(ClipboardSample sample, double writeStart, uint captured = 0, int retries = 0)
         {
             // Keep the exact sequence used by the echo filter. Logging and
             // queuing receipts may overlap a subsequent copy in another app.
-            uint sequence = RecordWrite();
+            uint sequence = captured != 0 ? captured : RecordWrite();
+            if (captured != 0)
+            {
+                // Never label a subsequent app's copy as our own.
+                System.Threading.Volatile.Write(ref lastWrite, captured);
+                if (GetClipboardSequenceNumber() != captured) { Failed(ClipboardIssue.DuringWrite); return; }
+            }
             double written = ProbeHistory.Clock - writeStart;
             lock (copyGate)
             {
@@ -81,7 +87,7 @@ internal static partial class Clipboard
                 ClipboardProtocol.Micros(ReceiveMs), ClipboardProtocol.Micros(DecodeMs));
             ClipboardProtocol.Post(Delivery.Link, ClipboardProtocol.Ready, Delivery.Id,
                 sample.Characters, ClipboardProtocol.Micros(written));
-            ClipboardRun.Written(Delivery.Link, sample, sequence);
+            ClipboardRun.Written(Delivery.Link, sample, sequence, retries);
         }
     }
 }
@@ -123,6 +129,8 @@ internal sealed record ClipboardTrial(int Token, int Characters, int Pattern, in
     internal double NotificationMs { get; init; } = -1;
     internal double SimulationMs { get; init; } = -1;
     internal double VerifyMs { get; init; } = -1;
+    internal int VerifyRetries { get; init; }
+    internal int WriteRetries { get; init; }
     internal double ReplacementMs { get; init; } = -1;
     internal int ReplaceAfterMs { get; init; } = -1;
     internal string ReplacedState { get; init; } = "";
@@ -254,7 +262,8 @@ internal sealed record ClipboardTrial(int Token, int Characters, int Pattern, in
 
     internal ClipboardTrial FailedResult(int code) =>
         this with { Deadline = 0, Status = "Failed", Validation = "Failed", FailureCode = code,
-            Failure = ClipboardIssue.Label(code), Milliseconds = -1 };
+            Failure = ClipboardIssue.Label(code),
+            Milliseconds = ClipboardIssue.VerificationFailure(code) ? Milliseconds : -1 };
 
     internal static void Cancel(int token)
     {
