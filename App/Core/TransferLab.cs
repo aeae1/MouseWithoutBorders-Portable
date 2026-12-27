@@ -4,6 +4,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net;
+using Newtonsoft.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using MouseWithoutBorders.Class;
@@ -15,21 +17,22 @@ namespace MouseWithoutBorders.Core;
 // Only the experiment owns the cancellation token and temporary file.
 internal static class TransferLab
 {
-    internal const string HelloOp = "TransferSweep1";
-    private const int Hello = 0x46540101;
+    internal const string HelloOp = "TransferSweep2";
+    private const int Hello = 0x46540201;
     private static readonly object Gate = new();
     private static readonly List<TransferTrial> Rows = new();
     private static System.Threading.Timer timer;
     private static int nonce, other, echo, total;
     private static long lastSeen;
     private static LiteLink advertised;
+    private static TransferAdapter firstA, firstB, endA, endB;
     private static Run active;
     private static bool full, starter;
     private static string status = "", lastName = "";
 
     private sealed record Run(LiteLink Link, int Id, int Local, int Remote, bool Starter, bool Full)
     {
-        internal readonly CancellationTokenSource Limit = new(TimeSpan.FromMinutes(18));
+        internal readonly CancellationTokenSource Limit = new(TimeSpan.FromMinutes(24));
         internal readonly TransferPhase[] Plan = TransferPhase.Plan(Full);
     }
 
@@ -129,7 +132,8 @@ internal static class TransferLab
             bool ready = Fresh(link) && echo == nonce;
             string name = active?.Link.ConnectedName ?? (ready ? link.ConnectedName : total > 0 ? lastName : "");
             string message = active == null && reason.Length > 0 ? reason : status;
-            return new(active != null, ready, full, starter, name, message, Rows.Count, total, Rows.ToArray());
+            return new(active != null, ready, full, starter, name, message, Rows.Count, total, Rows.ToArray())
+                { AdapterA = firstA, AdapterB = firstB, EndA = endA, EndB = endB };
         }
     }
 
@@ -142,6 +146,7 @@ internal static class TransferLab
         status = "Connecting the two test windows…";
         total = active.Plan.Length;
         Rows.Clear();
+        firstA = firstB = endA = endB = null;
         return active;
     }
 
@@ -166,7 +171,7 @@ internal static class TransferLab
             if (ok.Protocol != 2 || ok.Op != "TestAccepted" || ok.Offset != run.Id)
                 throw new InvalidDataException("Peer unavailable");
             using var probes = new TransferProbes(link, run.Id);
-            Sweep(run, probes, c.Input, c.Output);
+            Sweep(run, probes, c.Input, c.Output, c.Local);
         }));
     }
 
@@ -174,7 +179,7 @@ internal static class TransferLab
         local > 0 && remote > 0 && m is { Op: HelloOp, Protocol: 2, Action: "Full" or "Quick",
             Offset: > 0 and < int.MaxValue } && m.Offer == local && m.Id == remote.ToString(CultureInfo.InvariantCulture);
 
-    internal static void Accept(string peer, TransferMessage hello, Stream input, Stream output, FileTransferSession session)
+    internal static void Accept(string peer, TransferMessage hello, Stream input, Stream output, FileTransferSession session, EndPoint local = null)
     {
         var link = Available(out _);
         Run run = null;
@@ -194,13 +199,43 @@ internal static class TransferLab
             using var interrupt = run.Limit.Token.Register(session.Cancel);
             using var probes = new TransferProbes(link, run.Id);
             TransferWire.Write(output, new TransferMessage { Op = "TestAccepted", Offset = run.Id });
-            Sweep(run, probes, input, output);
+            Sweep(run, probes, input, output, local);
         });
     }
 
-    private static void Sweep(Run run, TransferProbes probes, Stream input, Stream output)
+    // Exchange only the sanitized description of the actual data socket's NIC.
+    // Both snapshots occur outside timed phases, including network enumeration.
+    internal static TransferAdapter ExchangeAdapter(Stream input, Stream output, TransferAdapter info, bool ending)
+    {
+        string op = ending ? "AdapterEnd" : "AdapterStart";
+        TransferWire.Write(output, new TransferMessage { Op = op, Action = JsonConvert.SerializeObject(info) });
+        var m = TransferWire.Read(input);
+        if (m.Protocol != 2 || m.Op != op || m.Action is not { Length: > 0 and <= 1024 })
+            throw new InvalidDataException("Invalid adapter response.");
+        var result = JsonConvert.DeserializeObject<TransferAdapter>(m.Action, new JsonSerializerSettings
+        {
+            MaxDepth = 2, TypeNameHandling = TypeNameHandling.None, MissingMemberHandling = MissingMemberHandling.Error,
+        });
+        if (result?.Valid() != true) throw new InvalidDataException("Unsupported adapter response.");
+        return result;
+    }
+
+    private static void Sweep(Run run, TransferProbes probes, Stream input, Stream output, EndPoint local)
     {
         var link = run.Link;
+        void Inspect(bool ending)
+        {
+            var own = TransferAdapter.Capture(local);
+            var peer = ExchangeAdapter(input, output, own, ending);
+            var a = run.Starter ? own : peer;
+            var b = run.Starter ? peer : own;
+            lock (Gate)
+            {
+                if (ending) { endA = a; endB = b; }
+                else { firstA = a; firstB = b; }
+            }
+        }
+        Inspect(false);
         new TransferSweepStream(input, output, run.Starter, run.Limit.Token,
             probes.Begin, probes.End, probes.Snapshot, () => TransferPacing.Gap(true, link.Rtt, link.Jitter, link.Delay),
             p =>
@@ -210,7 +245,8 @@ internal static class TransferLab
                 lock (Gate) if (!run.Limit.IsCancellationRequested)
                     status = $"Stage {p.Step} of {run.Plan.Length} · Pass {p.Pass} · {p.Direction} · {label}";
             },
-            row => { lock (Gate) Rows.Add(row); }).Run(run.Plan);
+            row => { lock (Gate) Rows.Add(row); }, probes).Run(run.Plan);
+        Inspect(true);
     }
 
     private static void Execute(Run run, Action action)

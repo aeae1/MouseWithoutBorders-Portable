@@ -23,6 +23,12 @@ public sealed class TransferTestFormTests
         Assert.IsFalse(form.Controls["fullTransfer"]!.Enabled);
         Assert.IsFalse(form.Controls["quickTransfer"]!.Enabled);
         Assert.IsFalse(form.Controls["stopTransfer"]!.Enabled);
+        string budget = form.Controls["transferBudget"]!.Text;
+        StringAssert.Contains(budget, $"Full {TransferPhase.Plan(true).Length} stages");
+        StringAssert.Contains(budget, $"Quick {TransferPhase.Plan(false).Length} stages");
+        StringAssert.Contains(budget, "12 GiB");
+        StringAssert.Contains(budget, "2 GiB");
+        StringAssert.Contains(form.Controls["transferDetails"]!.Text, "No input is required");
         Assert.IsFalse(form.Controls.OfType<TextBox>().Any(t => t.Text.Contains("Private diagnostics")));
         form.Close();
         Assert.IsFalse(TransferLab.View().Running);
@@ -45,6 +51,12 @@ public sealed class TransferTestFormTests
         using var form = owner.OwnedForms.OfType<TransferTestForm>().Single();
         form.Scale(new SizeF(dpi / 100f, dpi / 100f));
         form.Font = font;
+        var active = new TransferLatency
+        {
+            Sent = 110, Replies = 110, UdpSent = 110, UdpReplies = 110,
+            Median = 5, P95 = 7, P99 = 12, Max = 18, QueuePeak = 1,
+            UdpMedian = 3.2, UdpP95 = 5, UdpMax = 8,
+        };
         var rows = TransferPhase.Plan(true).Select(p => new TransferTrial
         {
             Direction = p.Direction, Step = p.Step, Mode = p.Mode, Target = p.Target, Pass = p.Pass,
@@ -52,6 +64,8 @@ public sealed class TransferTestFormTests
             Seconds = p.DurationMs / 1000d, Bytes = p.Mode == "Idle" ? 0 : 32L << 20,
             Chunks = p.Mode == "Idle" ? 0 : 8, ChunkKiB = p.Chunk / 1024,
             LowRate = 8, HighRate = 20, EndRate = 16, Raises = 4, Cuts = 1,
+            HighResolution = p.Mode is "Precise" or "Balanced" or "Latency" or "Live",
+            RequestedMs = 244.5, WaitMs = 263, Emergency = 2,
             Latency = new TransferLatency
             {
                 Sent = 220, Replies = 220, UdpSent = 220, UdpReplies = 220,
@@ -59,8 +73,21 @@ public sealed class TransferTestFormTests
                 UdpMedian = 3.2, UdpP95 = 5, UdpMax = 8,
             },
         }).ToArray();
-        var running = new TransferView(true, false, true, true, "LAPTOP", "Second pass · B to A · Adaptive · 16 MiB/s",
-            rows.Length - 1, rows.Length, rows[..^1]);
+        foreach (var t in rows.Where(r => r.Mode.StartsWith("Switch", StringComparison.Ordinal)))
+        {
+            t.Switches = 2;
+            t.ReactMs = 4;
+            t.ActiveMs = 2500;
+            t.ActiveBytes = 16L << 20;
+            t.Active = active;
+            t.Onset = active with { P95 = 11 };
+        }
+        var running = new TransferView(true, false, true, true, "LAPTOP", "Second pass · A to B · Live",
+            rows.Length - 1, rows.Length, rows[..^1])
+        {
+            AdapterA = new TransferAdapter { Kind = "Ethernet", Up = true, SpeedBps = 1_000_000_000 },
+            AdapterB = new TransferAdapter { Kind = "Wi-Fi", Up = true, TxBps = 216_000_000, RxBps = 144_000_000 },
+        };
         form.Display(running);
         var list = (ListView)form.Controls["transferRows"]!;
         Assert.IsFalse(form.Controls["fullTransfer"]!.Enabled);
@@ -68,6 +95,7 @@ public sealed class TransferTestFormTests
         Assert.IsFalse(form.Controls["copyTransfer"]!.Enabled);
         Assert.AreEqual(running.Done, ((ProgressBar)form.Controls["transferProgress"]!).Value);
         Assert.AreEqual(running.Done, list.Items.Count);
+        StringAssert.Contains(form.Controls["transferStatus"]!.Text, "remote pointer is optional");
         Check(form, list);
 
         var pinned = list.Items[3].Tag;
@@ -82,15 +110,39 @@ public sealed class TransferTestFormTests
         Assert.IsTrue(form.Controls["copyTransfer"]!.Enabled);
         Assert.IsTrue(form.Controls["exportTransfer"]!.Enabled);
         Assert.AreEqual(rows.Length, list.Items.Count);
-        Assert.AreEqual("Adaptive", list.Items[0].SubItems[2].Text);
-        Assert.AreEqual("ok", list.Items[0].SubItems[8].Text);
+        Assert.AreEqual("Live", list.Items[0].SubItems[2].Text);
+        Assert.AreEqual("Active · no input", list.Items[0].SubItems[8].Text);
+        Assert.AreEqual("—", list.Items[0].SubItems[6].Text);
         Assert.AreEqual("ref", list.Items[list.Items.Count - 1].SubItems[8].Text);
         string details = form.Controls["transferDetails"]!.Text;
         StringAssert.Contains(details, TransferReport.Summary(finished));
         StringAssert.Contains(details, "TCP round trip");
         StringAssert.Contains(details, "UDP round trip");
-        StringAssert.Contains(details, "Flush");
+        StringAssert.Contains(details, "No active interval");
+        StringAssert.Contains(details, "PC A start  Ethernet");
+        StringAssert.Contains(details, "PC B start  Wi-Fi");
+        ListViewItem Select(string mode)
+        {
+            var row = list.Items.Cast<ListViewItem>().First(i => ((TransferTrial)i.Tag!).Mode == mode);
+            row.Selected = true;
+            return row;
+        }
+        Select("Stream");
+        StringAssert.Contains(form.Controls["transferDetails"]!.Text, "one final receipt");
+        Select("Precise");
+        StringAssert.Contains(form.Controls["transferDetails"]!.Text, "High-resolution timer yes");
+        StringAssert.Contains(form.Controls["transferDetails"]!.Text, "Pacing requested");
+        var segment = Select("Switch Balanced");
+        Assert.AreEqual("Active · ok", segment.SubItems[8].Text);
+        Assert.AreEqual(9d.ToString("N1"), segment.SubItems[5].Text);
+        Assert.AreEqual(7d.ToString("N1"), segment.SubItems[6].Text);
+        details = form.Controls["transferDetails"]!.Text;
+        StringAssert.Contains(details, "Scripted input starts 2");
+        StringAssert.Contains(details, "Worst time to apply pacing");
+        StringAssert.Contains(details, "During activity");
+        StringAssert.Contains(details, "First second after each start");
         StringAssert.Contains(details, "Decreases 1");
+        StringAssert.Contains(details, "Emergency 2");
         Check(form, list);
         if (dpi == 100 && text == 100) Preview(form, "transfer-test");
         form.Size = form.MinimumSize;

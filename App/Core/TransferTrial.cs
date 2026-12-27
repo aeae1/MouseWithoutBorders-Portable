@@ -21,7 +21,15 @@ internal sealed record TransferTrial
     public int Blind, TcpPressure, QueuePressure, UdpPressure;
     public long Bytes, Mouse;
     public TransferLatency Latency = new();
+    public bool HighResolution;
+    public int Emergency, Switches;
+    public double RequestedMs, ActiveMs, ReactMs = -1;
+    public long ActiveBytes;
+    public TransferLatency Active = new(), Onset = new();
 }
 
 internal sealed record TransferView(bool Running, bool CanStart, bool Full, bool Initiator,
-    string Partner, string Status, int Done, int Total, TransferTrial[] Rows);
+    string Partner, string Status, int Done, int Total, TransferTrial[] Rows)
+{
+    public TransferAdapter AdapterA, AdapterB, EndA, EndB;
+}

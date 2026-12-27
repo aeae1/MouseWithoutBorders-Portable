@@ -20,9 +20,9 @@ internal sealed class TransferTestForm : System.Windows.Forms.Form
     private readonly Button copy = Action("copyTransfer", "&Copy results");
     private readonly Button export = Action("exportTransfer", "&Export CSV…");
     private readonly Label guide = Caption("transferGuide",
-        "Open on both PCs. Either PC can start. Tests can saturate your network.");
+        "Open on both PCs. Start on one. Tests can saturate your network.");
     private readonly Label budget = Caption("transferBudget",
-        "Full ~6–10 min, up to 12 GiB. Quick ~1–2 min, up to 2 GiB.");
+        $"Full {TransferPhase.Plan(true).Length} stages · ~9–13 min · ≤12 GiB     Quick {TransferPhase.Plan(false).Length} stages · ~2–3 min · ≤2 GiB");
     private readonly Label peer = Caption("transferPeer", "Waiting for the other PC");
     private readonly Label count = Caption("transferCount", "0 stages");
     private readonly ProgressBar progress = new() { Name = "transferProgress", AccessibleName = "Completed stages" };
@@ -81,7 +81,7 @@ internal sealed class TransferTestForm : System.Windows.Forms.Form
 
         copy.AccessibleDescription = "Copy the report (Ctrl+C). Normal clipboard sharing applies.";
         stop.AccessibleDescription = "Stop the test on both PCs.";
-        foreach (string heading in new[] { "#", "Direction", "Test", "Limit", "MiB/s", "TCP p95 ms", "TCP max ms", "UDP p95 ms", "Latency" })
+        foreach (string heading in new[] { "#", "Direction", "Test", "Limit", "All MiB/s", "All TCP p95 ms", "Active TCP p95 ms", "All UDP p95 ms", "Check" })
             history.Columns.Add(heading);
         for (int i = 3; i < 8; i++) history.Columns[i].TextAlign = HorizontalAlignment.Right;
         history.SelectedIndexChanged += (_, _) => { if (!updating) ShowDetails(); };
@@ -151,7 +151,9 @@ internal sealed class TransferTestForm : System.Windows.Forms.Form
         if (view.Running || last?.Status != view.Status) feedback = null;
         bool layout = last == null || last.Total != view.Total || last.Done != view.Done;
         bool changed = last == null || !last.Rows.SequenceEqual(view.Rows);
-        bool refreshSummary = changed || last.Running != view.Running || last.Done != view.Done || last.Total != view.Total;
+        bool refreshSummary = changed || last.Running != view.Running || last.Done != view.Done || last.Total != view.Total ||
+            !Equals(last.AdapterA, view.AdapterA) || !Equals(last.AdapterB, view.AdapterB) ||
+            !Equals(last.EndA, view.EndA) || !Equals(last.EndB, view.EndB);
         last = view;
         full.Enabled = quick.Enabled = !view.Running && view.CanStart && !exporting;
         stop.Enabled = view.Running;
@@ -173,6 +175,8 @@ internal sealed class TransferTestForm : System.Windows.Forms.Form
         string message = string.IsNullOrWhiteSpace(view.Status) ? view.CanStart
             ? "Ready. Keep both windows open. Either PC can start a test."
             : "Connect just two PCs using the same build and open Test transfers on both." : view.Status;
+        if (view.Running && message.EndsWith(" · Live", StringComparison.Ordinal))
+            message += " · Moving the remote pointer is optional";
         string shown = feedback == null ? message : $"{feedback}  {message}";
         if (status.Text != shown)
         {
@@ -190,17 +194,32 @@ internal sealed class TransferTestForm : System.Windows.Forms.Form
 
     private static string Number(double n) => n >= 0 && double.IsFinite(n) ? n.ToString("N1") : "—";
 
+    private static bool UsesActivity(string mode) => mode is "Switch 1.2.8" or "Switch Balanced" or "Switch Latency" or "Live";
+
     private static string Meaning(string mode) => mode switch
     {
         "Idle" => "Reference latency with no transfer.",
         "1.2.8" => "Released pacing with continuous input assumed.",
         "Fixed" => "Fixed limit in MiB/s.",
-        "Open" => "No speed limit.",
-        "Small" => "No speed limit, 512 KiB chunks.",
-        "Disk" => "No speed limit, with temporary disk writes and flushes.",
-        "Adaptive" => "Trial speed limit adjusted using input latency.",
+        "Open" => "Unpaced transfer with a receipt per block.",
+        "Stream" => "Unpaced encrypted memory transfer with one final receipt to estimate peak speed.",
+        "Precise" => "The same pacing requests as 1.2.8 with a more precise timer when available.",
+        "Adaptive" => "First experimental controller, responding to input latency.",
+        "Balanced" => "New controller balancing transfer speed and input latency.",
+        "Latency" => "New controller favoring low input latency.",
+        "Switch 1.2.8" or "Switch Balanced" or "Switch Latency" =>
+            "A schedule switches between busy and idle pacing without generating mouse or keyboard events.",
+        "Live" => "Balanced pacing responds to real remote input. Running without input is fine.",
         _ => "",
     };
+
+    private static string CheckLabel(TransferTrial[] rows, TransferTrial row)
+    {
+        string result = TransferReport.Check(rows, row);
+        if (result == "diagnostic") return "Speed diagnostic only";
+        if (result == "ref") return "Idle reference";
+        return (UsesActivity(row.Mode) ? "Active check · " : "Overall check · ") + result;
+    }
 
     private void DisplayRows(TransferTrial[] rows)
     {
@@ -217,9 +236,9 @@ internal sealed class TransferTestForm : System.Windows.Forms.Form
                 var lag = t.Latency;
                 history.Items.Add(new ListViewItem(new[] {
                     t.Step.ToString(), t.Direction, t.Mode, t.Target > 0 ? Number(t.Target) : "—",
-                    t.Bytes > 0 ? Number(t.Rate) : "—", Number(lag.P95), Number(lag.Max), Number(lag.UdpP95),
-                    TransferReport.Check(rows, t),
-                }) { Tag = t, ToolTipText = Meaning(t.Mode) + " Latency is checked against the idle stage on the same pass." });
+                    t.Bytes > 0 ? Number(t.Rate) : "—", Number(lag.P95), UsesActivity(t.Mode) ? Number(t.Active.P95) : "—", Number(lag.UdpP95),
+                    (UsesActivity(t.Mode) ? "Active · " : "") + TransferReport.Check(rows, t),
+                }) { Tag = t, ToolTipText = Meaning(t.Mode) + " " + CheckLabel(rows, t) });
             }
         }
         finally
@@ -236,10 +255,16 @@ internal sealed class TransferTestForm : System.Windows.Forms.Form
         FitColumns();
     }
 
+    private static string WindowStats(string name, TransferLatency p) =>
+        $"{name} (ms)   TCP p95 {Number(p.P95)}   p99 {Number(p.P99)}   Max {Number(p.Max)}   Missed {p.Missed}/{p.Sent}   " +
+        (p.UdpSent > 0 ? $"UDP p95 {Number(p.UdpP95)}   Max {Number(p.UdpMax)}   Missed {p.UdpMissed}/{p.UdpSent}" : "No UDP probes");
+
     private void ShowDetails()
     {
-        const string help = "Start on one PC (A) and leave both windows open. Both directions use generated data. " +
-            "Disk checks use a temporary file of up to 4 MiB. Timing probes measure round trips on the input connection without moving the pointer. " +
+        const string help = "Either PC can start as A. Leave both windows open. No input is required. " +
+            "When Live appears, you can move the remote pointer casually or leave it still. " +
+            "Switch stages simulate activity without moving your pointer. Both directions use generated data. " +
+            "Timing probes measure network round trips on the input connection. " +
             "A new test replaces earlier results. No settings change. " +
             "Copy results (Ctrl+C) replaces your clipboard and uses normal sharing.";
         string text = string.IsNullOrWhiteSpace(summary) ? help : summary;
@@ -247,25 +272,43 @@ internal sealed class TransferTestForm : System.Windows.Forms.Form
         {
             var p = t.Latency;
             text += Environment.NewLine +
-                $"#{t.Step}  {t.Direction}  ·  {t.Mode}  ·  Pass {t.Pass}  ·  Latency {TransferReport.Check(last.Rows, t)}  ·  {t.Seconds:N1} s";
-            if (t.Bytes > 0) text += $"  ·  {t.Bytes / 1048576d:N1} MiB  ·  {t.Chunks} chunks of {t.ChunkKiB:N0} KiB  ·  {Number(t.Rate)} MiB/s";
+                $"#{t.Step}  {t.Direction}  ·  {t.Mode}  ·  Pass {t.Pass}  ·  {CheckLabel(last.Rows, t)}  ·  {t.Seconds:N1} s";
+            if (t.Bytes > 0) text += $"  ·  {t.Bytes / 1048576d:N1} MiB  ·  {t.Chunks} chunks of {t.ChunkKiB:N0} KiB  ·  {Number(t.Rate)} MiB/s overall";
             if (t.Target > 0) text += $"  ·  Target {Number(t.Target)} MiB/s";
+            text += Environment.NewLine + Meaning(t.Mode);
+            if (UsesActivity(t.Mode))
+            {
+                if (t.Switches == 0) text += " No active interval was observed.";
+                else
+                {
+                    double speed = t.ActiveMs > 0 && t.ActiveBytes > 0 ? t.ActiveBytes * 1000d / 1048576 / t.ActiveMs : -1;
+                    text += Environment.NewLine +
+                        $"{(t.Mode == "Live" ? "Remote" : "Scripted")} input starts {t.Switches}   Worst time to apply pacing {Number(t.ReactMs)} ms   " +
+                        $"Active {Number(t.ActiveMs)} ms   {t.ActiveBytes / 1048576d:N1} MiB   {Number(speed)} MiB/s" +
+                        Environment.NewLine + WindowStats("During activity", t.Active) +
+                        Environment.NewLine + WindowStats("First second after each start", t.Onset);
+                }
+            }
             text += Environment.NewLine +
-                $"TCP round trip (ms)  Median {Number(p.Median)}   p95 {Number(p.P95)}   p99 {Number(p.P99)}   Max {Number(p.Max)}   " +
+                $"Overall TCP round trip (ms)  Median {Number(p.Median)}   p95 {Number(p.P95)}   p99 {Number(p.P99)}   Max {Number(p.Max)}   " +
                 $"Queue peak {Number(p.QueuePeak)}   Missed {p.Missed}/{p.Sent}" + Environment.NewLine +
-                (p.UdpSent > 0 ? $"UDP round trip (ms)  Median {Number(p.UdpMedian)}   p95 {Number(p.UdpP95)}   Max {Number(p.UdpMax)}   Missed {p.UdpMissed}/{p.UdpSent}"
+                (p.UdpSent > 0 ? $"Overall UDP round trip (ms)  Median {Number(p.UdpMedian)}   p95 {Number(p.UdpP95)}   Max {Number(p.UdpMax)}   Missed {p.UdpMissed}/{p.UdpSent}"
                     : "No UDP probes") + $"   ·   Remote mouse events {t.Mouse:N0}";
             if (t.Bytes > 0) text += Environment.NewLine +
-                $"Totals (ms)  Pacing {Number(t.WaitMs)}   Send {Number(t.SendMs)}   Ack {Number(t.AckMs)}   Hash {Number(t.HashMs)}   " +
-                $"Write {Number(t.WriteMs)}   Flush {Number(t.FlushMs)}";
-            if (t.Mode == "1.2.8") text += Environment.NewLine +
+                $"Totals (ms)   Pacing {Number(t.WaitMs)}   Send {Number(t.SendMs)}   Ack {Number(t.AckMs)}   Hash {Number(t.HashMs)}";
+            if (t.Mode is not ("Idle" or "Open" or "Stream")) text += Environment.NewLine +
+                $"Pacing requested {Number(t.RequestedMs)} ms   Actual {Number(t.WaitMs)} ms   High-resolution timer {(t.HighResolution ? "yes" : "no")}";
+            if (t.Mode is "1.2.8" or "Precise" or "Switch 1.2.8") text += Environment.NewLine +
                 $"Requested delays per 64 KiB before smoothing   4 ms × {t.Gap4}   12 ms × {t.Gap12}   30 ms × {t.Gap30}   100 ms × {t.Gap100}";
-            if (t.Mode == "Adaptive") text += Environment.NewLine +
-                $"Adaptive (MiB/s)  Low {Number(t.LowRate)}   High {Number(t.HighRate)}   End {Number(t.EndRate)}   " +
-                $"Decreases {t.Cuts}   Increases {t.Raises}" + Environment.NewLine +
+            if (t.Mode is "Adaptive" or "Balanced" or "Latency" or "Switch Balanced" or "Switch Latency" or "Live") text += Environment.NewLine +
+                $"Pacing (MiB/s)  Low {Number(t.LowRate)}   High {Number(t.HighRate)}   End {Number(t.EndRate)}   " +
+                $"Decreases {t.Cuts}   Increases {t.Raises}   Emergency {t.Emergency}" + Environment.NewLine +
                 $"Warnings per window (can overlap)   Sparse {t.Blind}   TCP {t.TcpPressure}   Queue {t.QueuePressure}   UDP {t.UdpPressure}";
-            text += Environment.NewLine + Meaning(t.Mode);
         }
+        if (last?.AdapterA?.Summary() is string a) text += Environment.NewLine + $"PC A start  {a}";
+        if (last?.AdapterB?.Summary() is string b) text += Environment.NewLine + $"PC B start  {b}";
+        if (last?.EndA?.Summary() is string endA) text += Environment.NewLine + $"PC A end  {endA}";
+        if (last?.EndB?.Summary() is string endB) text += Environment.NewLine + $"PC B end  {endB}";
         if (details.Text == text) return;
         details.Text = text;
         details.Select(0, 0);
@@ -380,7 +423,7 @@ internal sealed class TransferTestForm : System.Windows.Forms.Form
             status.SetBounds(pad, top, width, Math.Clamp(statusHeight, line, 2 * line) + gap + 2);
             top = status.Bottom + gap;
             int available = ClientSize.Height - pad - top - gap;
-            int footer = Math.Min(line * 7 + 2 * gap, Math.Max(2 * line + gap, available - 5 * line));
+            int footer = Math.Min(line * 11 + 2 * gap, Math.Max(2 * line + gap, available - 5 * line));
             // On a short screen with enlarged text keep at least one result
             // below the header. Both text areas can scroll independently.
             footer = Math.Min(footer, Math.Max(line + gap + 2, available - 3 * line));
@@ -398,11 +441,11 @@ internal sealed class TransferTestForm : System.Windows.Forms.Form
         sizing = true;
         try
         {
-            string[] examples = ["999", "A to B", "Adaptive", "999.9", "999.9", "999.9", "9,999.9", "999.9", "UDP changed"];
+            string[] examples = ["99", "A to B", "Switch Balanced", "999.9", "999.9", "999.9", "999.9", "999.9", "Active · UDP changed"];
             int available = history.ClientSize.Width - 3;
             int[] widths = examples.Select((s, i) => Math.Max(TextRenderer.MeasureText(s, history.Font).Width,
                 TextRenderer.MeasureText(history.Columns[i].Text, history.Font).Width) + Math.Max(10, history.Font.Height / 2)).ToArray();
-            foreach (int i in new[] { 6, 0, 7, 8, 3 })
+            foreach (int i in new[] { 0, 7, 3, 8, 6 })
             {
                 if (widths.Sum() <= available) break;
                 widths[i] = 0;

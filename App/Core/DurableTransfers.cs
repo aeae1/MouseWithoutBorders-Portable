@@ -692,6 +692,7 @@ internal static partial class DurableTransfers
         private readonly TcpClient client;
         private readonly FileTransferSession session;
         private readonly CancellationTokenRegistration registration;
+        internal System.Net.EndPoint Local => client.Client.LocalEndPoint;
         internal Stream Input { get; }
         internal Stream Output { get; }
         internal Connection(string peer, CancellationToken token)
@@ -725,7 +726,7 @@ internal static partial class DurableTransfers
             if (message.Op == TransferLab.HelloOp)
             {
                 socket.SendBufferSize = 256 * 1024;
-                TransferLab.Accept(peer, message, input, output, session);
+                TransferLab.Accept(peer, message, input, output, session, socket.LocalEndPoint);
                 return;
             }
             if (message.Op == "Hello")

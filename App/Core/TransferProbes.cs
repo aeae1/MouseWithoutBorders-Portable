@@ -17,6 +17,9 @@ internal sealed class TransferProbes : IDisposable
     private readonly object gate = new();
     private readonly Series samples = new();
     private bool measuring, stopped;
+    private TransferActivity activity;
+    internal void Track(TransferActivity value) { lock (gate) activity = value; }
+    internal Series.Point[] Points() { lock (gate) return samples.Copy(ProbeHistory.Clock, 0); }
     private Exception failure;
     private double next;
 
@@ -102,6 +105,7 @@ internal sealed class TransferProbes : IDisposable
                 next += Interval;
                 if (next <= now) next = now + Interval; // Never replay a backlog of timer ticks.
                 udp = link.UdpReady;
+                activity?.Sample(now, LinkMetrics.Busy);
                 id = samples.Add(now, udp, link.Delay);
                 if (id == 0 || !link.Alive) { measuring = false; continue; }
             }

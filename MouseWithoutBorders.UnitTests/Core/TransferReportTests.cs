@@ -35,7 +35,11 @@ public sealed class TransferReportTests
             Add("Fixed", direction == "A to B" ? (pass == 1 ? 14 : 12.5) : 5, 16);
             Add("Adaptive", pass == 1 ? 11 : 10);
             Add("Open", 130);
-            Add("Disk", 90);
+            Add("Stream", 90);
+            Add("Precise", 6);
+            Add("Balanced", 6);
+            Add("Latency", 6);
+            Add("Live", 80);
         }
         return new TransferView(false, true, true, true, "PRIVATE_PC", "PRIVATE_TEXT", rows.Count, rows.Count, rows.ToArray());
     }
@@ -51,12 +55,16 @@ public sealed class TransferReportTests
         string text = TransferReport.Build(v);
         StringAssert.Contains(text, "A to B   Estimated start 10 MiB/s");
         StringAssert.Contains(text, "B to A   Estimated start 4 MiB/s");
-        StringAssert.Contains(text, "1.2.8 6/6 vs adaptive 11/10 MiB/s");
+        StringAssert.Contains(text, "1.2.8 6/6 @ 8/8 ok. Precise 6/6 @ 8/8 ok. Adaptive 11/10 @ 8/8 gain.");
         StringAssert.Contains(FirstLine(v), "Adaptive gained >5% twice");
         Second(v, "Adaptive").Rate = 6.1;
-        StringAssert.Contains(FirstLine(v), "No consistent >5% gain");
+        StringAssert.Contains(FirstLine(v), "No confirmed >5% gain");
         Second(v, "Adaptive").Latency.Max = 200;
-        StringAssert.Contains(FirstLine(v), "Adaptive didn't qualify");
+        StringAssert.Contains(TransferReport.Build(v), "Adaptive 11/6.1 @ 8/8 flag.");
+        foreach (var row in v.Rows.Where(r => r.Mode == "Balanced")) row.Rate = 12;
+        StringAssert.Contains(FirstLine(v), "Balanced gained >5% twice");
+        Second(v, "1.2.8").Latency.Missed = 2;
+        StringAssert.Contains(FirstLine(v), "comparison uncertain");
     }
 
     [TestMethod]
@@ -66,22 +74,24 @@ public sealed class TransferReportTests
         var second = Second(v);
         foreach (var bad in new[]
         {
-            Clean() with { P95 = 17, P99 = 19, Max = 25 },
-            Clean() with { P99 = 33, Max = 42 },
+            Clean() with { P95 = 33, P99 = 41, Max = 45 },
+            Clean() with { P99 = 66, Max = 70 },
             Clean() with { Max = 200 },
             Clean() with { QueuePeak = 20 },
             Clean() with { Missed = 1, Replies = 159 },
             Clean() with { Sent = 49, Replies = 49 },
-            Clean() with { UdpP95 = 15, UdpMax = 16 },
-            Clean() with { UdpReplies = 158, UdpMissed = 2 },
+            Clean() with { UdpP95 = 33, UdpMax = 34 },
+            Clean() with { UdpReplies = 156, UdpMissed = 4 },
             Clean() with { UdpSent = 0, UdpReplies = 0 },
             Clean() with { P95 = double.NaN },
+            Clean() with { Median = 15, P95 = 16, P99 = 17, Max = 18 },
+            Clean() with { UdpMedian = 14, UdpP95 = 16, UdpMax = 19 },
         })
         {
             second.Latency = bad;
             StringAssert.Contains(FirstLine(v), "No supported start rate");
         }
-        second.Latency = Clean() with { P95 = 16, P99 = 32, Max = 34, UdpP95 = 14, UdpMax = 15 };
+        second.Latency = Clean() with { P95 = 32, P99 = 65, Max = 68, UdpP95 = 32, UdpMax = 35 };
         StringAssert.Contains(FirstLine(v), "Estimated start 10 MiB/s");
         Second(v, "Idle").Latency.Missed = 1;
         StringAssert.Contains(FirstLine(v), "No supported start rate");
@@ -108,6 +118,97 @@ public sealed class TransferReportTests
         StringAssert.Contains(TransferReport.Build(v), "Fixed 16 passed twice");
         Second(v, "Idle").Mode = "Open";
         StringAssert.Contains(FirstLine(v), "No supported start rate");
+    }
+
+    [TestMethod]
+    public void MostRecentPriorReferenceAccountsForNaturalLossAndLatency()
+    {
+        var v = Runs();
+        var row = Second(v);
+        var idle = Second(v, "Idle");
+        var recent = Second(v, "1.2.8");
+        recent.Mode = "Idle";
+        recent.Latency = Clean() with { UdpSent = 281, UdpReplies = 273, UdpMissed = 8, P95 = 29, P99 = 60, Max = 75 };
+        idle.Latency.Missed = 1;
+        var future = Second(v, "Precise");
+        future.Mode = "Idle";
+        future.Latency.Missed = 1;
+        row.Latency = Clean() with { UdpSent = 100, UdpReplies = 96, UdpMissed = 4, P95 = 44, P99 = 90, Max = 95 };
+        Assert.AreEqual("ref", TransferReport.Check(v.Rows, recent));
+        Assert.AreEqual("ok", TransferReport.Check(v.Rows.Reverse().ToArray(), row));
+        row.Latency.P95 = 45;
+        Assert.AreEqual("TCP p95", TransferReport.Check(v.Rows, row));
+        row.Latency = Clean() with { UdpSent = 100, UdpReplies = 95, UdpMissed = 5 };
+        Assert.AreEqual("UDP miss", TransferReport.Check(v.Rows, row));
+        recent.Latency = Clean() with { UdpSent = 100, UdpReplies = 96, UdpMissed = 4 };
+        Assert.AreEqual("bad baseline", TransferReport.Check(v.Rows, row));
+        recent.Latency = Clean();
+        row.Latency = Clean() with { UdpSent = 51, UdpReplies = 50, UdpMissed = 1 };
+        Assert.AreEqual("ok", TransferReport.Check(v.Rows, row));
+    }
+
+    [TestMethod]
+    public void SwitchUsesOnlyActiveMeasurementsAndLiveNeverWins()
+    {
+        var v = Runs();
+        foreach (var row in v.Rows.Where(r => r.Mode is "Live" or "Stream"))
+        {
+            if (row.Mode == "Stream") row.Mode = "Switch Balanced";
+            row.Switches = 1;
+            row.ActiveMs = 2000;
+            row.ActiveBytes = 40L * 1048576;
+            row.Active = Clean();
+            row.Latency.Max = 999;
+            row.Onset = Clean() with { P95 = 29, P99 = 44, Max = 56 };
+            row.ReactMs = 11;
+            Assert.AreEqual("ok", TransferReport.Check(v.Rows, row));
+        }
+        string text = TransferReport.Build(v);
+        StringAssert.Contains(text, "Switch Balanced 20/20 @ 8/8 ok.");
+        StringAssert.Contains(text, "S1/11/29/56/6");
+        StringAssert.Contains(FirstLine(v), "Adaptive gained >5% twice");
+        var live = Second(v, "Live");
+        live.Active = Clean() with { Sent = 15, Replies = 15 };
+        live.Latency = Clean();
+        Assert.AreEqual("sparse", TransferReport.Check(v.Rows, live));
+        live.Switches = 0;
+        Assert.AreEqual("no input", TransferReport.Check(v.Rows, live));
+        Second(v, "Switch Balanced").Active.Max = 500;
+        StringAssert.Contains(TransferReport.Build(v), "Switch Balanced 20/20 @ 8/8 flag.");
+    }
+
+    [TestMethod]
+    public void FullPlanFitsCopyReportAndRetainsAllDiagnosticWindowsInCsv()
+    {
+        var rows = TransferPhase.Plan(true).Select(p => new TransferTrial
+        {
+            Step = p.Step, Mode = p.Mode, Target = p.Target, Direction = p.Direction, Pass = p.Pass,
+            Seconds = 5, Rate = p.Mode == "Idle" ? 0 : 6.4, Bytes = p.Mode == "Idle" ? 0 : 32L * 1048576,
+            Chunks = p.Mode == "Idle" ? 0 : 8, ChunkKiB = 4096, Switches = 2, ReactMs = 3.45,
+            ActiveBytes = 16L * 1048576, ActiveMs = 2500, Active = Clean(), Onset = Clean(),
+            Latency = Clean(), RequestedMs = 1444, WaitMs = 1500, SendMs = 2456, AckMs = 520, HashMs = 145,
+            HighResolution = true, LowRate = 3.51, EndRate = 7.32, HighRate = 11.2, Raises = 12, Cuts = 3,
+        }).ToArray();
+        var link = new TransferAdapter { Kind = "Wi-Fi", Up = true, TxBps = 300_000_000, RxBps = 150_000_000 };
+        var view = new TransferView(false, true, true, true, "", "", rows.Length, rows.Length, rows)
+        {
+            AdapterA = link, EndA = link, AdapterB = link, EndB = link with { TxBps = 120_000_000 },
+        };
+        string text = TransferReport.Build(view);
+        Assert.IsTrue(text.Length < 14000);
+        StringAssert.Contains(text, $"PC A adapter · {link.Summary()}");
+        StringAssert.Contains(text, $"PC B ending rates · {view.EndB.Summary()}");
+        Assert.IsFalse(text.Contains("PC A ending rates"));
+        StringAssert.Contains(text, "Stream | 6.4");
+        StringAssert.Contains(text, "T1500/2456/520/145 R1444");
+        Assert.AreEqual("diagnostic", TransferReport.Check(rows, rows.First(r => r.Mode == "Stream")));
+        string[] csv = TransferReport.Csv(view).Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+        var labels = csv[0].Split(',');
+        Assert.AreEqual(labels.Length, labels.Distinct().Count());
+        var cells = csv[rows.First(r => r.Mode == "Live").Step].Split(',');
+        Assert.AreEqual("6.4", cells[Array.IndexOf(labels, "Active MiB/s")]);
+        Assert.AreEqual("8", cells[Array.IndexOf(labels, "Active TCP p95 ms")]);
+        Assert.AreEqual("6", cells[Array.IndexOf(labels, "Onset UDP p95 ms")]);
     }
 
     [TestMethod]

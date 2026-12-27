@@ -8,8 +8,8 @@ using static System.FormattableString;
 
 namespace MouseWithoutBorders.Core;
 
-// Both outputs use only measurements and known stage labels. The partner,
-// local status, any exception text and paths never enter the copied report.
+// Use measurements, known stage labels and adapter summaries. The partner
+// name, local status, exception text and paths never enter the report.
 internal static class TransferReport
 {
     private static readonly string Version =
@@ -20,52 +20,70 @@ internal static class TransferReport
     private static string F(double n, string format = "0.##") =>
         Known(n) ? n.ToString(format, CultureInfo.InvariantCulture) : "-";
     private static string Direction(TransferTrial r) => r.Direction is "A to B" or "B to A" ? r.Direction : "?";
-    private static string Mode(TransferTrial r) => r.Mode is "Idle" or "1.2.8" or "Fixed" or "Open" or "Adaptive" or "Disk" or "Small"
+    private static string Mode(TransferTrial r) => r.Mode is "Idle" or "1.2.8" or "Precise" or "Fixed" or "Open" or "Stream" or
+        "Adaptive" or "Balanced" or "Latency" or "Switch 1.2.8" or "Switch Balanced" or "Switch Latency" or "Live"
         ? r.Mode : "?";
+    private static bool Segment(TransferTrial r) => r.Mode is "Switch 1.2.8" or "Switch Balanced" or "Switch Latency" or "Live";
+    private static bool Controlled(TransferTrial r) => r.Mode is "Adaptive" or "Balanced" or "Latency" or
+        "Switch Balanced" or "Switch Latency" or "Live";
+    private static TransferLatency Sample(TransferTrial r) => Segment(r) ? r.Active : r.Latency;
+    private static double Speed(TransferTrial r) => !Segment(r) ? r.Rate :
+        r.ActiveMs > 0 && r.ActiveBytes > 0 ? r.ActiveBytes * 1000d / 1048576 / r.ActiveMs : -1;
     private static bool Complete(TransferView v) => !v.Running && v.Total > 0 && v.Total == v.Done &&
         v.Rows.Length == v.Total && v.Rows.Select(r => r.Step).Order().SequenceEqual(Enumerable.Range(1, v.Total));
 
-    // Compare like with like. A same-direction idle measurement taken on a
-    // different pass could make a congested run appear artificially good.
+    private static string Quality(TransferLatency x, bool idle)
+    {
+        if (x.Missed != 0 || x.Sent != x.Replies) return "TCP miss";
+        if (x.Replies < 50 || !Known(x.Median) || !Known(x.P95) || x.P95 < x.Median ||
+            !Known(x.P99) || x.P99 < x.P95 || !Known(x.Max) || x.Max < x.P99 || !Known(x.QueuePeak)) return "sparse";
+        if (x.QueuePeak >= 20) return "queue";
+        if (x.Max >= 180) return "TCP spike";
+        if (idle && (x.Median > 50 || x.P95 > 80 || x.P99 > 120)) return "busy idle";
+        if (x.UdpSent == 0 && x.UdpMissed == 0 && x.UdpReplies == 0) return "";
+        if (x.UdpMissed < 0 || (long)x.UdpReplies + x.UdpMissed != x.UdpSent ||
+            x.UdpMissed * 100L > (idle ? 3L : 5L) * x.UdpSent) return "UDP miss";
+        if (x.UdpReplies < 50 || !Known(x.UdpMedian) || !Known(x.UdpP95) || x.UdpP95 < x.UdpMedian ||
+            !Known(x.UdpMax) || x.UdpMax < x.UdpP95) return "UDP sparse";
+        if (x.UdpMax >= 180) return "UDP spike";
+        if (idle && (x.UdpMedian > 50 || x.UdpP95 > 80)) return "busy idle";
+        return "";
+    }
+
+    // Never use a future idle or silently skip a poor reference. Switch and
+    // Live have an unpaced phase that must not inflate the active goodput.
     internal static string Check(TransferTrial[] rows, TransferTrial r)
     {
         if (Direction(r) == "?" || Mode(r) == "?" || r.Pass is < 1 or > 2) return "unknown";
-        if (!Known(r.Seconds) || r.Seconds == 0 || (r.Mode != "Idle" &&
-            (!Known(r.Rate) || r.Rate == 0 || r.Bytes <= 0 || r.Chunks <= 0))) return "no data";
-        var idle = rows.Where(t => t.Direction == r.Direction && t.Pass == r.Pass && t.Mode == "Idle").ToArray();
-        if (idle.Length != 1) return "no baseline";
-        var b = idle[0].Latency;
-        var x = r.Latency;
-        static string Quality(TransferLatency l)
-        {
-            if (l.Missed != 0 || l.Sent != l.Replies) return "TCP miss";
-            if (l.Replies < 50 || !Known(l.P95) || !Known(l.P99) || l.P99 < l.P95 ||
-                !Known(l.Max) || l.Max < l.P99 || !Known(l.QueuePeak)) return "sparse";
-            if (l.QueuePeak >= 20) return "queue";
-            if (l.Max >= 180) return "TCP spike";
-            if (l.UdpSent != 0 || l.UdpMissed != 0 || l.UdpReplies != 0)
-            {
-                if (l.UdpMissed < 0 || (long)l.UdpReplies + l.UdpMissed != l.UdpSent ||
-                    l.UdpMissed * 100L > l.UdpSent) return "UDP miss";
-                if (l.UdpReplies < 50 || !Known(l.UdpP95) || !Known(l.UdpMax) || l.UdpMax < l.UdpP95)
-                    return "UDP sparse";
-                if (l.UdpMax >= 180) return "UDP spike";
-            }
-            return "";
-        }
-        var quality = Quality(x);
+        if (!Known(r.Seconds) || r.Seconds == 0) return "no data";
+        if (r.Mode == "Stream") return "diagnostic";
+        if (Segment(r) && r.Switches <= 0) return "no input";
+        if (r.Mode != "Idle" && (!Known(Speed(r)) || Speed(r) == 0 || r.Bytes <= 0 || r.Chunks <= 0)) return "no data";
+        var x = Sample(r);
+        var quality = Quality(x, r.Mode == "Idle");
         if (quality.Length > 0) return quality;
         if (r.Mode == "Idle") return "ref";
-        if (Quality(b).Length > 0 || !Known(idle[0].Seconds) || idle[0].Seconds == 0) return "bad baseline";
+        var idle = rows.Where(t => t.Direction == r.Direction && t.Pass == r.Pass &&
+            t.Mode == "Idle" && t.Step < r.Step).MaxBy(t => t.Step);
+        if (idle == null) return "no baseline";
+        var b = idle.Latency;
+        if (Quality(b, true).Length > 0 || !Known(idle.Seconds) || idle.Seconds == 0) return "bad baseline";
         if ((x.UdpSent > 0) != (b.UdpSent > 0)) return "UDP changed";
-        if (x.P95 > b.P95 + 8) return "p95";
-        if (x.P99 > b.P99 + 20) return "p99";
-        if (x.UdpSent > 0 && x.UdpP95 > b.UdpP95 + 8) return "UDP p95";
+        if (x.Median > b.Median + 10) return "TCP median";
+        if (x.P95 > Math.Max(32, b.P95 + 15)) return "TCP p95";
+        if (x.P99 > Math.Max(65, b.P99 + 30)) return "TCP p99";
+        if (x.UdpSent > 0)
+        {
+            if (x.UdpMissed > 1 && 100L * x.UdpMissed * b.UdpSent >
+                (100L * b.UdpMissed + 2L * b.UdpSent) * x.UdpSent) return "UDP miss";
+            if (x.UdpMedian > b.UdpMedian + 10) return "UDP median";
+            if (x.UdpP95 > Math.Max(32, b.UdpP95 + 15)) return "UDP p95";
+        }
         return "ok";
     }
 
     private static bool Paired(TransferTrial[] a) => a.Length == 2 && a[0].Pass == 1 && a[1].Pass == 2 &&
-        (a[0].Latency.UdpSent > 0) == (a[1].Latency.UdpSent > 0);
+        (Sample(a[0]).UdpSent > 0) == (Sample(a[1]).UdpSent > 0);
 
     private static (string Line, string Detail) Analyze(TransferView v, string direction)
     {
@@ -81,28 +99,36 @@ internal static class TransferReport
         var pick = candidates.Where(c => c.Rate >= .95 * best).OrderBy(c => c.Cap).FirstOrDefault();
         double start = Math.Floor(8 * pick.Rate) / 10;
         string hint = start > 0 ? $"Estimated start {F(start)} MiB/s" : "No supported start rate";
-        string detail = start > 0
-            ? $"Fixed {F(pick.Cap)} passed twice. Slower run gave {F(pick.Rate)} MiB/s after limiting the estimate to its target."
-            : "No repeated fixed rate qualified.";
-
+        var detail = new StringBuilder(start > 0 ? $"Fixed {F(pick.Cap)} passed twice." : "No repeated fixed rate qualified.");
         var current = rows.Where(r => r.Mode == "1.2.8").ToArray();
-        var adaptive = rows.Where(r => r.Mode == "Adaptive").ToArray();
-        string verdict;
-        if (!Paired(current) || !Paired(adaptive) || current.Any(r => !Known(r.Rate) || r.Rate == 0 ||
-            r.Chunks <= 0 || r.Bytes <= 0 || r.Latency.Replies < 50) ||
-            (current[0].Latency.UdpSent > 0) != (adaptive[0].Latency.UdpSent > 0))
-            verdict = "Adaptive comparison incomplete";
-        else
+        bool comparable = Qualified(current);
+        string winner = null;
+        double bestRate = 0;
+        foreach (string mode in new[] { "1.2.8", "Precise", "Adaptive", "Balanced", "Latency",
+            "Switch 1.2.8", "Switch Balanced", "Switch Latency" })
         {
-            bool safe = Qualified(adaptive);
-            bool faster = adaptive.Zip(current).All(pair => pair.First.Rate > pair.Second.Rate * 1.05);
-            verdict = !safe ? "Adaptive didn't qualify" : faster ? "Adaptive gained >5% twice" : "No consistent >5% gain";
-            detail += $" 1.2.8 {Rates(current)} vs adaptive {Rates(adaptive)} MiB/s. " +
-                $"Within limits on both passes, 1.2.8 {(Qualified(current) ? "yes" : "no")}, adaptive {(safe ? "yes" : "no")}.";
+            var pair = rows.Where(r => r.Mode == mode).ToArray();
+            if (!Paired(pair))
+            {
+                detail.Append($" {mode} incomplete.");
+                continue;
+            }
+            var a = pair[0];
+            var b = pair[1];
+            bool pass = Qualified(pair);
+            bool gain = comparable && pass && !Segment(a) && (Sample(current[0]).UdpSent > 0) == (Sample(a).UdpSent > 0) &&
+                pair.Zip(current).All(t => t.First.Rate > 1.05 * t.Second.Rate);
+            detail.Append($" {mode} {F(Speed(a))}/{F(Speed(b))} @ {F(Sample(a).P95, "0.#")}/{F(Sample(b).P95, "0.#")} " +
+                (gain ? "gain." : pass ? "ok." : "flag."));
+            if (gain && Math.Min(a.Rate, b.Rate) > bestRate)
+            {
+                winner = mode;
+                bestRate = Math.Min(a.Rate, b.Rate);
+            }
         }
-        return ($"{direction}   {hint} · {verdict}", detail);
-
-        static string Rates(TransferTrial[] group) => string.Join("/", group.Select(g => F(g.Rate)));
+        string verdict = winner != null ? $"{winner} gained >5% twice" :
+            !comparable ? "1.2.8 comparison uncertain" : "No confirmed >5% gain";
+        return ($"{direction}   {hint} · {verdict}", detail.ToString());
     }
 
     internal static string Summary(TransferView view)
@@ -119,8 +145,16 @@ internal static class TransferReport
         var text = new StringBuilder();
         text.AppendLine($"MWB {Version} transfer tests · {(view.Full ? "Full" : "Quick")} · {(complete ? "Complete" : "Partial")} {view.Done}/{view.Total}");
         text.AppendLine("PC A started. Input probes measure network round trips including queuing. Display delay is unmeasured. No settings changed.");
+        void Adapter(string side, string start, string end)
+        {
+            if (!string.IsNullOrWhiteSpace(start)) text.AppendLine($"PC {side} adapter · {start}");
+            if (!string.IsNullOrWhiteSpace(end) && start != end) text.AppendLine($"PC {side} ending rates · {end}");
+        }
+        Adapter("A", view.AdapterA?.Summary(), view.EndA?.Summary());
+        Adapter("B", view.AdapterB?.Summary(), view.EndB?.Summary());
         if (complete && view.Full)
         {
+            text.AppendLine("Pass 1/2 MiB/s @ TCP p95 ms. Gain = >5% faster than 1.2.8 twice with both modes within limits. Summary ranks gains by the slower pass.");
             foreach (string d in Directions)
             {
                 var result = Analyze(view, d);
@@ -131,26 +165,33 @@ internal static class TransferReport
         }
         else text.AppendLine(Summary(view));
         if (view.Rows.Length == 0) return text.ToString().TrimEnd();
-        text.AppendLine("Test limits by pass vs idle in ms. TCP p95 +8, p99 +20, no misses, queue peak <20. UDP when present p95 +8, misses ≤1%. At least 50 replies and peaks <180 ms on each active path.");
-        text.AppendLine("1.2.8 models continuous input. Fixed targets in MiB/s. Open is unpaced. Disk adds writes and flushes. Small uses 512 KiB chunks.");
-        text.AppendLine("Step dir/pass mode | MiB/s MiB seconds | TCP replies/missed median/p95/p99/max jitter queue | UDP replies/missed median/p95/max | mouse events | gate");
-        text.AppendLine("Totals after gate in ms cover pacing/send/ack/hash/write/flush (overlap). Adaptive low/end/high MiB/s and cuts/raises. Dash = unavailable.");
-        text.AppendLine("Gap counts are 1.2.8 requests per 64 KiB at 4/12/30/100 ms, before smoothing. Pressure counts adaptive windows with sparse data/TCP delay or loss/queue/UDP issues (can overlap).");
+        text.AppendLine("Stream measures unpaced encrypted memory throughput with one final receipt, no per-block hashes or receipts.");
+        text.AppendLine("Most recent idle in same direction/pass. TCP and available UDP need 50 replies, median ≤idle+10, p95 ≤max(32,idle+15), peaks <180 ms.");
+        text.AppendLine("TCP p99 ≤max(65,idle+30), queue <20, no misses. UDP loss ≤3% idle, ≤2 percentage points above idle under load or one miss, ≤5% total.");
+        text.AppendLine("Step direction/pass mode | MiB/s MiB sec | TCP replies/misses median/p95/p99/max queue | UDP replies/misses median/p95/max | mouse events, check. Times in ms. Dash = unavailable.");
+        text.AppendLine("Switch and Live show active only. Live needs real input and is unranked. S = starts/worst reaction/first-second TCP p95/max/UDP p95. F = fixed cap.");
+        text.AppendLine("Whole-stage totals T = wait/send/ack/hash, R = requested wait, H = high-resolution timer, G = gap counts 4/12/30/100 ms. C = low/end/high MiB/s cuts/raises/emergency sparse/TCP/queue/UDP counts.");
         foreach (var r in view.Rows.OrderBy(r => r.Step))
         {
-            var x = r.Latency;
+            var x = Sample(r);
             string direction = Direction(r) switch { "A to B" => "AB", "B to A" => "BA", _ => "?" };
             string label = r.Mode == "Fixed" ? "F" + F(r.Target) : Mode(r);
-            string udp = x.UdpSent > 0 ? $"{x.UdpReplies}/{x.UdpMissed} {F(x.UdpMedian)}/{F(x.UdpP95)}/{F(x.UdpMax)}" : "-";
-            string rate = r.Mode == "Idle" ? "-" : F(r.Rate);
-            text.Append(Invariant($"{r.Step} {direction}/{r.Pass} {label} | {rate} {F(r.Bytes / 1048576d)} {F(r.Seconds)} | "));
-            text.Append(Invariant($"{x.Replies}/{x.Missed} {F(x.Median)}/{F(x.P95)}/{F(x.P99)}/{F(x.Max)} {F(x.Jitter)} {F(x.QueuePeak)} | {udp} | {r.Mouse} | {Check(view.Rows, r)}"));
+            static string T(double n) => F(n, "0.#");
+            string udp = x.UdpSent > 0 ? $"{x.UdpReplies}/{x.UdpMissed} {T(x.UdpMedian)}/{T(x.UdpP95)}/{T(x.UdpMax)}" : "-";
+            string rate = r.Mode == "Idle" ? "-" : F(Speed(r));
+            double bytes = Segment(r) ? r.ActiveBytes : r.Bytes;
+            double seconds = Segment(r) ? r.ActiveMs / 1000 : r.Seconds;
+            text.Append(Invariant($"{r.Step} {direction}/{r.Pass} {label} | {rate} {T(bytes / 1048576)} {F(seconds)} | "));
+            text.Append(Invariant($"{x.Replies}/{x.Missed} {T(x.Median)}/{T(x.P95)}/{T(x.P99)}/{T(x.Max)} {T(x.QueuePeak)} | {udp} | {r.Mouse} {Check(view.Rows, r)}"));
+            if (Segment(r))
+                text.Append(Invariant($" S{r.Switches}/{T(r.ReactMs)}/{T(r.Onset.P95)}/{T(r.Onset.Max)}/{T(r.Onset.UdpP95)}"));
             if (r.Mode != "Idle")
-                text.Append($" {F(r.WaitMs, "0")}/{F(r.SendMs, "0")}/{F(r.AckMs, "0")}/{F(r.HashMs, "0")}/{F(r.WriteMs, "0")}/{F(r.FlushMs, "0")}");
-            if (r.Mode == "Adaptive")
-                text.Append(Invariant($" {F(r.LowRate)}/{F(r.EndRate)}/{F(r.HighRate)} {r.Cuts}/{r.Raises} pressure {r.Blind}/{r.TcpPressure}/{r.QueuePressure}/{r.UdpPressure}"));
-            if (r.Mode == "1.2.8")
-                text.Append(Invariant($" gaps {r.Gap4}/{r.Gap12}/{r.Gap30}/{r.Gap100}"));
+                text.Append($" T{F(r.WaitMs, "0")}/{F(r.SendMs, "0")}/{F(r.AckMs, "0")}/{F(r.HashMs, "0")}");
+            if (r.Mode is "1.2.8" or "Switch 1.2.8" or "Precise")
+                text.Append(Invariant($" R{F(r.RequestedMs, "0")} G{r.Gap4}/{r.Gap12}/{r.Gap30}/{r.Gap100}"));
+            if (r.HighResolution) text.Append(" H");
+            if (Controlled(r))
+                text.Append(Invariant($" C{T(r.LowRate)}/{T(r.EndRate)}/{T(r.HighRate)} {r.Cuts}/{r.Raises}/{r.Emergency} {r.Blind}/{r.TcpPressure}/{r.QueuePressure}/{r.UdpPressure}"));
             text.AppendLine();
         }
         return text.ToString().TrimEnd();
@@ -160,20 +201,27 @@ internal static class TransferReport
     {
         static string N(double value) => Known(value) ? F(value, "0.######") : "";
         var text = new StringBuilder();
-        text.AppendLine("Step,Direction,Pass,Mode,Target MiB/s,Seconds,Bytes,Measured MiB/s,Chunks,Chunk KiB,Mouse events,TCP sent,TCP replies,TCP missed,TCP median ms,TCP p95 ms,TCP p99 ms,TCP max ms,Jitter ms,Queue peak ms,UDP sent,UDP replies,UDP missed,UDP median ms,UDP p95 ms,UDP max ms,Wait ms,Send ms,Ack ms,Hash ms,Write ms,Flush ms,Low MiB/s,End MiB/s,High MiB/s,Cuts,Raises,Check,Gap 4 ms,Gap 12 ms,Gap 30 ms,Gap 100 ms,Sparse windows,TCP pressure,Queue pressure,UDP pressure");
+        static string Samples(TransferLatency t) => string.Join(",", t.Sent, t.Replies, t.Missed,
+            N(t.Median), N(t.P95), N(t.P99), N(t.Max), N(t.Jitter), N(t.QueuePeak), t.UdpSent, t.UdpReplies,
+            t.UdpMissed, N(t.UdpMedian), N(t.UdpP95), N(t.UdpMax));
+        const string fields = "TCP sent,TCP replies,TCP missed,TCP median ms,TCP p95 ms,TCP p99 ms,TCP max ms,Jitter ms,Queue peak ms,UDP sent,UDP replies,UDP missed,UDP median ms,UDP p95 ms,UDP max ms";
+        static string Prefix(string name) => string.Join(",", fields.Split(',').Select(f => name + " " + f));
+        text.AppendLine("Step,Direction,Pass,Mode,Target MiB/s,Seconds,Bytes,Measured MiB/s,Chunks,Chunk KiB,Mouse events," + fields + ",Wait ms,Send ms,Ack ms,Hash ms,Write ms,Flush ms,Low MiB/s,End MiB/s,High MiB/s,Cuts,Raises,Check,Gap 4 ms,Gap 12 ms,Gap 30 ms,Gap 100 ms,Sparse windows,TCP pressure,Queue pressure,UDP pressure," +
+            "High resolution,Emergency,Requested ms,Switches,Active ms,Active bytes,Active MiB/s,React ms," + Prefix("Active") + "," + Prefix("Onset"));
         foreach (var r in view.Rows.OrderBy(r => r.Step))
         {
             var t = r.Latency;
-            bool adaptive = r.Mode == "Adaptive";
+            bool adaptive = Controlled(r);
             text.AppendLine(string.Join(",", r.Step, Direction(r), r.Pass, Mode(r), r.Mode == "Fixed" ? N(r.Target) : "",
                 N(r.Seconds), r.Bytes, r.Mode == "Idle" ? "" : N(r.Rate), r.Chunks, r.ChunkKiB, r.Mouse,
-                t.Sent, t.Replies, t.Missed, N(t.Median), N(t.P95), N(t.P99), N(t.Max), N(t.Jitter), N(t.QueuePeak),
-                t.UdpSent, t.UdpReplies, t.UdpMissed, N(t.UdpMedian), N(t.UdpP95), N(t.UdpMax),
+                Samples(t),
                 N(r.WaitMs), N(r.SendMs), N(r.AckMs), N(r.HashMs), N(r.WriteMs), N(r.FlushMs),
                 adaptive ? N(r.LowRate) : "", adaptive ? N(r.EndRate) : "", adaptive ? N(r.HighRate) : "",
                 adaptive ? r.Cuts.ToString(CultureInfo.InvariantCulture) : "", adaptive ? r.Raises.ToString(CultureInfo.InvariantCulture) : "",
                 Check(view.Rows, r), r.Gap4, r.Gap12, r.Gap30, r.Gap100,
-                r.Blind, r.TcpPressure, r.QueuePressure, r.UdpPressure));
+                r.Blind, r.TcpPressure, r.QueuePressure, r.UdpPressure,
+                r.HighResolution, r.Emergency, N(r.RequestedMs), r.Switches, N(r.ActiveMs), r.ActiveBytes,
+                Segment(r) ? N(Speed(r)) : "", N(r.ReactMs), Samples(r.Active), Samples(r.Onset)));
         }
         return text.ToString();
     }
