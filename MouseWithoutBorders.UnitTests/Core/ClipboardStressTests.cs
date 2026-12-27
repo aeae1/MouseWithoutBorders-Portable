@@ -22,6 +22,23 @@ public sealed class ClipboardStressTests
             Assert.IsFalse(string.IsNullOrWhiteSpace(row.Outcome));
             Assert.IsFalse(row.Outcome.Contains("MWB-CLIP", StringComparison.Ordinal));
         }
+        Assert.IsTrue(ClipboardRun.Simulation + rows.Count - 1 <= ClipboardRun.Last);
+        for (int i = 0; i < rows.Count; i++)
+        {
+            var wire = ClipboardStress.Pack(rows[i]);
+            var remote = ClipboardStress.Unpack(i, wire.Count, wire.Duration);
+            Assert.AreEqual(rows[i] with { ElapsedMs = remote.ElapsedMs }, remote);
+            Assert.AreEqual(rows[i].ElapsedMs, remote.ElapsedMs, .001);
+            wire = ClipboardStress.Pack(rows[i] with { Passed = false, Outcome = "PRIVATE-HOST" });
+            remote = ClipboardStress.Unpack(i, wire.Count, wire.Duration);
+            Assert.IsFalse(remote.Passed);
+            Assert.AreEqual(rows[i].Bytes, remote.Bytes);
+            Assert.IsFalse(remote.Outcome.Contains("PRIVATE-HOST"));
+        }
+        Assert.ThrowsException<InvalidOperationException>(() => ClipboardStress.Unpack(-1, 0, 0));
+        Assert.ThrowsException<InvalidOperationException>(() => ClipboardStress.Unpack(rows.Count, 0, 0));
+        Assert.ThrowsException<InvalidOperationException>(() => ClipboardStress.Unpack(0, int.MinValue, 0));
+        Assert.ThrowsException<InvalidOperationException>(() => ClipboardStress.Unpack(0, 10, -1));
         var results = rows.ToDictionary(row => row.Scenario);
         int Bytes(string name) => results[name].Bytes;
         int frame = Bytes("256 KiB/s limit");

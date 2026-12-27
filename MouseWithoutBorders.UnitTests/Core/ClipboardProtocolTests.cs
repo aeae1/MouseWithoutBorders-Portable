@@ -309,13 +309,32 @@ public sealed class ClipboardProtocolTests
                 typeof(LiteHub).GetField("active", Hidden)!.SetValue(hub, new[] { link });
                 Common.Sk = owner;
                 ClipboardTrial.Open = true;
-                try { ExerciseSession(window, link, queue, Control); }
-                finally
+                // DoEvents alone tears down the WinForms synchronization
+                // context between calls. Keep a real message loop alive for
+                // the entire async session, as the portable app does.
+                using var loop = new ApplicationContext();
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo? failure = null;
+                window.BeginInvoke((Action)(() =>
                 {
-                    ClipboardRun.Detach(window);
-                    Application.DoEvents();
-                    Common.Sk = null;
-                }
+                    try
+                    {
+                        Assert.IsInstanceOfType<WindowsFormsSynchronizationContext>(SynchronizationContext.Current);
+                        ExerciseSession(window, link, queue, Control);
+                    }
+                    catch (Exception error)
+                    {
+                        failure = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error);
+                    }
+                    finally
+                    {
+                        ClipboardRun.Detach(window);
+                        Application.DoEvents();
+                        loop.ExitThread();
+                    }
+                }));
+                try { Application.Run(loop); }
+                finally { Common.Sk = null; }
+                failure?.Throw();
                 return;
             }
             var sample = new ClipboardSample(403, 100_000, 0);
@@ -352,6 +371,33 @@ public sealed class ClipboardProtocolTests
             using var actual = WindowsClipboard.GetImage() as System.Drawing.Bitmap;
             Assert.IsNotNull(actual);
             Assert.IsTrue(ClipboardPicture.Matches(actual, picture));
+
+            // The first sample can either finish or remain in flight before
+            // the short replacement is offered. Never accept a late replay.
+            var final = new ClipboardSample(405, 128, 1);
+            var body = SharedClipboard.CompressText("TXT" + final.Generate() + SharedClipboard.TEXT_TYPE_SEP, true);
+            foreach (bool completeFirst in new[] { false, true })
+            {
+                int id = completeFirst ? 20 : 10;
+                SharedClipboard.ArmIncomingTest(link.Peer, final, sample.Token, SharedClipboard.GetClipboardSequenceNumber());
+                Control(ClipboardProtocol.Offer, id, sample.Token, 0);
+                Expect(ClipboardProtocol.Empty, id);
+                if (completeFirst)
+                {
+                    SharedClipboard.Incoming(link.Peer, id, packed, false, "Persistent", 1);
+                    Expect(ClipboardProtocol.Read, id);
+                    Expect(ClipboardProtocol.Ready, id);
+                }
+                Control(ClipboardProtocol.Offer, id + 1, final.Token, 0);
+                Expect(ClipboardProtocol.Empty, id + 1);
+                SharedClipboard.Incoming(link.Peer, id, packed, false, "Persistent", 1);
+                SharedClipboard.Incoming(link.Peer, id + 1, body, false, "Inline", 1);
+                Expect(ClipboardProtocol.Read, id + 1);
+                Expect(ClipboardProtocol.Ready, id + 1);
+                Control(ClipboardProtocol.Offer, id + 2, sample.Token, 0);
+                Expect(ClipboardProtocol.Declined, id + 2);
+                Assert.AreEqual(final.Generate(), WindowsClipboard.GetText());
+            }
         }
         finally
         {

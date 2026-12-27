@@ -412,7 +412,7 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
         }
         else if (trial.Pattern == 7)
         {
-            selectedTest.Text = $"Local simulation  ·  {trial.Phase}  ·  Repeat {trial.Repeat}  ·  {trial.Status}";
+            selectedTest.Text = $"Simulation  ·  {trial.Direction}  ·  {trial.Phase}  ·  Repeat {trial.Repeat}  ·  {trial.Status}";
             stats.Text = $"{trial.Characters:N0} bytes read  ·  {Time(trial.SimulationMs)} ms";
             stages.Text = trial.Validation;
         }

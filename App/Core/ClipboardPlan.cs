@@ -17,7 +17,7 @@ internal sealed class ClipboardPlan
     internal readonly int Options, Size;
     internal bool Both => Kind == Full;
     internal int Transfers => Steps.Length * (Both ? 2 : 1);
-    internal int Total => Transfers + (Both ? ClipboardStress.Count : 0);
+    internal int Total => Transfers + (Both ? 2 * ClipboardStress.Count : 0);
     internal bool Reverse(int index) => index >= Steps.Length;
     internal Step At(int index) => Steps[index % Steps.Length];
 

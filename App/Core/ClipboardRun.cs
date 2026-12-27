@@ -23,7 +23,7 @@ internal static class ClipboardRun
     internal const int Hello = 0x43540300, Request = Hello + 1, Accept = Hello + 2,
         Config = Hello + 3, Go = Hello + 4, Cue = Hello + 5, Armed = Hello + 6,
         Verified = Hello + 7, Ack = Hello + 8, Stop = Hello + 9, Final = Hello + 10,
-        Row = Hello + 16, Last = Row + ClipboardMeasurements.Count / 2 - 1;
+        Row = Hello + 16, Simulation = Row + ClipboardMeasurements.Count / 2, Last = Simulation + 31;
 
     private static volatile Control window;
     private static Timer clock;
@@ -316,20 +316,33 @@ internal static class ClipboardRun
                     ClipboardStress.Run(list.Add, Token);
                     return list;
                 }, Token);
-                foreach (var result in results)
+                Check();
+                int failures = 0;
+                void Store(ClipboardStress.Result result, bool fromA)
                 {
-                    Token.ThrowIfCancellationRequested();
+                    if (!result.Passed) failures++;
                     ClipboardTrial.Store(new ClipboardTrial(ClipboardPlan.RowId(Id, Progress), result.Bytes,
                         7, 0, result.Route, result.Passed ? "Passed" : "Failed", -1)
                     {
-                        Direction = "Local", Phase = result.Scenario, Mode = "", Row = Progress + 1,
+                        Direction = fromA ? "PC A" : "PC B", Phase = result.Scenario, Mode = "", Row = Progress + 1,
                         Validation = result.Outcome, SimulationMs = result.ElapsedMs, Compression = "",
                     });
                     Progress++;
                 }
-                Send(Final, results.Count(r => !r.Passed));
-                var other = await Next(Final, timeout: 60);
-                int failures = results.Count(r => !r.Passed) + other.Y;
+                for (int i = 0; i < results.Count; i++)
+                {
+                    var packet = ClipboardStress.Pack(results[i]);
+                    Send(Simulation + i, packet.Count, packet.Duration);
+                }
+                for (int i = 0; i < results.Count; i++)
+                {
+                    var packet = await Next(Simulation + i, timeout: 60);
+                    var remote = ClipboardStress.Unpack(i, packet.Y, packet.WheelDelta);
+                    Store(initiator ? results[i] : remote, true);
+                    Store(initiator ? remote : results[i], false);
+                }
+                Send(Final, failures);
+                await Next(Final, failures, 60);
                 Status = $"{plan.Transfers} transfers verified both ways. {results.Count} simulations per PC, {failures} failures. Export CSV on this PC.";
             }
             else Status = $"{Progress} of {Maximum} verified. Export CSV on this PC.";

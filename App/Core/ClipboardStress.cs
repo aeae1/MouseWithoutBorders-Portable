@@ -45,6 +45,22 @@ internal static class ClipboardStress
 
     internal static int Count => Plan.Length;
 
+    // The peer runs the same ordered scenarios. Exchange only a byte count,
+    // success bit and elapsed time. Labels are derived from the local recipe.
+    internal static (int Count, int Duration) Pack(Result result) =>
+        (result.Passed ? result.Bytes : ~result.Bytes, ClipboardProtocol.Micros(result.ElapsedMs));
+
+    internal static Result Unpack(int index, int count, int duration)
+    {
+        bool passed = count >= 0;
+        int bytes = passed ? count : ~count;
+        if ((uint)index >= (uint)Count || bytes > 16 * 1024 * 1024 || duration < 0)
+            throw new InvalidOperationException("Invalid simulation result.");
+        var scenario = Plan[index];
+        return new Result(scenario.Name, scenario.Route, bytes, duration / 1000.0, passed,
+            passed ? scenario.Outcome : "Failed on the other PC");
+    }
+
     internal static void Run(Action<Result> report, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(report);

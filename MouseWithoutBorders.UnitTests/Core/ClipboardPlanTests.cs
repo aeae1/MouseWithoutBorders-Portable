@@ -24,7 +24,7 @@ public sealed class ClipboardPlanTests
         Assert.IsTrue(plan.Both);
         Assert.AreEqual(369, plan.Steps.Length);
         Assert.AreEqual(738, plan.Transfers);
-        Assert.AreEqual(738 + ClipboardStress.Count, plan.Total);
+        Assert.AreEqual(738 + 2 * ClipboardStress.Count, plan.Total);
         Assert.IsTrue(plan.Total <= ClipboardTrial.Capacity);
         var other = ClipboardPlan.Decode(plan.Kind, plan.Options, plan.Size);
         Assert.IsNotNull(other);

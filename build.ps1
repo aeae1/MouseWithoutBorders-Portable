@@ -64,17 +64,7 @@ if ($RunTests) {
     Write-Host 'Running unit tests'
     & $dotnet.Source test $testProject --no-build --no-restore -c $Configuration "-p:Platform=$Platform"
     if ($LASTEXITCODE -ne 0) {
-        $testExit = $LASTEXITCODE
-        # A test host crash can otherwise leave just a path on a discarded runner.
-        if ($env:GITHUB_ACTIONS -eq 'true' -and $env:MWB_EXPLORER_SMOKE -eq 'github-hosted') {
-            Get-ChildItem (Join-Path $PSScriptRoot 'artifacts/tests') -Recurse -Filter '*UnitTests*.log' -ErrorAction SilentlyContinue |
-                Where-Object { $_.Directory.Name -eq 'TestResults' } | ForEach-Object {
-                    Get-Content -LiteralPath $_.FullName -Tail 100 | ForEach-Object {
-                        if ($_.Length -le 512) { Write-Host $_ }
-                    }
-                }
-        }
-        throw "Unit tests failed (exit code $testExit)."
+        throw "Unit tests failed (exit code $LASTEXITCODE)."
     }
 }
 
