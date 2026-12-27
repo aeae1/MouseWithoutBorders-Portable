@@ -58,6 +58,28 @@ public sealed class ClipboardMemoryTests
         }
     }
 
+    // The shell can briefly open a freshly written bitmap. Retry only a busy
+    // open, on this desktop thread and for the original clipboard sequence.
+    // Conversion errors, changed selections and pixel mismatches still fail.
+    private static Bitmap ReadAfterWrite(IntPtr reader, uint sequence)
+    {
+        ReadOnlySpan<int> delays = [10, 25, 50, 90];
+        for (int attempt = 0; ; attempt++)
+        {
+            Assert.AreEqual(sequence, SharedClipboard.GetClipboardSequenceNumber());
+            var bitmap = SharedClipboard.ReadBitmap(sequence, out int issue, reader);
+            if (issue == ClipboardIssue.BitmapBusy && attempt < delays.Length)
+            {
+                Assert.IsNull(bitmap);
+                System.Threading.Thread.Sleep(delays[attempt]);
+                continue;
+            }
+            Assert.AreEqual(0, issue, $"Native bitmap read after {attempt} retries");
+            Assert.IsNotNull(bitmap);
+            return bitmap;
+        }
+    }
+
     [TestMethod]
     public Task RepeatedImageCopiesDoNotAccumulateBitmaps() => OnDesktop(owner =>
     {
@@ -69,9 +91,7 @@ public sealed class ClipboardMemoryTests
             using var image = ClipboardPicture.Generate(sample);
             Assert.AreEqual(0, SharedClipboard.AlphaPng(image).Count);
             var sequence = Write(owner, image);
-            using var native = SharedClipboard.ReadBitmap(sequence, out int issue);
-            Assert.AreEqual(0, issue);
-            Assert.IsNotNull(native);
+            using var native = ReadAfterWrite(owner, sequence);
             Assert.IsTrue(ClipboardPicture.Matches(native, sample), $"Native image {index}");
             using var actual = WindowsClipboard.GetImage() as Bitmap;
             Assert.IsNotNull(actual);
@@ -103,8 +123,7 @@ public sealed class ClipboardMemoryTests
             uint sequence = Write(owner, image);
             Assert.IsTrue(IsClipboardFormatAvailable(8));
             Assert.IsTrue(IsClipboardFormatAvailable(2));
-            using var copy = SharedClipboard.ReadBitmap(sequence);
-            Assert.IsNotNull(copy);
+            using var copy = ReadAfterWrite(owner, sequence);
             Assert.AreEqual(image.Size, copy.Size);
             for (int y = 0; y < image.Height; y++)
                 for (int x = 0; x < width; x++)
