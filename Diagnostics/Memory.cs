@@ -62,6 +62,7 @@ internal static class Benchmark
             if(attempt>0)
             {
                 retries++;
+                Console.WriteLine($"BLOCK retry current={Clip.GetClipboardSequenceNumber()==seq} id={token} mode={mode} attempt={attempt}");
                 System.Threading.Thread.Sleep(attempt*10);
                 Check(Clip.GetClipboardSequenceNumber()==seq, "Changed sequence on retry");
             }
@@ -69,10 +70,10 @@ internal static class Benchmark
             var content = FormHelper.ReadContent(ref d, out var snapshot);
             if (!image)
             {
-                if(content!=ClipboardMMHelper.SharedContent.Text && attempt<3) continue;
+                if(content!=ClipboardMMHelper.SharedContent.Text && attempt<3) { Console.WriteLine($"BLOCK no-text-class id={token} type={content}"); continue; }
                 Check(content == ClipboardMMHelper.SharedContent.Text, $"No text at {token} type {content}");
                 string wire = FormHelper.GetClipboardText(snapshot,ref d);
-                if(string.IsNullOrEmpty(wire) && attempt<3) continue;
+                if(string.IsNullOrEmpty(wire) && attempt<3) { Console.WriteLine($"BLOCK no-text-read id={token} length={wire?.Length??-1}"); continue; }
                 Check(ClipboardTrial.TrySample(wire, out var s, false) && s.Token==token, $"Wrong text id={token} length={wire?.Length ?? -1} seqMatch={Clip.GetClipboardSequenceNumber()==seq} mode={mode}");
                 FormHelper.SendCapturedText(proxy,seq,wire,d);
             }
@@ -90,6 +91,11 @@ internal static class Benchmark
             return;
         }
     }
+    // The alternate framing is scoped to the two generated-data benchmark processes.
+    static bool Binary => Environment.GetEnvironmentVariable("MWB_PROBE_PACK")=="1";
+    static StreamJsonRpc.IJsonRpcMessageHandler Format(Stream pipe) =>
+        new StreamJsonRpc.LengthHeaderMessageHandler(pipe,pipe,new StreamJsonRpc.MessagePackFormatter());
+
     static void Helper(string pipe)
     {
         role="helper";
@@ -97,7 +103,7 @@ internal static class Benchmark
         conn.Connect(15000);
         IpcChannel<object>.VerifyServerOwner(conn);
         LocalSelection.VerifyServer(conn);
-        var proxy=Task.Run(()=>Rpc.Attach<IClipboardHelper>(conn)).GetAwaiter().GetResult();
+        var proxy=Task.Run(()=>Binary ? Rpc.Attach<IClipboardHelper>(Format(conn)) : Rpc.Attach<IClipboardHelper>(conn)).GetAwaiter().GetResult();
         using var disposable=(IDisposable)proxy;
         while (Console.ReadLine() is string line)
         {
@@ -114,7 +120,7 @@ internal static class Benchmark
     [MethodImpl(MethodImplOptions.NoInlining)]
     static void Send(Process child, IClipboardHelper proxy, int id, Step step)
     {
-        var sample = new ClipboardSample(id,step.Characters,step.Pattern);
+        var sample = new ClipboardSample(id,step.Characters,step.Pattern,step.Unicode);
         bool image=step.Pattern>=3;
         uint seq;
         if(image)
@@ -144,7 +150,7 @@ internal static class Benchmark
             ready.WaitAsync(TimeSpan.FromSeconds(25)).GetAwaiter().GetResult();
             LocalSelection.VerifyClient(server,true);
         }
-        using var service=pipe ? Task.Run(()=>Rpc.Attach(server,target)).GetAwaiter().GetResult() : null;
+        using var service=pipe ? Task.Run(()=>Binary ? Rpc.Attach(Format(server),target) : Rpc.Attach(server,target)).GetAwaiter().GetResult() : null;
         void Mark(string note)
         {
             child?.StandardInput.WriteLine("mark "+note);
@@ -152,22 +158,24 @@ internal static class Benchmark
             Record(note);
         }
         var steps=ClipboardPlan.Thorough();
+        if(role=="small") steps=ClipboardPlan.Endurance();
         if(role=="images") steps=steps.Where(s=>s.Pattern>=3).ToArray();
         if(role=="text") steps=steps.Where(s=>s.Pattern<3).ToArray();
         int id=900;
         Send(child,target,++id,new Step(128));
         Mark("warm");
-        for(int round=1;round<=3;round++)
+        for(int round=1;round<=(role=="small" ? 1 : 3);round++)
         {
             high=0;
             string phase="";
             foreach(var s in steps)
             {
-                if(phase!=s.Phase && phase!="") Mark(round+"-"+phase.Replace(" ","_"));
+                if(role=="small" && (id-901)%1000==0) Mark("at"+(id-901));
+                if(role!="small" && phase!=s.Phase && phase!="") Mark(round+"-"+phase.Replace(" ","_"));
                 phase=s.Phase;
                 if(s.ReplaceMs>=0) Send(child,target,++id,new Step(1_000_000));
                 Send(child,target,++id,s);
-                if(pipe) System.Threading.Thread.Sleep(4);
+                if(pipe) System.Threading.Thread.Sleep(role=="small" ? 1 : 4);
             }
             Mark(round+"-end");
             Console.WriteLine($"BLOCK {role} {round} send-sample-high-MiB={MiB(high):F1}");
@@ -338,7 +346,7 @@ internal static class Benchmark
             if(role.StartsWith("img-")) Images(form.Handle);
             else if(role=="history") History();
             else if(role=="receive" || role=="plain") Receiver(form.Handle);
-            else SendBlocks(role=="pipe");
+            else SendBlocks(role=="pipe" || role=="small");
             Win.Clear();
             Collect(); Record("empty");
             Console.WriteLine("FINISHED "+role);

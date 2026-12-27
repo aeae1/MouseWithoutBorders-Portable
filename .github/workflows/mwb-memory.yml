@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [img-write, img-read, img-gen, img-normal, img-altread, img-altwrite, img-both]
+        mode: [pipe, pack, pack-lean, small]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,5 +30,6 @@ jobs:
         run: |
           if ('${{ matrix.mode }}' -like '*-lean') { $env:DOTNET_GCConserveMemory='5' }
           $mode = '${{ matrix.mode }}' -replace '-lean$', ''
+          if ($mode -eq 'pack') { $env:MWB_PROBE_PACK='1'; $mode='pipe' }
           & .\artifacts\memory\MouseWithoutBorders.UnitTests.exe $mode
           if ($LASTEXITCODE -ne 0) { throw "Memory probe failed." }
