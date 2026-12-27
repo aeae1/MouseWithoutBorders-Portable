@@ -196,7 +196,18 @@ internal static partial class Clipboard
 
     internal static void AbortIncoming(LiteLink link, int id)
     {
-        if (pending is { } copy && copy.Link == link && copy.Id == id) Reject(copy, ClipboardIssue.Sender);
+        lock (copyGate)
+        {
+            if (pending is not { } copy || copy.Link != link || copy.Id != id) return;
+            // An abort may outrun the UI work that clears the previous item.
+            // For ordinary text, still finish that clear and forbid any body.
+            if (copy.Test == 0 && !copy.Image && !copy.Cleared.Task.IsCompleted)
+            {
+                copy.EmptyOnly = true;
+                return;
+            }
+            Reject(copy, ClipboardIssue.Sender);
+        }
     }
 
     internal static void Incoming(ID peer, int id, byte[] bytes, bool image, string route, double receiveMs)

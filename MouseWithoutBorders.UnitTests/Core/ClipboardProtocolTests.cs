@@ -440,6 +440,17 @@ public sealed class ClipboardProtocolTests
             Control(ClipboardProtocol.LeaveEmpty, 501, 0, 0);
             Assert.AreEqual(literal, WindowsClipboard.GetText());
 
+            // A failure can arrive before the UI has opened the clipboard.
+            // Queue both messages on a worker before pumping any UI work.
+            Task.Run(() =>
+            {
+                Control(ClipboardProtocol.TextOffer, 504, 3, 0);
+                Control(ClipboardProtocol.Abort, 504, 0, 0);
+            }).WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+            Expect(ClipboardProtocol.Empty, 504);
+            Assert.IsFalse(WindowsClipboard.ContainsText());
+            Assert.IsFalse(SharedClipboard.IsExpected(link.Peer, 504));
+
             // An oversized explicit copy stays intact locally. Only its
             // preflight and matching terminal message may leave the sender.
             var testHub = new LiteHub();
@@ -454,7 +465,7 @@ public sealed class ClipboardProtocolTests
                 InputQueue.Entry frame = default;
                 Assert.IsTrue(SpinWait.SpinUntil(() => queue.Take(0, out frame), 5000));
                 Assert.AreEqual(ClipboardProtocol.TextOffer, frame.Packet.Md.dwFlags);
-                Assert.AreEqual(3, frame.Packet.Md.Y);
+                Assert.AreEqual(4, frame.Packet.Md.Y);
                 Expect(ClipboardProtocol.LeaveEmpty, frame.Packet.Md.X);
                 Assert.IsNull(SharedClipboard.Published);
                 Assert.AreEqual(oversized.Length, WindowsClipboard.GetText().Length);
