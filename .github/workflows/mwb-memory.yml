@@ -1,0 +1,32 @@
+name: Clipboard memory investigation
+on:
+  push:
+    branches: ['diagnostics/clipboard-memory']
+permissions:
+  contents: read
+jobs:
+  measure:
+    name: Measure ${{ matrix.mode }}
+    runs-on: windows-2025
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [pipe, direct, receive, history]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: microsoft/setup-msbuild@v2
+      - name: Compile separate measurement program
+        run: msbuild Diagnostics\MwbMemory.csproj /restore /m /v:minimal /p:Configuration=Release /p:Platform=x64
+      - name: Measure generated data on isolated hosted desktop
+        env:
+          MWB_MEMORY_HOST: ${{ runner.environment }}
+        shell: pwsh
+        run: |
+          & .\artifacts\memory\MouseWithoutBorders.UnitTests.exe '${{ matrix.mode }}'
+          if ($LASTEXITCODE -ne 0) { throw "Memory probe failed." }
