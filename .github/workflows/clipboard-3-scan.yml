@@ -1,0 +1,69 @@
+name: Inspect original clipboard.3 artifact
+
+on:
+  push:
+    branches: ['diagnostics/clipboard-3-scan']
+
+# No checkout, build, execution of the sample, or redistribution.
+permissions:
+  actions: read
+
+jobs:
+  scan:
+    name: Check immutable artifact on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - name: Get the original ZIP and check both digests
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'mwb-original.zip'
+          $folder = Join-Path $env:RUNNER_TEMP 'sample'
+          $exe = Join-Path $folder 'MouseWithoutBorders.exe'
+          gh api 'repos/aeae1/MouseWithoutBorders-Portable/actions/artifacts/17951092622/zip' > $zip
+          if ($LASTEXITCODE -ne 0) { throw 'Could not fetch original artifact' }
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne 'ac83e3749b43fd9cfd336d200a9288ab21e888281e37ff433004695b24ca195f') { throw 'Unexpected ZIP' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $folder
+          if ((Get-FileHash $exe -Algorithm SHA256).Hash -ne '0604c2f96c76de3b8252e851c4519ad04643042764750e3962d42fb4169b7e8e') { throw 'Unexpected EXE' }
+          Move-Item -LiteralPath $zip -Destination $folder
+          Write-Host 'Both original SHA-256 digests match.'
+      - name: Static scan using the ClamAV image with embedded definitions
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull clamav/clamav:stable
+          scanner=$(docker image inspect clamav/clamav:stable --format '{{.Id}}')
+          docker run --rm --network none --entrypoint clamscan "$scanner" --version
+          docker run --rm --network none --cap-drop ALL --security-opt=no-new-privileges \
+            --volume "$RUNNER_TEMP/sample:/sample:ro" --entrypoint clamscan "$scanner" \
+            --max-filesize=256M --max-scansize=512M --alert-exceeds-max=yes \
+            /sample/mwb-original.zip /sample/MouseWithoutBorders.exe
+      - name: Check signature and request Defender scan if available
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $folder = Join-Path $env:RUNNER_TEMP 'sample'
+          $exe = Join-Path $folder 'MouseWithoutBorders.exe'
+          Get-AuthenticodeSignature $exe | Select-Object Status,StatusMessage
+          $status = Get-MpComputerStatus
+          $status | Select-Object AMServiceEnabled,AntivirusEnabled,AntivirusSignatureVersion,AntivirusSignatureLastUpdated | Format-List
+          if (!$status.AMServiceEnabled -or !$status.AntivirusEnabled) { throw 'Defender unavailable on this runner' }
+          if ($status.AntivirusSignatureAge -ge 1) { Update-MpSignature }
+          $started = Get-Date
+          Start-MpScan -ScanType CustomScan -ScanPath $folder
+          $detection = @(Get-MpThreatDetection | Where-Object { $_.InitialDetectionTime -ge $started.AddMinutes(-2) })
+          if ($detection.Count) {
+            Get-MpThreat | Select-Object ThreatID,ThreatName,SeverityID | Format-List
+            throw 'Defender recorded a detection on this runner'
+          }
+          if (!(Test-Path $exe) -or !(Test-Path (Join-Path $folder 'mwb-original.zip'))) { throw 'Original files missing' }
+          Write-Host 'Custom scan completed, no Defender detection reported.'
