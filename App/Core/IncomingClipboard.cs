@@ -88,9 +88,11 @@ internal static partial class Clipboard
             {
                 lock (copyGate)
                 {
-                    if (!copy.Active || !copy.Original.Current) break;
+                    if (!copy.Active || !copy.Original.Current ||
+                        !ClipboardRun.MayEmpty(copy.Link, copy.Test, copy.Original.Sequence)) break;
                     if (TryEmpty(copy.Original, out var cleared))
                     {
+                        ClipboardRun.Emptied(copy.Link, copy.Test, cleared.Sequence);
                         ClearOfferCore();
                         ClipboardProtocol.Post(copy.Link, ClipboardProtocol.Empty, copy.Id);
                         copy.Cleared.TrySetResult(cleared);
@@ -119,6 +121,11 @@ internal static partial class Clipboard
         if (notify && copy.Test == 0)
             Common.ShowToolTip("Clipboard transfer did not finish. Copy the item again.", 2500,
                 ToolTipIcon.Warning, Setting.Values.ShowClipNetStatus);
+    }
+
+    internal static void StopIncomingTest(ID peer)
+    {
+        if (pending is { Test: > 0 } copy && copy.Link.Peer == peer) Reject(copy);
     }
 
     internal static void AbortIncoming(LiteLink link, int id)

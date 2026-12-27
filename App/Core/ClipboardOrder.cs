@@ -71,7 +71,12 @@ internal static partial class Clipboard
     private sealed record Selection(CopyStamp Stamp, int Id, int Characters, int Test, string Request, string Compression,
         LiteLink[] Modern, LiteLink[] Legacy, double Started);
     private static Selection preparing;
-    private static string testPeer, testRoute, testCompression;
+    private static string testPeer, testRoute, testCompression, testMode;
+
+    internal static string CaptureMode(uint sequence)
+    {
+        lock (copyGate) return sequence == testSequence && testToken > 0 ? testMode : "Classic";
+    }
 
     internal static LiteLink[] Targets() => Common.Sk?.Hub.Active
         .Where(link => link.Alive && MachineStuff.InMachineMatrix(link.Name)).ToArray() ?? Array.Empty<LiteLink>();
@@ -106,19 +111,23 @@ internal static partial class Clipboard
         _ = CopyTestText(text, sample, 0, null);
 
     internal static uint CopyTestText(string text, ClipboardSample sample, uint expectedSequence, string peer,
-        string route = "Auto", string compression = "Fast")
+        string route = "Auto", string compression = "Fast", string mode = "Classic")
     {
         if (!ClipboardSample.TryParse(text, out var test) || test != sample) throw new ArgumentException("Invalid text sample.");
-        return WriteTest(() => SystemClipboard.SetText(text), sample, expectedSequence, peer, route, compression);
+        return WriteTest(() =>
+        {
+            if (mode is "Snapshot" or "Deferred") ClipboardCapture.WriteSnapshotText(text);
+            else SystemClipboard.SetText(text);
+        }, sample, expectedSequence, peer, route, compression, mode);
     }
 
-    internal static uint CopyTestImage(Bitmap image, ClipboardSample sample, uint expectedSequence, string peer)
+    internal static uint CopyTestImage(Bitmap image, ClipboardSample sample, uint expectedSequence, string peer, string route = "Auto")
     {
         if (!ClipboardPicture.TrySample(image, out var test) || test != sample) throw new ArgumentException("Invalid image sample.");
-        return WriteTest(() => SystemClipboard.SetImage(image), sample, expectedSequence, peer, "Auto", "PNG");
+        return WriteTest(() => SystemClipboard.SetImage(image), sample, expectedSequence, peer, route, "PNG", "Classic");
     }
 
-    private static uint WriteTest(Action write, ClipboardSample sample, uint expected, string peer, string route, string compression)
+    private static uint WriteTest(Action write, ClipboardSample sample, uint expected, string peer, string route, string compression, string mode)
     {
         lock (copyGate)
         {
@@ -126,12 +135,14 @@ internal static partial class Clipboard
             if (expected != 0 && expected != GetClipboardSequenceNumber()) return 0;
             double start = ProbeHistory.Clock;
             write();
+            double written = ProbeHistory.Clock - start;
             testSequence = GetClipboardSequenceNumber();
             testToken = CanShare ? sample.Token : 0;
             testPeer = peer;
             testRoute = route;
             testCompression = compression;
-            ClipboardTrial.Start(sample, start, testToken != 0, compression);
+            testMode = mode;
+            ClipboardTrial.Start(sample, start, testToken != 0, compression, written, mode);
             if (testToken == 0) ClearOldOffer();
             return testSequence;
         }

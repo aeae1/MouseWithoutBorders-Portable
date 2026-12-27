@@ -53,6 +53,7 @@ internal sealed class ClipboardProtocol
 
     internal bool Control(LiteLink link, MOUSEDATA data)
     {
+        if (ClipboardRun.Control(link, data)) return true;
         int id = data.X;
         if (data.dwFlags == Offer)
         {

@@ -14,11 +14,11 @@ internal static class ClipboardPicture
 
     internal static Bitmap Generate(ClipboardSample sample)
     {
-        if (sample.Token <= 0 || sample.Pattern is not (3 or 4) ||
-            sample.Characters != (sample.Pattern == 3 ? 640 * 360 : 1280 * 720))
+        if (sample.Token <= 0 || sample.Pattern is < 3 or > 6 ||
+            sample.Characters != ClipboardBattery.Picture(sample.Pattern).Characters)
             throw new ArgumentOutOfRangeException(nameof(sample));
-        int scale = sample.Pattern - 2;
-        var image = new Bitmap(640 * scale, 360 * scale, PixelFormat.Format32bppArgb);
+        int width = sample.Pattern switch { 3 => 640, 4 => 1280, 5 => 800, _ => 1920 };
+        var image = new Bitmap(width, sample.Characters / width, PixelFormat.Format32bppArgb);
         try
         {
             Render(image, sample, verify: false);
@@ -33,7 +33,7 @@ internal static class ClipboardPicture
     {
         sample = default;
         if (image == null) return false;
-        int pattern = (image.Width, image.Height) switch { (640, 360) => 3, (1280, 720) => 4, _ => 0 };
+        int pattern = (image.Width, image.Height) switch { (640, 360) => 3, (1280, 720) => 4, (800, 450) => 5, (1920, 1080) => 6, _ => 0 };
         if (pattern == 0) return false;
         uint ReadWord(int start)
         {
@@ -69,7 +69,7 @@ internal static class ClipboardPicture
             for (int y = 0; y < height; y++)
             {
                 if (sample.Pattern == 3) Dashboard(row, y);
-                else Landscape(row, y, ref state);
+                else Landscape(row, y * 720 / height, ref state);
                 if (y == 0)
                 {
                     WriteWord(row, 0, Magic | (uint)sample.Pattern);

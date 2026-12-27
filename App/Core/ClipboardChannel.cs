@@ -114,6 +114,7 @@ internal sealed class ClipboardChannel : IDisposable
                     connection = null;
                 }
             }
+            bool reused = connection != null;
             if (connection == null)
             {
                 token.ThrowIfCancellationRequested();
@@ -131,7 +132,7 @@ internal sealed class ClipboardChannel : IDisposable
                 Finish(connection.Input, copy.Id);
             }
             token.ThrowIfCancellationRequested();
-            ClipboardTrial.Sent(copy, link, route, connected - start, ProbeHistory.Clock - connected);
+            ClipboardTrial.Sent(copy, link, route, connected - start, ProbeHistory.Clock - connected, reused);
             if (reuse) { Park(connection); connection = null; }
         }
         finally { connection?.Dispose(); }

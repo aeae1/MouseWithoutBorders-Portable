@@ -122,6 +122,11 @@ namespace MouseWithoutBorders
         void CaptureRemoteDrag(int ticket, string[] paths);
 
         Task<int> BeginText(uint sequence, int characters, int sample);
+        Task<string> CaptureMode(uint sequence);
+        void PackedTextTimed(uint sequence, int id, byte[] bytes, double capturedAt, double compressionMs,
+            double sentAt, int sample, string mode, double[] timings);
+        void PackedImageTimed(uint sequence, byte[] bytes, int sample, double capturedAt, double compressionMs,
+            double sentAt, string mode, double[] timings);
         void PackedImage(uint sequence, byte[] bytes, int sample, double capturedAt, double compressionMs, double sentAt);
         void PackedText(uint sequence, int id, byte[] bytes, double capturedAt, double compressionMs, double sentAt);
         void PublishCopy(ByteArrayOrString data, uint sequence);
@@ -169,6 +174,24 @@ namespace MouseWithoutBorders
 
         public Task<int> BeginText(uint sequence, int characters, int sample) =>
             Task.FromResult(Clipboard.BeginText(sequence, characters, sample));
+
+        public Task<string> CaptureMode(uint sequence) => Task.FromResult(Clipboard.CaptureMode(sequence));
+
+        public void PackedTextTimed(uint sequence, int id, byte[] bytes, double capturedAt, double compressionMs,
+            double sentAt, int sample, string mode, double[] timings)
+        {
+            if (sample > 0 && ClipboardCapture.TryRead(mode, timings, out var details))
+                ClipboardTrial.CaptureDetails(sequence, sample, details);
+            PackedText(sequence, id, bytes, capturedAt, compressionMs, sentAt);
+        }
+
+        public void PackedImageTimed(uint sequence, byte[] bytes, int sample, double capturedAt, double compressionMs,
+            double sentAt, string mode, double[] timings)
+        {
+            if (sample > 0 && ClipboardCapture.TryRead(mode, timings, out var details))
+                ClipboardTrial.CaptureDetails(sequence, sample, details);
+            PackedImage(sequence, bytes, sample, capturedAt, compressionMs, sentAt);
+        }
 
         public void PackedImage(uint sequence, byte[] bytes, int sample, double capturedAt, double compressionMs, double sentAt) =>
             Clipboard.PackedImage(sequence, bytes, sample, capturedAt, compressionMs, sentAt);
@@ -440,15 +463,34 @@ namespace MouseWithoutBorders
 
         internal static SharedContent ShareableContent()
         {
+            var ignored = default(ClipboardCapture);
+            return ShareableContent(ref ignored);
+        }
+
+        internal static SharedContent ShareableContent(ref ClipboardCapture details, IDataObject snapshot = null)
+        {
+            double start = ProbeHistory.Clock, files = -1, text = -1, image = -1;
             try
             {
                 return IpcChannelHelper.Retry(nameof(ShareableContent), () =>
                 {
                     // A shell selection can also expose its names or a bitmap preview.
                     // Never read its paths or fall through to a secondary format.
-                    if (SystemClipboard.ContainsFileDropList()) return SharedContent.LocalOnly;
-                    if (SystemClipboard.ContainsText()) return SharedContent.Text;
-                    return SystemClipboard.ContainsImage() ? SharedContent.Image : SharedContent.LocalOnly;
+                    bool hasFiles = snapshot == null ? SystemClipboard.ContainsFileDropList() :
+                        snapshot.GetDataPresent(DataFormats.FileDrop, true);
+                    double afterFiles = ProbeHistory.Clock;
+                    files = afterFiles - start;
+                    if (hasFiles) return SharedContent.LocalOnly;
+                    bool hasText = snapshot == null ? SystemClipboard.ContainsText() :
+                        snapshot.GetDataPresent(DataFormats.UnicodeText, false);
+                    double afterText = ProbeHistory.Clock;
+                    text = afterText - afterFiles;
+                    if (hasText) return SharedContent.Text;
+                    // Snapshot comparisons only apply to generated text.
+                    if (snapshot != null) return SharedContent.LocalOnly;
+                    bool hasImage = SystemClipboard.ContainsImage();
+                    image = ProbeHistory.Clock - afterText;
+                    return hasImage ? SharedContent.Image : SharedContent.LocalOnly;
                 }, Log);
             }
             catch (Exception e) when (e is ExternalException or ThreadStateException)
@@ -456,6 +498,10 @@ namespace MouseWithoutBorders
                 Log(e);
                 ReHookClipboard();
                 return SharedContent.LocalOnly;
+            }
+            finally
+            {
+                details = details with { FileDropMs = files, TextProbeMs = text, ImageProbeMs = image };
             }
         }
 

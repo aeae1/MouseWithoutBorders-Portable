@@ -9,22 +9,25 @@ namespace MouseWithoutBorders.Core;
 
 internal static class ClipboardBattery
 {
-    internal static readonly string[] Patterns = ["Log lines", "Random text", "Repeating", "Flat image", "Detail image"];
+    internal static readonly string[] Patterns = ["Log lines", "Random text", "Repeating", "Flat image", "Detail image", "800×450", "1920×1080", "Simulation"];
     internal static readonly string[] Routes = ["Auto", "Inline", "Persistent", "Background"];
     internal static readonly string[] Compressions = ["Fast", "Optimal"];
 
-    internal readonly record struct Step(int Characters, int Pattern = 1, string Route = "Auto", string Compression = "Fast");
+    internal readonly record struct Step(int Characters, int Pattern = 1, string Route = "Auto", string Compression = "Fast",
+        string Phase = "Custom", int Repeat = 1, int Group = 0, string Mode = "Classic", int ReplaceMs = -1);
 
     internal static Step Picture(int pattern) => pattern switch
     {
         3 => new(640 * 360, 3, Compression: "PNG"),
         4 => new(1280 * 720, 4, Compression: "PNG"),
+        5 => new(800 * 450, 5, Compression: "PNG"),
+        6 => new(1920 * 1080, 6, Compression: "PNG"),
         _ => throw new ArgumentOutOfRangeException(nameof(pattern)),
     };
 
     internal static Step[] Plan()
     {
-        // Keep the suite inside the 24-item history. Run transport comparisons
+        // Retain the earlier 24-item suite for quick comparisons
         // twice so a new connection can be compared with a reused connection.
         Step[] pairs =
         [
@@ -43,7 +46,9 @@ internal static class ClipboardBattery
     {
         var values = results.Where(t => t.Milliseconds >= 0 && t.Pattern == trial.Pattern &&
             t.Characters == trial.Characters && t.Route == trial.Route && t.Compression == trial.Compression &&
-            t.Status == trial.Status).Select(t => t.Milliseconds).Order().ToArray();
+            t.Status == trial.Status && t.Direction == trial.Direction && t.Mode == trial.Mode &&
+            t.Phase == trial.Phase && t.Connection == trial.Connection && t.FirstRoute == trial.FirstRoute &&
+            t.ReplaceAfterMs == trial.ReplaceAfterMs).Select(t => t.Milliseconds).Order().ToArray();
         return values.Length == 0 ? default : new Summary(values.Length, values[0], values[^1], values.Average(),
             values[(int)Math.Ceiling(values.Length * .95) - 1]);
     }
@@ -60,14 +65,29 @@ internal static class ClipboardBattery
     {
         static string Ms(double value) => value < 0 ? "" : value.ToString("0.###", CultureInfo.InvariantCulture);
         var text = new StringBuilder();
-        text.AppendLine("Test ID,Pattern,Size,Unit,Packed bytes,Route,Compression,Status,Empty ms,Capture ms,IPC ms,Compress ms,Connect ms,Send ms,Receive ms,Decode ms,Write ms,Ready ms,Completed repeats,Min ms,Max ms,Average ms,P95 ms");
+        text.AppendLine("Test ID,Pattern,Size,Unit,Packed bytes,Route,Compression,Status," +
+            "Direction,Step,Phase,Group,Repeat,Sample ID,Read mode,Connection,Validation,Verify ms," +
+            "Local write ms,Notification ms,Sequence ms,Choose mode ms,Snapshot ms,File check ms,Text check ms,Image check ms," +
+            "Plain read ms,RTF read ms,HTML read ms,Image read ms,Assemble ms,Begin RPC ms,After capture to empty ms,Empty to ready ms," +
+            "Ping ms,Jitter ms,Queue ms,Recent input,First route,Replacement target ms,Actual replacement ms,First state,Simulation ms," +
+            "Empty ms,Capture ms,IPC ms,Compress ms,Connect ms,Send ms,Receive ms,Decode ms,Write ms,Ready ms,Completed repeats,Min ms,Max ms,Average ms,P95 ms");
         foreach (var t in rows.Reverse())
         {
             var stats = Statistics(rows, t);
+            var d = t.Details;
+            bool simulated = t.Pattern == 7;
             text.AppendLine(string.Join(",",
                 t.Token.ToString("X8"), Field(Patterns[t.Pattern]), t.Characters.ToString(CultureInfo.InvariantCulture),
-                t.Pattern >= 3 ? "pixels" : "characters", t.PackedBytes > 0 ? t.PackedBytes.ToString(CultureInfo.InvariantCulture) : "",
+                simulated ? "bytes" : t.Pattern >= 3 ? "pixels" : "characters", t.PackedBytes > 0 ? t.PackedBytes.ToString(CultureInfo.InvariantCulture) : "",
                 Field(t.Route), Field(t.Compression), Field(t.Status.StartsWith("Received by ", StringComparison.Ordinal) ? "Received" : t.Status),
+                Field(t.Direction), t.Row, Field(t.Phase), t.Group, t.Repeat, simulated ? "" : t.SampleId.ToString("X8"),
+                Field(t.Mode), Field(t.Connection), Field(t.Validation), Ms(t.VerifyMs),
+                Ms(t.LocalWriteMs), Ms(t.NotificationMs), Ms(d.SequenceMs), Ms(d.ModeMs), Ms(d.SnapshotMs), Ms(d.FileDropMs),
+                Ms(d.TextProbeMs), Ms(d.ImageProbeMs), Ms(d.PlainMs), Ms(d.RtfMs), Ms(d.HtmlMs), Ms(d.ImageMs), Ms(d.AssembleMs),
+                Ms(d.BeginTextMs), t.CaptureMs >= 0 && t.Pattern < 3 ? Ms(t.EmptyMs - t.CaptureMs) : "",
+                t.EmptyMs < 0 ? "" : Ms(t.Milliseconds - t.EmptyMs), Ms(t.Ping), Ms(t.Jitter), Ms(t.QueueMs),
+                simulated ? "" : t.InputActive ? "Yes" : "No", Field(t.FirstRoute), Ms(t.ReplaceAfterMs), Ms(t.ReplacementMs),
+                Field(t.ReplacedState), Ms(t.SimulationMs),
                 Ms(t.EmptyMs), Ms(t.CaptureMs), Ms(t.IpcMs), Ms(t.CompressMs), Ms(t.ConnectMs),
                 Ms(t.SendMs), Ms(t.ReceiveMs), Ms(t.DecodeMs), Ms(t.WriteMs), Ms(t.Milliseconds),
                 stats.Count.ToString(CultureInfo.InvariantCulture), stats.Count == 0 ? "" : Ms(stats.Min),

@@ -78,7 +78,8 @@ internal static partial class Clipboard
         internal string Request { get; init; } = "Auto";
         internal LiteLink[] Modern { get; init; } = Array.Empty<LiteLink>();
         internal bool ModernFor(LiteLink link) => Array.IndexOf(Modern, link) >= 0;
-        internal string FastRoute => Image ? Route : NewRoute(Bytes.Length, Request);
+        internal string FastRoute => !Image ? NewRoute(Bytes.Length, Request) :
+            Test != 0 && (Request is "Persistent" or "Background") ? Request : Route;
         internal string Route => RouteFor(Bytes.Length, Image, Characters);
         private readonly CancellationTokenSource superseded = new();
         internal CancellationToken Token => superseded.Token;

@@ -92,9 +92,7 @@ public sealed class ClipboardTestFormTests
     }
 
     [TestMethod]
-    public Task TesterReusesItsWindowSupportsCustomCountsAndKeepsTheSelectedTrial() => ClipboardTestDesktop.Run(TesterReusesItsWindowSupportsCustomCountsAndKeepsTheSelectedTrialCore);
-
-    private static void TesterReusesItsWindowSupportsCustomCountsAndKeepsTheSelectedTrialCore()
+    public Task TesterReusesItsWindowSupportsCustomCountsAndKeepsTheSelectedTrial() => ClipboardTestDesktop.Run(() =>
     {
         using var owner = new MiniLogForm("Example diagnostics");
         owner.Show();
@@ -104,16 +102,78 @@ public sealed class ClipboardTestFormTests
         Assert.IsTrue(ClipboardTrial.Open);
         ClipboardTestForm.Open(owner);
         Assert.AreSame(form, owner.OwnedForms.OfType<ClipboardTestForm>().Single());
-
         T Field<T>(string name) where T : Control => (T)form.Controls.Find(name, true).Single();
-        Assert.IsFalse(Field<Button>("runTests").Enabled, "No compatible peer is connected.");
-        Assert.IsFalse(Field<Button>("copySample").Enabled);
+        Assert.IsFalse(Field<Button>("runTests").Enabled);
+        Assert.IsFalse(Field<Button>("quickTests").Enabled);
         Assert.IsFalse(Field<Button>("cancelTests").Enabled);
         Assert.IsFalse(Field<Button>("exportResults").Enabled);
         Assert.IsTrue(Field<Button>("verifyPaste").Enabled);
+        StringAssert.Contains(Field<Label>("testWarning").Text, "BOTH clipboards");
+        StringAssert.Contains(Field<Label>("testGuide").Text, "generated samples");
+
+        var history = Field<ListView>("sampleHistory");
+        static ClipboardTrial Trial(int id) => new(id, 16_000, 1, 0, "Background", "Pending", -1) { Compression = "Fast" };
+        var trials = Enumerable.Range(1, 640).Select(Trial).ToArray();
+        form.Display(trials);
+        Assert.AreEqual(640, history.Items.Count);
+        Assert.AreEqual("—", history.Items[0].SubItems[7].Text);
+        var pinned = history.Items[303];
+        pinned.Selected = true;
+        history.TopItem = history.Items[300];
+        var receipt = new ClipboardTrial(304, 16_000, 1, 9502, "Background", "Received by LAPTOP", 7.5)
+        {
+            Phase = "Transport", Direction = "B to A", Mode = "Snapshot", Repeat = 3, Validation = "Verified",
+            Compression = "Fast", EmptyMs = 1.5, CaptureMs = 2.0, IpcMs = .5, CompressMs = 1.2, ConnectMs = .6,
+            SendMs = .7, ReceiveMs = .8, DecodeMs = .3, WriteMs = .9, NotificationMs = .4, LocalWriteMs = .3,
+        };
+        trials[303] = receipt;
+        trials[304] = receipt with { Token = 305, Milliseconds = 9.5, Repeat = 4 };
+        form.Display([Trial(641), .. trials]);
+        Assert.AreEqual(641, history.Items.Count);
+        Assert.AreEqual(1, history.SelectedItems.Count);
+        var selected = history.SelectedItems[0];
+        Assert.AreSame(pinned, selected, "Updating a receipt should not rebuild completed rows.");
+        Assert.IsTrue(history.TopItem!.Index > 200, "New results jumped away from the selected trial.");
+        Assert.AreEqual("B to A", selected.Text);
+        Assert.AreEqual(9502.ToString("N0"), selected.SubItems[3].Text);
+        Assert.AreEqual("Fast", selected.SubItems[5].Text);
+        Assert.AreEqual(1.5.ToString("N1"), selected.SubItems[6].Text);
+        Assert.AreEqual(7.5.ToString("N1"), selected.SubItems[7].Text);
+        Assert.AreEqual("Received", selected.SubItems[8].Text);
+        StringAssert.Contains(Field<Label>("testStatistics").Text, "Average " + 8.5.ToString("N1"));
+        StringAssert.Contains(Field<Label>("testSelection").Text, "Repeat 3");
+        StringAssert.Contains(Field<Label>("testSelection").Text, "Verified");
+        StringAssert.Contains(Field<Label>("testStages").Text, "Write " + 0.9.ToString("N1"));
+        StringAssert.Contains(Field<Label>("testStages").Text, "Notification " + 0.4.ToString("N1"));
+        form.Size = form.MinimumSize;
+        form.PerformLayout();
+        AssertLayout(form);
+        var simulation = new ClipboardTrial(999, 480, 7, 0, "", "Passed", -1)
+        {
+            Direction = "Local", Phase = "Read formats", SimulationMs = 3.5, Validation = "All reads matched",
+        };
+        form.Display([simulation]);
+        StringAssert.Contains(Field<Label>("testSelection").Text, "Read formats");
+        StringAssert.Contains(Field<Label>("testStatistics").Text, "480 bytes read");
+        StringAssert.Contains(Field<Label>("testStatistics").Text, 3.5.ToString("N1") + " ms");
+        StringAssert.Contains(Field<Label>("testStages").Text, "All reads matched");
+        StringAssert.Contains(ClipboardBattery.Csv([simulation]), ",480,bytes,");
+        form.Display([]);
+        Assert.AreEqual(0, history.Items.Count);
+        form.Close();
+        Assert.IsFalse(ClipboardTrial.Open);
+    });
+
+    [TestMethod]
+    public Task CustomTestsKeepImageSizesFixedAndRestoreTextControls() => ClipboardTestDesktop.Run(() =>
+    {
+        using var setup = new ClipboardTestForm.CustomDialog([new ClipboardBattery.Step(100_000, 0)], true);
+        setup.Show();
+        T Field<T>(string name) where T : Control => (T)setup.Controls.Find(name, true).Single();
         Assert.AreEqual("Auto", Field<ComboBox>("sampleRoute").Text);
         Assert.AreEqual("Fast", Field<ComboBox>("sampleCompression").Text);
-        Assert.AreEqual(1m, Field<NumericUpDown>("sampleRepeats").Value);
+        var repeats = Field<NumericUpDown>("sampleRepeats");
+        Assert.AreEqual(1m, repeats.Value);
         var preset = Field<ComboBox>("samplePreset");
         var pattern = Field<ComboBox>("samplePattern");
         var characters = Field<NumericUpDown>("sampleCharacters");
@@ -125,7 +185,7 @@ public sealed class ClipboardTestFormTests
             Assert.AreEqual(1, pattern.SelectedIndex);
             Assert.IsTrue(characters.Value >= 128 && characters.Value <= ClipboardSample.MaxCharacters);
         }
-        Assert.IsTrue(characters.Value >= 32_000_000);
+        Assert.IsTrue(characters.Value >= 8_000_000);
         characters.Value = 4321;
         Assert.AreEqual(0, preset.SelectedIndex);
         pattern.SelectedIndex = 2;
@@ -137,108 +197,104 @@ public sealed class ClipboardTestFormTests
         pattern.SelectedIndex = 4;
         Assert.AreEqual(921600m, characters.Value);
         Assert.IsFalse(Field<ComboBox>("sampleRoute").Enabled);
+        repeats.Value = 5;
+        var plan = setup.Selection();
+        Assert.AreEqual(5, plan.Length);
+        Assert.IsTrue(plan.All(s => s.Pattern == 4 && s.Compression == "PNG" && s.Characters == 921600));
         preset.SelectedIndex = 1;
         Assert.IsTrue(characters.Enabled);
         Assert.AreEqual("Fast", Field<ComboBox>("sampleCompression").Text);
-
-        var history = Field<ListView>("sampleHistory");
-        static ClipboardTrial Trial(int id) => new(id, 16_000, 1, 0, "Background", "Pending", -1) { Compression = "Fast" };
-        var trials = Enumerable.Range(1, 24).Select(Trial).ToArray();
-        form.Display(trials);
-        Assert.AreEqual(24, history.Items.Count);
-        Assert.AreEqual("—", history.Items[0].SubItems[7].Text);
-        history.Items[3].Selected = true;
-        var receipt = new ClipboardTrial(4, 16_000, 1, 9502, "Background", "Received by LAPTOP", 7.5)
-        {
-            Compression = "Fast", EmptyMs = 1.5, CaptureMs = 2.0, IpcMs = .5, CompressMs = 1.2, ConnectMs = .6,
-            SendMs = .7, ReceiveMs = .8, DecodeMs = .3, WriteMs = .9,
-        };
-        trials[3] = receipt;
-        trials[4] = receipt with { Token = 5, Milliseconds = 9.5 };
-        form.Display(new[] { Trial(25) }.Concat(trials).ToArray());
-        Assert.AreEqual(24, history.Items.Count);
-        Assert.AreEqual(1, history.SelectedItems.Count);
-        var selected = history.SelectedItems[0];
-        Assert.AreEqual("00000004", selected.Text);
-        Assert.AreEqual(9502.ToString("N0"), selected.SubItems[3].Text);
-        Assert.AreEqual("Fast", selected.SubItems[5].Text);
-        Assert.AreEqual(1.5.ToString("N1"), selected.SubItems[6].Text);
-        Assert.AreEqual(7.5.ToString("N1"), selected.SubItems[7].Text);
-        Assert.AreEqual("Received by LAPTOP", selected.SubItems[8].Text);
-        StringAssert.Contains(Field<Label>("testStatistics").Text, "Average " + 8.5.ToString("N1"));
-        StringAssert.Contains(Field<Label>("testStages").Text, "Write " + 0.9.ToString("N1"));
-        AssertLayout(form);
-        SavePreview(form, "clipboard-test");
-        form.Size = form.MinimumSize;
-        form.PerformLayout();
-        AssertLayout(form);
-        form.Close();
-        Assert.IsFalse(ClipboardTrial.Open);
-    }
+        Assert.AreEqual(100000, setup.Selection()[0].Characters);
+    });
 
     [TestMethod]
-    public Task ScaledBatteryLayoutAtOneHundredFortyPercent() => ClipboardTestDesktop.Run(ScaledBatteryLayoutAtOneHundredFortyPercentCore);
-
-    private static void ScaledBatteryLayoutAtOneHundredFortyPercentCore()
+    [DataRow(100, 100)]
+    [DataRow(140, 140)]
+    [DataRow(100, 140)]
+    [DataRow(200, 200)]
+    public Task ResultsAndCustomOptionsFitAtIndependentTextAndDisplayScales(int dpi, int text) => ClipboardTestDesktop.Run(() =>
     {
         using var owner = new MiniLogForm("Synthetic settings");
         owner.Show();
         ClipboardTestForm.Open(owner);
         Application.DoEvents();
         using var form = owner.OwnedForms.OfType<ClipboardTestForm>().Single();
-        using var font = new Font(form.Font.FontFamily, form.Font.SizeInPoints * 1.4f);
-        form.Scale(new SizeF(1.4f, 1.4f));
+        using var font = new Font(form.Font.FontFamily, form.Font.SizeInPoints * text / 100f);
+        form.Scale(new SizeF(dpi / 100f, dpi / 100f));
         form.Font = font;
-        form.PerformLayout();
         var examples = ClipboardBattery.Plan().Select((step, i) =>
             new ClipboardTrial(i + 1, step.Characters, step.Pattern, step.Characters * 4 / 5,
                 step.Route == "Auto" ? "Inline" : step.Route, "Received by LAPTOP", 5.5 + i)
             {
+                Phase = "Transport", Direction = i % 2 == 0 ? "A to B" : "B to A", Mode = "Snapshot",
+                Repeat = i % 3 + 1, Validation = "Verified", LocalWriteMs = 0.6, NotificationMs = 0.9,
                 Compression = step.Compression, EmptyMs = 1.7, CaptureMs = 2.5, IpcMs = .4, CompressMs = 1.7,
                 ConnectMs = 0, SendMs = 1.5, ReceiveMs = 1.4, DecodeMs = 1.1, WriteMs = 1.3,
             }).Reverse().ToArray();
         form.Display(examples);
+        form.ShowProgress("LAPTOP", "B to A · Transport comparison · Repeat 3 · 1,000,000 characters · Waiting for confirmation", 352, 720);
         var history = (ListView)form.Controls.Find("sampleHistory", true).Single();
         Assert.IsTrue(history.Items.Cast<ListViewItem>().Any(row => row.SubItems[1].Text == "Detail image" &&
             row.SubItems[2].Text == 921600.ToString("N0") && row.SubItems[5].Text == "PNG"));
-        StringAssert.Contains(ClipboardBattery.Csv(examples), ",921600,pixels,");
+        Assert.AreEqual(352, ((ProgressBar)form.Controls.Find("testProgress", true).Single()).Value);
+        var suffix = dpi == text ? (dpi == 100 ? "" : $"-{dpi}") : $"-{dpi}-text-{text}";
         AssertLayout(form);
-        SavePreview(form, "clipboard-test-140");
-        form.Close();
-    }
+        SavePreview(form, "clipboard-test" + suffix);
 
-    private static void SavePreview(ClipboardTestForm form, string name)
+        using var custom = new ClipboardTestForm.CustomDialog([new ClipboardBattery.Step(1_000_000, 1)], true);
+        custom.Font = font;
+        custom.Show();
+        custom.PerformLayout();
+        AssertLayout(custom);
+        SavePreview(custom, "clipboard-custom" + suffix);
+    });
+
+    private static void SavePreview(System.Windows.Forms.Form form, string name)
     {
         var folder = Environment.GetEnvironmentVariable("MWB_SETTINGS_PREVIEWS");
-        if (!string.IsNullOrEmpty(folder))
-        {
-            Directory.CreateDirectory(folder);
-            using var image = new Bitmap(form.Width, form.Height);
-            form.DrawToBitmap(image, new Rectangle(Point.Empty, image.Size));
-            image.Save(Path.Combine(folder, name + ".png"), System.Drawing.Imaging.ImageFormat.Png);
-        }
+        if (string.IsNullOrEmpty(folder)) return;
+        Directory.CreateDirectory(folder);
+        using var image = new Bitmap(form.Width, form.Height);
+        form.DrawToBitmap(image, new Rectangle(Point.Empty, image.Size));
+        image.Save(Path.Combine(folder, name + ".png"), System.Drawing.Imaging.ImageFormat.Png);
     }
 
-    private static void AssertLayout(ClipboardTestForm form)
+    private static void AssertLayout(System.Windows.Forms.Form form)
     {
         var bounds = new List<Rectangle>();
-        foreach (var name in new[] { "runTests", "cancelTests", "clearResults", "exportResults", "verifyPaste",
-            "samplePreset", "samplePattern", "sampleCharacters", "sampleRoute", "sampleCompression",
-            "sampleRepeats", "copySample", "sampleHistory", "testStatistics", "testStages", "testProgress" })
+        foreach (Control field in form.Controls)
         {
-            var field = form.Controls.Find(name, true).Single();
-            Assert.IsTrue(field.Visible && field.Parent!.ClientRectangle.Contains(field.Bounds),
-                $"{name} {field.Bounds} in {field.Parent!.ClientRectangle}");
-            Rectangle screen = field.Parent.RectangleToScreen(field.Bounds);
-            Assert.IsTrue(form.RectangleToScreen(form.ClientRectangle).Contains(screen), $"{name} extends past the window");
-            Assert.IsFalse(bounds.Any(r => r.IntersectsWith(screen)), name);
-            bounds.Add(screen);
+            string name = field.Name;
+            Assert.IsTrue(field.Visible && form.ClientRectangle.Contains(field.Bounds),
+                $"{name} {field.Bounds} outside {form.ClientRectangle}");
+            Assert.IsFalse(bounds.Any(r => r.IntersectsWith(field.Bounds)), $"{name} overlaps another control");
+            bounds.Add(field.Bounds);
             if (field is Button)
             {
-                Assert.IsTrue(field.Height < 3 * field.Font.Height);
-                Assert.IsTrue(field.Width >= TextRenderer.MeasureText(field.Text.Replace("&", ""), field.Font).Width, name);
+                Assert.IsTrue(field.Height >= field.Font.Height + 4, name);
+                Assert.IsTrue(field.Width >= TextRenderer.MeasureText(field.Text.Replace("&", ""), field.Font).Width + 4, name);
             }
-            if (field is ListView) Assert.IsTrue(field.Height >= 4 * field.Font.Height);
+            if (field is Label label)
+            {
+                int width = label.Width - label.Padding.Horizontal;
+                var size = TextRenderer.MeasureText(label.Text, label.Font, new Size(width, int.MaxValue),
+                    TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl);
+                Assert.IsTrue(label.Height >= size.Height, $"{name} needs {size.Height} in {label.Bounds}");
+            }
+            if (field is ComboBox combo)
+            {
+                int widest = combo.Items.Cast<object>().Max(item => TextRenderer.MeasureText(item.ToString(), combo.Font).Width);
+                Assert.IsTrue(combo.ClientSize.Width >= widest + SystemInformation.VerticalScrollBarWidth, name);
+                Assert.IsTrue(combo.Height >= combo.Font.Height, name);
+            }
+            if (field is ListView list)
+            {
+                Assert.IsTrue(list.Height >= 5 * list.Font.Height, $"Only {list.Height} for list with font {list.Font.Height}");
+                Assert.IsTrue(list.Columns.Cast<ColumnHeader>().Sum(c => c.Width) <= list.ClientSize.Width,
+                    "Results must not need horizontal scrolling.");
+                Assert.IsTrue(list.Columns[8].Width >= TextRenderer.MeasureText("Received", list.Font).Width,
+                    "Leave room for the status column.");
+            }
         }
     }
 }

@@ -78,6 +78,7 @@ internal static partial class Clipboard
                 ClipboardProtocol.Micros(ReceiveMs), ClipboardProtocol.Micros(DecodeMs));
             ClipboardProtocol.Post(Delivery.Link, ClipboardProtocol.Ready, Delivery.Id,
                 sample.Characters, ClipboardProtocol.Micros(written));
+            ClipboardRun.Written(Delivery.Link, sample, GetClipboardSequenceNumber());
         }
     }
 }
@@ -102,6 +103,29 @@ internal sealed record ClipboardTrial(int Token, int Characters, int Pattern, in
     internal double ReceiveMs { get; init; } = -1;
     internal double DecodeMs { get; init; } = -1;
     internal double WriteMs { get; init; } = -1;
+    internal const int Capacity = 2048;
+    internal int SampleId { get; init; } = Token;
+    internal int Row { get; init; }
+    internal int Group { get; init; }
+    internal int Repeat { get; init; } = 1;
+    internal string Direction { get; init; } = "A to B";
+    internal string Phase { get; init; } = "Custom";
+    internal string Mode { get; init; } = "Classic";
+    internal string Validation { get; init; } = "";
+    internal string Connection { get; init; } = "";
+    internal double LocalWriteMs { get; init; } = -1;
+    internal double NotificationMs { get; init; } = -1;
+    internal double SimulationMs { get; init; } = -1;
+    internal double VerifyMs { get; init; } = -1;
+    internal double ReplacementMs { get; init; } = -1;
+    internal int ReplaceAfterMs { get; init; } = -1;
+    internal string ReplacedState { get; init; } = "";
+    internal string FirstRoute { get; init; } = "";
+    internal int Ping { get; init; } = -1;
+    internal int Jitter { get; init; } = -1;
+    internal int QueueMs { get; init; } = -1;
+    internal bool InputActive { get; init; }
+    internal ClipboardCapture Details { get; init; } = new("Classic", -1);
     private double Started { get; init; }
     internal static void Clear() { lock (trials) trials.Clear(); }
     private int Deadline { get; init; }
@@ -145,18 +169,24 @@ internal sealed record ClipboardTrial(int Token, int Characters, int Pattern, in
     {
         if (!Open) return;
         trials.RemoveAll(t => t.Token == trial.Token);
-        if (trials.Count == 24) trials.RemoveAt(23);
+        if (trials.Count >= Capacity) trials.RemoveAt(trials.Count - 1);
         trials.Insert(0, trial);
     }
 
-    internal static void Start(ClipboardSample sample, double start, bool sharing, string compression = "Fast")
+    internal static void Store(ClipboardTrial trial) { lock (trials) Add(trial); }
+    internal static void Remove(int token) { lock (trials) trials.RemoveAll(t => t.Token == token); }
+    internal static ClipboardTrial Find(int id) { lock (trials) return trials.Find(t => t.Token == id); }
+
+    internal static void Start(ClipboardSample sample, double start, bool sharing, string compression = "Fast",
+        double localWriteMs = -1, string mode = "Classic")
     {
         lock (trials)
         {
             for (int i = 0; i < trials.Count; ++i)
                 if (trials[i].Deadline > 0) trials[i] = trials[i] with { Deadline = 0, Status = "Superseded" };
-            Add(new(sample.Token, sample.Characters, sample.Pattern, 0, "—", sharing ? "Capturing" : "Local only", -1)
-                { Started = start, Deadline = sharing ? 30000 : 0, Compression = compression });
+            var trial = new ClipboardTrial(sample.Token, sample.Characters, sample.Pattern, 0, "—", sharing ? "Capturing" : "Local only", -1)
+                { Started = start, Deadline = sharing ? 30000 : 0, Compression = compression, LocalWriteMs = localWriteMs, Mode = mode };
+            Add(ClipboardRun.Describe(trial));
         }
     }
 
@@ -165,9 +195,19 @@ internal sealed record ClipboardTrial(int Token, int Characters, int Pattern, in
         if (!Open || token <= 0) return;
         lock (trials)
         {
-            int i = trials.FindIndex(t => t.Token == token && (t.Pending || completed));
+            int i = trials.FindIndex(t => t.SampleId == token && (t.Pending || completed));
             if (i >= 0) trials[i] = change(trials[i]);
         }
+    }
+
+    internal static void CaptureDetails(uint sequence, int token, ClipboardCapture details)
+    {
+        if (sequence == 0 || sequence != Clipboard.GetClipboardSequenceNumber()) return;
+        Update(token, t => t.Mode != details.Mode ? t : t with
+        {
+            Details = details,
+            NotificationMs = Math.Max(0, details.NotifiedAt - t.Started),
+        });
     }
 
     internal static void Prepared(Clipboard.CopyData copy, string route, double capturedAt, double compressionMs,
@@ -183,9 +223,10 @@ internal sealed record ClipboardTrial(int Token, int Characters, int Pattern, in
         });
     }
 
-    internal static void Sent(Clipboard.CopyData copy, LiteLink link, string route, double connectMs, double sendMs)
+    internal static void Sent(Clipboard.CopyData copy, LiteLink link, string route, double connectMs, double sendMs, bool reused = false)
     {
-        Update(copy.Test, t => t with { Route = route, ConnectMs = connectMs, SendMs = sendMs }, completed: true);
+        Update(copy.Test, t => t with { Route = route, ConnectMs = connectMs, SendMs = sendMs,
+            Connection = route == "Inline" ? "Input" : reused ? "Reused" : "New" }, completed: true);
         ClipboardActivity.Record(route, "Sent", copy.Bytes.Length, ProbeHistory.Clock - sendMs - connectMs);
     }
 
@@ -242,7 +283,7 @@ internal sealed record ClipboardTrial(int Token, int Characters, int Pattern, in
         double now = ProbeHistory.Clock;
         lock (trials)
         {
-            int i = trials.FindIndex(t => t.Token == token && t.Characters == characters && t.PackedBytes > 0 && t.Deadline > 0);
+            int i = trials.FindIndex(t => t.SampleId == token && t.Characters == characters && t.PackedBytes > 0 && t.Deadline > 0);
             if (i < 0 || now - trials[i].Started > trials[i].Deadline) return;
             trials[i] = trials[i] with { Status = "Received by " + name, Milliseconds = now - trials[i].Started, WriteMs = writeMs, Deadline = 0 };
         }
