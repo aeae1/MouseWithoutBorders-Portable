@@ -487,7 +487,25 @@ namespace MouseWithoutBorders.Class
             return null;
         }
 
-        private static int TcpSendData(TcpSk tcp, Span<byte> bytes)
+        private static void EncodeFrame(DATA data, Span<byte> bytes)
+        {
+            PreProcessData(data.Type);
+            if (data.Src == ID.NONE)
+            {
+                data.Src = Common.MachineID;
+            }
+
+            data.CopyTo(bytes);
+            bytes[3] = (byte)((Encryption.MagicNumber >> 24) & 0xFF);
+            bytes[2] = (byte)((Encryption.MagicNumber >> 16) & 0xFF);
+            bytes[1] = 0;
+            for (int i = 2; i < Package.PACKAGE_SIZE; i++)
+            {
+                bytes[1] = (byte)(bytes[1] + bytes[i]);
+            }
+        }
+
+        private static int TcpSendData(TcpSk tcp, ReadOnlySpan<byte> bytes)
         {
             Stream encryptedStream = tcp.EncryptedStream;
 
@@ -496,14 +514,6 @@ namespace MouseWithoutBorders.Class
                 string log = $"{nameof(TcpSendData)}: The socket is no longer connected, it could have been closed by the remote host.";
                 Logger.Log(log);
                 throw new ExpectedSocketException(log);
-            }
-
-            bytes[3] = (byte)((Encryption.MagicNumber >> 24) & 0xFF);
-            bytes[2] = (byte)((Encryption.MagicNumber >> 16) & 0xFF);
-            bytes[1] = 0;
-            for (int i = 2; i < Package.PACKAGE_SIZE; i++)
-            {
-                bytes[1] = (byte)(bytes[1] + bytes[i]);
             }
 
             try
@@ -649,15 +659,8 @@ namespace MouseWithoutBorders.Class
 
         internal int TcpSend(TcpSk tcp, DATA data)
         {
-            PreProcessData(data.Type);
-
-            if (data.Src == ID.NONE)
-            {
-                data.Src = Common.MachineID;
-            }
-
             Span<byte> dataAsBytes = stackalloc byte[data.WireSize];
-            data.CopyTo(dataAsBytes);
+            EncodeFrame(data, dataAsBytes);
             int rv;
             lock (tcp) rv = TcpSendData(tcp, dataAsBytes);
             if (rv < dataAsBytes.Length)
@@ -668,6 +671,30 @@ namespace MouseWithoutBorders.Class
             }
 
             return rv;
+        }
+
+        // The legacy reader expects a sequence of complete, individually stamped
+        // frames through ClipboardDataEnd. Batch only the encrypted stream writes.
+        internal static void TcpSendInline(TcpSk tcp, LiteLink link, byte[] payload, bool image)
+        {
+            Span<byte> batch = stackalloc byte[128 * Package.PACKAGE_SIZE_EX];
+            int used = 0;
+            lock (tcp)
+            {
+                foreach (var frame in Clipboard.InlineFrames(payload, image, link.Peer))
+                {
+                    if (!link.Alive || !ReferenceEquals(tcp.Link, link)) return;
+                    frame.Id = Interlocked.Increment(ref Package.PackageID);
+                    EncodeFrame(frame, batch[used..]);
+                    used += frame.WireSize;
+                    if (batch.Length - used < Package.PACKAGE_SIZE_EX)
+                    {
+                        TcpSendData(tcp, batch[..used]);
+                        used = 0;
+                    }
+                }
+                if (used != 0) TcpSendData(tcp, batch[..used]);
+            }
         }
 
         private void TCPServerThread(object param)
@@ -1639,6 +1666,7 @@ namespace MouseWithoutBorders.Class
 
                 bool clientPushData = true;
                 ClipboardPostAction postAction = ClipboardPostAction.Other;
+                var position = Clipboard.ReserveCopy();
                 bool handShaken = Clipboard.ShakeHand(ref remoteEndPoint, s, out Stream enStream, out Stream deStream, ref clientPushData, ref postAction);
 
                 if (!handShaken)
@@ -1662,7 +1690,7 @@ namespace MouseWithoutBorders.Class
                 }
                 else if (clientPushData)
                 {
-                    Clipboard.ReceiveAndProcessClipboardData(remoteEndPoint, s, deStream, postAction);
+                    Clipboard.ReceiveAndProcessClipboardData(remoteEndPoint, s, deStream, postAction, position);
                 }
                 else
                 {
@@ -1695,14 +1723,16 @@ namespace MouseWithoutBorders.Class
             }
             else if (action == ClipboardPostAction.Other && Clipboard.Published is { } copy)
             {
+                double start = ProbeHistory.Clock;
                 try
                 {
-                    ecStream.Write(new TransferHeader(copy.Bytes.Length, copy.Image ? "image" : "text").Encode());
-                    _ = SendData(s, ecStream, copy.Bytes);
+                    using var cancel = copy.Token.Register(() => s.Dispose());
+                    Clipboard.WriteCopy(ecStream, copy, peer);
+                    ClipboardActivity.Record("On switch", "Sent", copy.Bytes.Length, start);
                 }
-                catch (Exception error) when (error is IOException or SocketException or ObjectDisposedException)
+                catch (Exception error) when (error is IOException or SocketException or ObjectDisposedException or OperationCanceledException)
                 {
-                    Logger.Log("Clipboard connection closed: " + error.Message);
+                    ClipboardActivity.Record("On switch", copy.Available ? error.GetType().Name : "Superseded", copy.Bytes.Length, start);
                 }
                 finally { s.Close(CLOSE_TIMEOUT); }
             }
@@ -1772,50 +1802,6 @@ namespace MouseWithoutBorders.Class
             else
             {
                 _ = Launch.ImpersonateLoggedOnUserAndDoSomething(() => { r = SendFileEx(s, ecStream, fileName, peer); });
-            }
-
-            return r;
-        }
-
-        private static bool SendData(Socket s, Stream ecStream, byte[] data)
-        {
-            bool r = false;
-
-            try
-            {
-                using MemoryStream f = new(data);
-                byte[] buf = new byte[Common.NETWORK_STREAM_BUF_SIZE];
-                int rv, sentCount = 0;
-
-                do
-                {
-                    if ((rv = f.Read(buf, 0, Common.NETWORK_STREAM_BUF_SIZE)) > 0)
-                    {
-                        ecStream.Write(buf, 0, rv);
-                        sentCount += rv;
-                    }
-                }
-                while (rv > 0);
-
-                FileTransferEngine.WritePadding(ecStream, sentCount);
-                Logger.LogDebug("Data sent: " + data.Length.ToString(CultureInfo.InvariantCulture));
-                r = true;
-            }
-            catch (Exception e)
-            {
-                if (e is IOException)
-                {
-                    string log = $"{nameof(SendData)}: Exception accessing the socket: {e.InnerException?.GetType()}/{e.Message}. (This is expected when the remote machine closes the connection during desktop switch or reconnection.)";
-                    Logger.Log(log);
-                }
-                else
-                {
-                    Logger.Log(e);
-                }
-
-                Common.ShowToolTip(e.Message, 1000, ToolTipIcon.Warning, Setting.Values.ShowClipNetStatus);
-                ecStream.Close();
-                s.Close();
             }
 
             return r;

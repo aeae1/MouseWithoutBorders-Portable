@@ -263,6 +263,22 @@ public sealed class PortableWireTests
                 var link = new LiteLink(liteWriter, lite, new PacketWindow(), 0);
                 try
                 {
+                    // The older reader must parse a full batch and its partial
+                    // successor before returning to the normal input stream.
+                    lite.Link = link;
+                    byte[] copy = new byte[6145];
+                    new Random(127).NextBytes(copy);
+                    int copyId = Package.PackageID;
+                    SocketStuff.TcpSendInline(lite, link, copy, false);
+                    foreach (var expected in Clipboard.InlineFrames(copy, false, (ID)43))
+                    {
+                        expected.Src = (ID)42;
+                        expected.Id = unchecked(++copyId);
+                        object raw = receive.Invoke(null, new object[] { other, 0 })!;
+                        CollectionAssert.AreEqual(expected.Bytes, (byte[])raw.GetType()
+                            .GetProperty("Bytes", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(raw)!);
+                    }
+
                     var p = new DATA { Type = PackageType.Mouse, Des = (ID)43, Md = new MOUSEDATA { dwFlags = WM.WM_MOUSEMOVE } };
                     for (int i = 0; i < 5000; ++i) { p.Md.X = i; Assert.IsTrue(link.Post(p)); }
                     p.Md.dwFlags = WM.WM_LBUTTONDOWN;

@@ -153,27 +153,27 @@ internal sealed class PacketWindow
     internal readonly MotionOrder Motion = new();
     internal readonly QueuePeaks DragDelivery = new();
     internal long DragCombined;
-    internal bool DragMoved;
+    internal MOUSEDATA? LastDragPosition;
+    private readonly DATA[] acceptedDrag = new DATA[TcpDragReader.MaxBatch];
 
     // Called under Gate. Deliver the first move after a press normally.
     internal bool CanCombineDrag(object stream) =>
-        DragMoved && Held.OwnedBy(stream) && Held.LeftDown && !Drag.Capturing;
+        LastDragPosition.HasValue && Held.OwnedBy(stream) && Held.LeftOnly && !Drag.Capturing;
 
     // Record every sequence number in the shared duplicate window, including
     // positions superseded in this burst. A duplicate must never replace a
     // usable position, even if it is the last frame in the batch.
-    internal DATA AcceptLatest(DATA first, ReadOnlySpan<DATA> following)
+    internal ReadOnlySpan<DATA> AcceptDrag(DATA first, ReadOnlySpan<DATA> following)
     {
-        DATA latest = Accept(first.Id, true) ? first : null;
-        int combined = 0;
+        int count = 0;
+        if (Accept(first.Id, true)) acceptedDrag[count++] = first;
         foreach (var move in following)
         {
-            if (!Accept(move.Id, true)) continue;
-            if (latest != null) combined++;
-            latest = move;
+            if (Accept(move.Id, true)) acceptedDrag[count++] = move;
         }
-        if (combined != 0) Interlocked.Add(ref DragCombined, combined);
-        return latest;
+        int kept = TcpDragReader.KeepPath(LastDragPosition ?? first.Md, acceptedDrag.AsSpan(0, count));
+        if (kept < count) Interlocked.Add(ref DragCombined, count - kept);
+        return acceptedDrag.AsSpan(0, kept);
     }
 
     // Positive stamps are UDP, negative stamps are TCP, zero means no movement yet.

@@ -65,10 +65,11 @@ internal sealed class MiniLogForm : System.Windows.Forms.Form
 
         var descriptionLabel = new Label
         {
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
             AutoSize = false,
             Location = new Point(12, 38),
             Size = new Size(676, 38),
-            Text = "Review before sharing: this report can include computer names, IP addresses, and local paths. The security key is redacted.",
+            Text = "With clipboard sharing on, Copy all can send PC names, IP addresses and paths to connected PCs. The security key is redacted.",
         };
 
         logTextBox = new TextBox
@@ -85,8 +86,20 @@ internal sealed class MiniLogForm : System.Windows.Forms.Form
             WordWrap = false,
         };
 
+        var testButton = new Button
+        {
+            Name = "testClipboard",
+            Anchor = AnchorStyles.Bottom | AnchorStyles.Left,
+            Location = new Point(12, 526),
+            Size = new Size(134, 27),
+            Text = "&Test clipboard…",
+            UseVisualStyleBackColor = true,
+        };
+        testButton.Click += (_, _) => ClipboardTestForm.Open(this);
+
         var copyButton = new Button
         {
+            Name = "copyAll",
             Anchor = AnchorStyles.Bottom | AnchorStyles.Right,
             Location = new Point(608, 526),
             Size = new Size(80, 27),
@@ -98,6 +111,7 @@ internal sealed class MiniLogForm : System.Windows.Forms.Form
         Controls.Add(titleLabel);
         Controls.Add(descriptionLabel);
         Controls.Add(logTextBox);
+        Controls.Add(testButton);
         Controls.Add(copyButton);
     }
 
@@ -105,9 +119,10 @@ internal sealed class MiniLogForm : System.Windows.Forms.Form
     {
         try
         {
-            Clipboard.SetText(logTextBox.Text);
+            // The helper ignores clipboard changes from this process to prevent echoes.
+            Core.Clipboard.CopyUserText(logTextBox.Text);
         }
-        catch (ExternalException ex)
+        catch (Exception ex) when (ex is ExternalException or System.Threading.ThreadStateException or ArgumentException)
         {
             _ = MessageBox.Show(
                 this,

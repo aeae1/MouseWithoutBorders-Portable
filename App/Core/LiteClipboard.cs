@@ -10,6 +10,16 @@ namespace MouseWithoutBorders.Core;
 internal static partial class Clipboard
 {
     internal const int InlineLimit = 3072;
+    internal const int InlineTextLimit = 16 * 1024;
+    internal const int InlineCharacterLimit = 256 * 1024;
+    internal static string RouteFor(int bytes, bool image, int characters) =>
+        bytes > AutomaticLimit ? "On switch" :
+        (image ? bytes <= InlineLimit : bytes <= InlineTextLimit && characters <= InlineCharacterLimit) ? "Inline" : "Background";
+
+    internal static bool CanShare => Setting.Values.ShareClipboard &&
+        !(Common.RunWithNoAdminRight && Setting.Values.OneWayClipboardMode) &&
+        !Common.RunOnLogonDesktop && !Common.RunOnScrSaverDesktop;
+
     private const int FileListMarker = 0x4C464C31;
 
     [DllImport("user32.dll")]
@@ -30,49 +40,54 @@ internal static partial class Clipboard
         return pid == Environment.ProcessId;
     }
 
-    internal static void ClearOldOffer()
-    {
-        // A clipboard change invalidates delayed text/image requests. An
-        // active drag owns its path independently of the clipboard.
-        if (!DragDrop.IsDragging && !DragDrop.IsDropping) LastDragDropFile = null;
-        Published = null;
-        clipboardCopiedTime = 0;
-    }
-
     // Older peers mark file selections and revocations in the same packet
     // type used to announce a large text or image copy. Ignore both.
     internal static bool IsLegacyFileList(DATA packet) => (int)packet.Machine1 == FileListMarker;
 
-    // Run on a background worker. A large copy cannot monopolize the input socket.
-    internal static void PushClipboard(LiteLink link, byte[] bytes, bool image)
+    // One cancellable background connection per peer, separate from input.
+    internal static void PushClipboard(LiteLink link, CopyData copy)
     {
-        if (!link.Alive || !ReferenceEquals(bytes, Published?.Bytes) || !Setting.Values.ShareClipboard || (Common.RunWithNoAdminRight && Setting.Values.OneWayClipboardMode)) return;
-        if (bytes.Length <= InlineLimit)
-        {
-            link.PostCopy(bytes, image);
-            return;
-        }
+        if (!link.Alive || !copy.Available) return;
+        double start = ProbeHistory.Clock;
         string name = MachineStuff.NameFromID(link.Peer);
         try
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            using var client = ConnectToRemoteClipboardSocket(name, timeout.Token);
+            using var client = ConnectToRemoteClipboardSocket(name, copy.Token);
+            using var cancel = copy.Token.Register(client.Dispose);
             bool push = true;
             var action = ClipboardPostAction.Other;
             if (!ShakeHand(ref name, client.Client, out var encrypted, out _, ref push, ref action)
                 || !link.Alive || MachineStuff.MachinePool.ResolveID(name) != link.Peer)
                 throw new IOException("Clipboard handshake failed.");
-            if (!ReferenceEquals(bytes, Published?.Bytes) || !Setting.Values.ShareClipboard || (Common.RunWithNoAdminRight && Setting.Values.OneWayClipboardMode)) return;
-            encrypted.Write(new TransferHeader(bytes.Length, image ? "image" : "text").Encode());
-            encrypted.Write(bytes);
-            FileTransferEngine.WritePadding(encrypted, bytes.Length);
-            encrypted.Flush();
+            WriteCopy(encrypted, copy, name);
+            ClipboardActivity.Record("Background", "Sent", copy.Bytes.Length, start);
         }
         catch (Exception e)
         {
-            Logger.Log("Using clipboard pull on switch: " + e.Message);
-            if (link.Alive && ReferenceEquals(bytes, Published?.Bytes)) Common.SendPackage(link.Peer, PackageType.Clipboard);
+            if (!copy.Available || !link.Alive)
+            {
+                ClipboardActivity.Record("Background", "Superseded", copy.Bytes.Length, start);
+                return;
+            }
+            ClipboardActivity.Record("On switch", "Fallback " + e.GetType().Name, copy.Bytes.Length, start);
+            ClipboardTrial.Fallback(copy);
+            Common.SendPackage(link.Peer, PackageType.Clipboard);
         }
+    }
+
+    internal static void WriteCopy(Stream output, CopyData copy, string peer)
+    {
+        if (!copy.Available) throw new OperationCanceledException();
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(copy.Token);
+        output.Write(new TransferHeader(copy.Bytes.Length, copy.Image ? "image" : "text").Encode());
+        const int slice = 64 * 1024;
+        for (int offset = 0; offset < copy.Bytes.Length; offset += slice)
+        {
+            if (!copy.Available) throw new OperationCanceledException();
+            TransferPacing.Write(output, copy.Bytes.AsSpan(offset, Math.Min(slice, copy.Bytes.Length - offset)), lifetime.Token, peer);
+        }
+        if (!copy.Available) throw new OperationCanceledException();
+        FileTransferEngine.WritePadding(output, copy.Bytes.Length);
     }
 
     internal static System.Collections.Generic.IEnumerable<DATA> InlineFrames(byte[] bytes, bool image, ID peer)

@@ -51,8 +51,14 @@ internal sealed class LiteLink
     internal volatile bool SentInput;
     private bool udpFailed, udpEnabled;
 
-    internal LiteLink(SocketStuff owner, TcpSk tcp, PacketWindow receivedWindow, int reconnects)
+    private readonly Action<DATA, TcpSk> deliver;
+    private readonly Action<MOUSEDATA> releaseMouse;
+
+    internal LiteLink(SocketStuff owner, TcpSk tcp, PacketWindow receivedWindow, int reconnects,
+        Action<DATA, TcpSk> deliver = null, Action<MOUSEDATA> releaseMouse = null)
     {
+        this.deliver = deliver ?? Receiver.Deliver;
+        this.releaseMouse = releaseMouse ?? ReleaseMouse;
         this.owner = owner;
         this.tcp = tcp;
         Peer = (ID)tcp.MachineId;
@@ -123,11 +129,18 @@ internal sealed class LiteLink
     }
     private int failing;
 
+    private static void ReleaseMouse(MOUSEDATA mouse)
+    {
+        _ = InputSimulation.SendMouse(mouse);
+        DragDrop.DragDropStep01(mouse.dwFlags);
+    }
+
     private void Release()
     {
+        Received.LastDragPosition = null;
         try
         {
-            Received.Held.Release(InputSimulation.SendKey, m => { _ = InputSimulation.SendMouse(m); DragDrop.DragDropStep01(m.dwFlags); });
+            Received.Held.Release(InputSimulation.SendKey, releaseMouse);
         }
         catch (Exception error) { Logger.Log(error); }
     }
@@ -137,6 +150,11 @@ internal sealed class LiteLink
     {
         if (packet.Src != Peer || packet.Des != Common.MachineID) return;
         var data = packet.Md;
+        if (data.dwFlags == ClipboardTrial.Receipt)
+        {
+            ClipboardTrial.Confirm(data.X, data.Y, ConnectedName);
+            return;
+        }
         if (data.dwFlags == Ping)
         {
             Volatile.Write(ref remotePort, data.Y);
@@ -195,47 +213,56 @@ internal sealed class LiteLink
         lock (Received.Gate)
         {
             if (!Alive) return;
-            if (!following.IsEmpty && !Received.CanCombineDrag(tcp))
+            if (following.IsEmpty || !Received.CanCombineDrag(tcp))
             {
-                // The standby stream changed the held state during read-ahead.
-                // Dispatch the original sequence under the normal ordering rules.
-                Receive(packet);
-                foreach (var next in following) Receive(next);
+                // A standby stream may have changed the held state during read-ahead.
+                if (Received.Accept(packet.Id, true)) DeliverAccepted(packet);
+                foreach (var next in following)
+                    if (Alive && Received.Accept(next.Id, true)) DeliverAccepted(next);
                 return;
             }
-            packet = Received.AcceptLatest(packet, following);
-            if (packet == null) return;
-            Received.DragMoved = false;
-            long now = Environment.TickCount64;
-            if (packet.Type is PackageType.Mouse or PackageType.Keyboard &&
-                packet.Des != Common.MachineID && packet.Des != ID.ALL) return;
-            if (packet.Type != PackageType.HideMouse) Received.Drag.Interrupt();
-            bool followed = Received.Motion.Checkpoint(tcp, packet, now, out var position);
-            if (packet.Type is PackageType.Mouse or PackageType.Keyboard)
+            foreach (var move in Received.AcceptDrag(packet, following))
             {
-                LinkMetrics.Input(packet.Type);
-                Received.Held.Track(packet, tcp);
+                if (!Alive) break;
+                DeliverAccepted(move);
             }
-            if (packet.Type == PackageType.HideMouse)
-            {
-                if (Received.Drag.Capturing) return;
-                int ticket = Received.Drag.Begin(Received.Held, now, FinishDrag);
-                Release();
-                if (ticket != 0)
-                {
-                    Received.Drag.Start(ticket);
-                    return;
-                }
-            }
-            if (packet.Type == PackageType.ByeBye) Release();
-            if (InputQueue.Move(packet)) Interlocked.Exchange(ref Received.LastMotionReceived, -now);
-            Received.DragMoved = Received.Held.LeftDown && TcpDragReader.AbsoluteMove(packet);
-            double start = Received.DragMoved ? ProbeHistory.Clock : 0;
-            Receiver.Deliver(packet, tcp);
-            if (Received.DragMoved)
-                Received.DragDelivery.Record(Environment.TickCount64, (int)Math.Round(ProbeHistory.Clock - start));
-            if (followed && Alive) DeliverMotion(position);
         }
+    }
+
+    // Must run under the shared peer gate, including the final move before a release.
+    private void DeliverAccepted(DATA packet)
+    {
+        Received.LastDragPosition = null;
+        long now = Environment.TickCount64;
+        if (packet.Type is PackageType.Mouse or PackageType.Keyboard &&
+            packet.Des != Common.MachineID && packet.Des != ID.ALL) return;
+        if (packet.Type != PackageType.HideMouse) Received.Drag.Interrupt();
+        bool followed = Received.Motion.Checkpoint(tcp, packet, now, out var position);
+        if (packet.Type is PackageType.Mouse or PackageType.Keyboard)
+        {
+            LinkMetrics.Input(packet.Type);
+            Received.Held.Track(packet, tcp);
+        }
+        if (packet.Type == PackageType.HideMouse)
+        {
+            if (Received.Drag.Capturing) return;
+            int ticket = Received.Drag.Begin(Received.Held, now, FinishDrag);
+            Release();
+            if (ticket != 0)
+            {
+                Received.Drag.Start(ticket);
+                return;
+            }
+        }
+        if (packet.Type == PackageType.ByeBye) Release();
+        if (InputQueue.Move(packet)) Interlocked.Exchange(ref Received.LastMotionReceived, -now);
+        bool drag = Received.Held.LeftOnly && TcpDragReader.AbsoluteMove(packet);
+        if (drag) Received.LastDragPosition = packet.Md;
+        double start = drag ? ProbeHistory.Clock : 0;
+        deliver(packet, tcp);
+        if (drag)
+            Received.DragDelivery.Record(Environment.TickCount64, (int)Math.Round(ProbeHistory.Clock - start));
+        if (followed && Alive) DeliverMotion(position);
     }
 
     private void ReceiveMotion(int epoch, MOUSEDATA point)
@@ -291,13 +318,11 @@ internal sealed class LiteLink
                 if (age >= 1500 && item.Packet.Type is PackageType.Mouse or PackageType.Keyboard) { Fail(); break; }
                 if (item.Inline != null)
                 {
-                    if (!ReferenceEquals(item.Inline, Clipboard.Published?.Bytes) || !Setting.Values.ShareClipboard ||
-                        (Common.RunWithNoAdminRight && Setting.Values.OneWayClipboardMode)) continue;
-                    foreach (var frame in Clipboard.InlineFrames(item.Inline, item.Packet.Type == PackageType.ClipboardImage, Peer))
-                    {
-                        if (!Alive) return;
-                        Send(frame, now);
-                    }
+                    var copy = Clipboard.Published;
+                    if (copy == null || !ReferenceEquals(item.Inline, copy.Bytes) || !copy.Available) continue;
+                    double start = ProbeHistory.Clock;
+                    SocketStuff.TcpSendInline(tcp, this, item.Inline, item.Packet.Type == PackageType.ClipboardImage);
+                    ClipboardActivity.Record("Inline", "Sent", item.Inline.Length, start);
                 }
                 else Send(item.Packet, now);
             }
@@ -337,8 +362,7 @@ internal sealed class LiteLink
             Md = new MOUSEDATA { dwFlags = Ping, X = token, Y = udpEnabled ? motion?.Port ?? 0 : 0 } });
     }
 
-    // A whole inline message occupies just one slot, even for the maximum
-    // 65 wire frames. A clipboard burst cannot crowd key releases out.
+    // A whole inline message occupies just one slot. A clipboard burst cannot crowd key releases out.
     internal void PostCopy(byte[] bytes, bool image)
     {
         if (!Alive) return;
@@ -347,15 +371,19 @@ internal sealed class LiteLink
     }
 
     private readonly object clipboardGate = new();
-    private (byte[] Bytes, bool Image) pendingClipboard;
+    private Clipboard.CopyData pendingClipboard;
     private bool sendingClipboard;
 
     // A slow previous copy can have only one pending successor.
-    internal void QueueClipboard(byte[] bytes, bool image)
+    internal void QueueClipboard(Clipboard.CopyData copy)
     {
+        // Place inline messages ahead of later paste keystrokes. Never wait
+        // on the input thread for a background handshake.
+        if (copy.Route == "Inline") { PostCopy(copy.Bytes, copy.Image); return; }
         lock (clipboardGate)
         {
-            pendingClipboard = (bytes, image);
+            if (!copy.Available) return;
+            pendingClipboard = copy;
             if (sendingClipboard) return;
             sendingClipboard = true;
         }
@@ -363,14 +391,14 @@ internal sealed class LiteLink
         {
             while (true)
             {
-                (byte[] Bytes, bool Image) next;
+                Clipboard.CopyData next;
                 lock (clipboardGate)
                 {
                     next = pendingClipboard;
                     pendingClipboard = default;
-                    if (next.Bytes == null || !Alive) { sendingClipboard = false; return; }
+                    if (next == null || !Alive) { sendingClipboard = false; return; }
                 }
-                try { Clipboard.PushClipboard(this, next.Bytes, next.Image); }
+                try { Clipboard.PushClipboard(this, next); }
                 catch (Exception e) { Logger.Log(e); }
             }
         });

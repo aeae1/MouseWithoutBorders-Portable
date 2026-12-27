@@ -280,7 +280,8 @@ internal static class Receiver
                 Package.PackageReceived.Clipboard++;
                 if (!Common.RunOnLogonDesktop && !Common.RunOnScrSaverDesktop)
                 {
-                    if (Clipboard.IsLegacyFileList(package)) break;
+                    if (Clipboard.IsLegacyFileList(package) || !Setting.Values.ShareClipboard) break;
+                    Clipboard.ClearOldOffer();
                     Clipboard.clipboardCopiedTime = Common.GetTick();
                     GetNameOfMachineWithClipboardData(package);
                     SignalBigClipboardData();

@@ -56,6 +56,8 @@ internal static class DiagnosticLog
         AppendNetwork(report, Common.Sk?.Hub.Active ?? Array.Empty<LiteLink>(), ConnectionActivity.Current.Snapshot(),
             Setting.Values.LiteUdp, Setting.Values.MoveMouseRelatively);
         report.AppendLine();
+        ClipboardActivity.Append(report);
+        report.AppendLine();
         report.AppendLine(DurableTransfers.DiagnosticSummary());
         report.AppendLine();
         report.AppendLine("RECENT PROGRAM EVENTS");

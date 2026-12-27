@@ -166,13 +166,12 @@ namespace MouseWithoutBorders
 
         public void PublishCopy(ByteArrayOrString data, uint sequence)
         {
-            if (!Clipboard.IsOurWrite(sequence)) _ = Clipboard.CheckClipboardEx(data);
+            Clipboard.CaptureLocalCopy(data, sequence);
         }
 
         public void InvalidateCopy(uint sequence)
         {
-            if (sequence == Clipboard.GetClipboardSequenceNumber() && !Clipboard.IsOurWrite(sequence))
-                Clipboard.ClearOldOffer();
+            Clipboard.InvalidateLocalCopy(sequence);
         }
     }
 #endif

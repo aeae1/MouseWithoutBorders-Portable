@@ -29,7 +29,7 @@ namespace MouseWithoutBorders
         private IClipboardHelper remoteClipboardHelper;
         private const string TEXT_TYPE_SEP = "{4CFF57F7-BEDD-43d5-AE8F-27A61E886F2F}";
 
-        private const int MAX_TEXT_SIZE = 20 * 1024 * 1024;
+        internal const int MAX_TEXT_SIZE = Core.ClipboardTextDecoder.MaxCharacters;
         private const int MAX_IMAGE_SIZE = 50 * 1024 * 1024;
 
         private struct FocusArea
@@ -288,7 +288,9 @@ namespace MouseWithoutBorders
                     var content = ClipboardMMHelper.ShareableContent();
                     if (content == ClipboardMMHelper.SharedContent.Text)
                     {
-                        data = GetClipboardText();
+                        // Do not wrap a rejected null string as a valid nullable payload.
+                        string captured = GetClipboardText();
+                        if (!string.IsNullOrEmpty(captured)) data = captured;
                     }
                     else if (content == ClipboardMMHelper.SharedContent.Image)
                     {

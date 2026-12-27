@@ -18,8 +18,16 @@ public sealed class DragReadAheadTests
         var oldKey = Encryption.MyKey;
         var magic = Encryption.MagicNumber;
         var sent = Package.PackageSent;
+        var settings = Setting.Values;
+        string folder = Directory.CreateTempSubdirectory("drag-backlog-").FullName;
         try
         {
+            var prefs = Path.Combine(folder, "prefs.json");
+            PortableApplication.SaveInitialSettings(prefs, PortableApplication.AppModePortable);
+            Setting.Values = new MouseWithoutBorders.Class.Settings(
+                new Microsoft.PowerToys.Settings.UI.Library.SettingsUtils(prefs), false);
+            Setting.Values.PauseInstantSaving = true;
+            Setting.Values.MachineId = 43;
             Encryption.InitEncryption();
             Encryption.MyKey = Encryption.CreateRandomKey();
             Encryption.MagicNumber = Encryption.Get24BitHash(Encryption.MyKey);
@@ -33,7 +41,22 @@ public sealed class DragReadAheadTests
             using var source = new TcpSk(true, client.Client, SocketStatus.Connected, "DEST") { MachineId = 43 };
             using var dest = new TcpSk(false, socket, SocketStatus.Connected, "SOURCE") { MachineId = 42 };
             var writer = (SocketStuff)RuntimeHelpers.GetUninitializedObject(typeof(SocketStuff));
+            typeof(SocketStuff).GetField("Hub", System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.NonPublic)!.SetValue(writer, new LiteHub());
             var reader = new TcpDragReader(dest);
+            var window = new PacketWindow();
+            var delivered = new List<DATA>();
+            var releases = new List<int>();
+            // Exercise the production read, duplicate and ordering paths without
+            // injecting global mouse input on the hosted desktop.
+            void Deliver(DATA packet, TcpSk stream)
+            {
+                delivered.Add(packet);
+                if (InputQueue.Move(packet)) System.Threading.Thread.Sleep(2);
+            }
+            void Release(MOUSEDATA mouse) => releases.Add(mouse.dwFlags);
+            dest.Link = new LiteLink(writer, dest, window, 0, Deliver, Release);
+            void Dispatch() => Receiver.ProcessPackage(reader.Read(out _), dest, reader);
             int id = 0;
             void Send(DATA frame)
             {
@@ -48,7 +71,8 @@ public sealed class DragReadAheadTests
                 Assert.IsTrue(SpinWait.SpinUntil(() => socket.Available >= count, 5000), "Loopback preload timed out.");
 
             Mouse(WM.WM_LBUTTONDOWN, 0);
-            Assert.AreEqual(WM.WM_LBUTTONDOWN, reader.Read(out _).Md.dwFlags);
+            Dispatch();
+            Assert.AreEqual(WM.WM_LBUTTONDOWN, delivered.Single().Md.dwFlags);
 
             // A remaining 32 bytes could be just half of an extended packet.
             Mouse(WM.WM_MOUSEMOVE, 1);
@@ -59,6 +83,8 @@ public sealed class DragReadAheadTests
             Assert.AreEqual(1, first.Md.X);
             Assert.IsTrue(reader.TakeFollowing(first).IsEmpty);
             Assert.AreEqual((int)Package.PACKAGE_SIZE, socket.Available);
+            Receiver.ProcessPackage(first, dest, reader);
+            Assert.AreEqual(1, delivered[^1].Md.X);
 
             // Pause the consumer until a full backlog, release, ping and extended frame are queued.
             const int last = 522;
@@ -68,32 +94,18 @@ public sealed class DragReadAheadTests
             Send(new DATA { Type = PackageType.Hello, MachineName = "AFTER-DRAG" });
             WaitForBytes((last - 1 + 2) * Package.PACKAGE_SIZE + Package.PACKAGE_SIZE_EX);
 
-            var window = new PacketWindow();
-            int expected = 2, batches = 0;
-            void CheckMove(DATA move)
+            for (int batch = 1; batch <= 9; batch++)
             {
-                Assert.IsTrue(InputQueue.Move(move));
-                Assert.AreEqual(expected + 1, move.Id);
-                Assert.AreEqual(expected++, move.Md.X);
+                Dispatch();
+                Assert.AreEqual(Math.Min(last, 1 + batch * TcpDragReader.MaxBatch), delivered[^1].Md.X);
+                Assert.AreEqual(delivered[^1].Md.X + 1, delivered[^1].Id);
             }
-            while (expected <= last)
-            {
-                first = reader.Read(out _);
-                CheckMove(first);
-                var more = reader.TakeFollowing(first);
-                Assert.IsTrue(more.Length <= 63);
-                foreach (var move in more) CheckMove(move);
-                var newest = window.AcceptLatest(first, more);
-                Assert.AreEqual(expected - 1, newest.Md.X);
-                // Simulate a busy desktop without injecting global input.
-                System.Threading.Thread.Sleep(2);
-                batches++;
-            }
-            Assert.AreEqual(9, batches, "521 queued moves should require only nine injection calls.");
+            Assert.AreEqual(11, delivered.Count, "Down, the initial move and nine straight batches.");
             Assert.AreEqual(512L, window.DragCombined);
-            var release = reader.Read(out _);
-            Assert.AreEqual(WM.WM_LBUTTONUP, release.Md.dwFlags);
-            Assert.AreEqual(last, release.Md.X);
+            Dispatch();
+            Assert.AreEqual(WM.WM_LBUTTONUP, delivered[^1].Md.dwFlags);
+            Assert.AreEqual(last, delivered[^1].Md.X);
+            Assert.IsFalse(window.Held.LeftDown);
             var ping = reader.Read(out _);
             Assert.AreEqual(PackageType.Hi, ping.Type);
             Assert.AreEqual(LiteLink.Ping, ping.Md.dwFlags);
@@ -101,12 +113,46 @@ public sealed class DragReadAheadTests
             var hello = reader.Read(out _);
             Assert.AreEqual(PackageType.Hello, hello.Type);
             Assert.AreEqual("AFTER-DRAG", hello.MachineName);
+
+            // A tiny initial move, a threshold crossing and an immediate return.
+            delivered.Clear();
+            Mouse(WM.WM_LBUTTONDOWN, 0);
+            foreach (int x in new[] { 1, 32, 2048, 8192, 2048, 32, 1 }) Mouse(WM.WM_MOUSEMOVE, x);
+            Mouse(WM.WM_MOUSEWHEEL, 1);
+            Mouse(WM.WM_RBUTTONDOWN, 1);
+            foreach (int x in new[] { 10, 20, 30, 40, 50 }) Mouse(WM.WM_MOUSEMOVE, x);
+            Mouse(WM.WM_RBUTTONUP, 50);
+            WaitForBytes(16 * Package.PACKAGE_SIZE);
+            for (int i = 0; i < 11; i++) Dispatch();
+            CollectionAssert.AreEqual(new[] { 0, 1, 8192, 1, 1, 1, 10, 20, 30, 40, 50, 50 },
+                delivered.Select(d => d.Md.X).ToArray());
+            Assert.AreEqual(WM.WM_MOUSEWHEEL, delivered[4].Md.dwFlags);
+            Assert.AreEqual(WM.WM_RBUTTONDOWN, delivered[5].Md.dwFlags);
+            Assert.AreEqual(WM.WM_RBUTTONUP, delivered[^1].Md.dwFlags);
+            Assert.IsTrue(window.Held.LeftOnly);
+
+            // Take over on the second socket. Closing the old socket must not
+            // release this drag; closing the current one releases exactly once.
+            using var standby = new TcpSk(true, null, SocketStatus.Connected, "SOURCE") { MachineId = 42 };
+            standby.Link = new LiteLink(writer, standby, window, 0, Deliver, Release);
+            standby.Link.Receive(Move(++id));
+            Assert.IsTrue(window.CanCombineDrag(standby));
+            dest.Link.Stop();
+            Assert.AreEqual(0, releases.Count);
+            Assert.IsTrue(window.Held.LeftDown);
+            standby.Link.Stop();
+            standby.Link.Stop();
+            CollectionAssert.AreEqual(new[] { WM.WM_LBUTTONUP }, releases);
+            Assert.IsFalse(window.Held.LeftDown);
+            Assert.IsFalse(window.LastDragPosition.HasValue);
         }
         finally
         {
             Encryption.MyKey = oldKey;
             Encryption.MagicNumber = magic;
             Package.PackageSent = sent;
+            Setting.Values = settings;
+            Directory.Delete(folder, true);
         }
     }
 
@@ -115,6 +161,32 @@ public sealed class DragReadAheadTests
         Id = id, Type = PackageType.Mouse, Src = (ID)42, Des = (ID)43,
         Md = new MOUSEDATA { X = 100, Y = 200, dwFlags = flag },
     };
+
+    [TestMethod]
+    public void FineSamplesSurviveAndLargeBatchesKeepTurnsAndExtremaInOrder()
+    {
+        static DATA At(int id, int x, int y)
+        {
+            var point = Move(id);
+            point.Md.X = x;
+            point.Md.Y = y;
+            return point;
+        }
+        var origin = At(0, 0, 0).Md;
+        var fine = new[] { At(1, 1, 0), At(2, 2, 0), At(3, 3, 0) };
+        Assert.AreEqual(3, TcpDragReader.KeepPath(origin, fine));
+
+        // The largest cross product here exceeds Int32.MaxValue.
+        var elbow = new[] { At(1, 0, 2), At(2, 0, 65535), At(3, 1, 65535), At(4, 65535, 65535) };
+        Assert.AreEqual(2, TcpDragReader.KeepPath(origin, elbow));
+        Assert.AreEqual(2, elbow[0].Id);
+        Assert.AreEqual(4, elbow[1].Id);
+
+        var cross = new[] { At(1, 0, 32768), At(2, 65535, 32768), At(3, 32768, 0),
+            At(4, 32768, 65535), At(5, 500, 400), At(6, 32768, 32768) };
+        int kept = TcpDragReader.KeepPath(At(0, 32768, 32768).Md, cross);
+        CollectionAssert.AreEqual(new[] { 1, 2, 3, 4, 6 }, cross.Take(kept).Select(p => p.Id).ToArray());
+    }
 
     [TestMethod]
     public void DragBatchStopsAtEveryNonMoveRouteChangeAndRelativeDelta()
@@ -152,7 +224,7 @@ public sealed class DragReadAheadTests
         var stream = new object();
         window.Held.Track(Move(1, WM.WM_LBUTTONDOWN), stream);
         Assert.IsFalse(window.CanCombineDrag(stream));
-        window.DragMoved = true;
+        window.LastDragPosition = Move(2).Md;
         Assert.IsTrue(window.CanCombineDrag(stream));
         Assert.IsFalse(window.CanCombineDrag(new object()));
         window.Held.Track(Move(2, WM.WM_LBUTTONUP), stream);
@@ -169,11 +241,13 @@ public sealed class DragReadAheadTests
         var window = new PacketWindow();
         Assert.IsTrue(window.Accept(10, true));
         Assert.IsTrue(window.Accept(14, false));
-        var result = window.AcceptLatest(Move(10), [Move(11), Move(12), Move(13), Move(14)]);
-        Assert.AreEqual(13, result.Id);
-        Assert.AreEqual(2L, window.DragCombined);
+        Assert.IsTrue(window.Accept(17, false));
+        var result = window.AcceptDrag(Move(10), [Move(11), Move(12), Move(13), Move(14), Move(15), Move(16), Move(17)]);
+        Assert.AreEqual(1, result.Length);
+        Assert.AreEqual(16, result[0].Id);
+        Assert.AreEqual(4L, window.DragCombined);
         Assert.IsFalse(window.Accept(11, false));
-        Assert.IsNull(window.AcceptLatest(Move(12), [Move(13), Move(14)]));
-        Assert.IsTrue(window.Accept(15, true));
+        Assert.IsTrue(window.AcceptDrag(Move(12), [Move(13), Move(14)]).IsEmpty);
+        Assert.IsTrue(window.Accept(18, true));
     }
 }

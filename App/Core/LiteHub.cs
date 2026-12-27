@@ -134,6 +134,7 @@ internal sealed class HeldInput
         _ => 0,
     };
     internal bool LeftDown => buttons.ContainsKey(1);
+    internal bool LeftOnly => buttons.Count == 1 && LeftDown;
     internal void TakeLeft() => buttons.Remove(1);
     internal static bool Down(int flag) => flag is WM.WM_LBUTTONDOWN or WM.WM_RBUTTONDOWN or WM.WM_MBUTTONDOWN or WM.WM_XBUTTONDOWN;
     private object source;
