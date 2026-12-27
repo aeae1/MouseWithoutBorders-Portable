@@ -257,6 +257,8 @@ namespace MouseWithoutBorders
                     lastClipboardEventTime = GetTick();
 
                     ByteArrayOrString? data = null;
+                    double imageRead = 0, encoded = 0;
+                    int imageToken = 0;
 
                     var content = ClipboardMMHelper.ShareableContent();
                     if (content == ClipboardMMHelper.SharedContent.Text)
@@ -273,7 +275,11 @@ namespace MouseWithoutBorders
 
                         if (im != null)
                         {
+                            imageRead = Core.ProbeHistory.Clock;
+                            if (im is Bitmap bitmap && Core.ClipboardPicture.TrySample(bitmap, out var picture))
+                                imageToken = picture.Token;
                             im.Save(ms, ImageFormat.Png);
+                            encoded = Core.ProbeHistory.Clock - imageRead;
 
                             if (ms.Length > 0)
                             {
@@ -284,7 +290,6 @@ namespace MouseWithoutBorders
                                 else
                                 {
                                     data = ms.ToArray();
-                                    SendLog("Image from clipboard: " + ms.Length.ToString(CultureInfo.InvariantCulture));
                                 }
                             }
                             else
@@ -303,8 +308,24 @@ namespace MouseWithoutBorders
                     if (lastSequence != sequence) return;
                     try
                     {
-                        if (data.HasValue) remoteClipboardHelper.PublishCopy(data.Value, sequence);
-                        else remoteClipboardHelper.InvalidateCopy(sequence);
+                        if (!data.HasValue) remoteClipboardHelper.InvalidateCopy(sequence);
+                        else if (data.Value.IsByteArray)
+                            remoteClipboardHelper.PackedImage(sequence, data.Value.GetByteArray(), imageToken, imageRead, encoded, Core.ProbeHistory.Clock);
+                        else
+                        {
+                            // Tell the controller about a validated copy before encoding
+                            // it. Never marshal a remote write back across the pipe.
+                            string text = data.Value.GetString();
+                            double capturedAt = Core.ProbeHistory.Clock;
+                            Core.ClipboardTrial.TrySample(text, out var trial, requireWindow: false);
+                            int ticket = remoteClipboardHelper.BeginText(sequence, text.Length, trial.Token).GetAwaiter().GetResult();
+                            if (ticket == 0 || sequence != Core.Clipboard.GetClipboardSequenceNumber()) break;
+                            double start = Core.ProbeHistory.Clock;
+                            byte[] packed = Core.Clipboard.CompressText(text, fast: ticket > 0);
+                            double now = Core.ProbeHistory.Clock;
+                            if (sequence == Core.Clipboard.GetClipboardSequenceNumber())
+                                remoteClipboardHelper.PackedText(sequence, Math.Abs(ticket), packed, capturedAt, now - start, now);
+                        }
                     }
                     catch (Exception ex)
                     {

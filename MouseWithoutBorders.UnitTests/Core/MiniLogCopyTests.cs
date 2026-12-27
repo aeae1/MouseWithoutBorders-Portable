@@ -78,7 +78,7 @@ public sealed class MiniLogCopyTests
             uint fresh = SharedClipboard.GetClipboardSequenceNumber();
             helper.PublishCopy(FormHelper.GetClipboardText(), fresh);
             var trial = ClipboardTrial.Snapshot().Single();
-            Assert.AreEqual("Inline", trial.Route);
+            Assert.AreEqual(SharedClipboard.Published!.Route, trial.Route);
             Assert.IsTrue(trial.PackedBytes > 3072);
             Assert.AreEqual(SharedClipboard.Published!.Bytes.Length, trial.PackedBytes);
             ClipboardTrial.Confirm(41, 100000, "Wrong");

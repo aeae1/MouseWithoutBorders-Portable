@@ -10,12 +10,17 @@ namespace MouseWithoutBorders.Core;
 internal static partial class Clipboard
 {
     internal const int InlineLimit = 3072;
+    // Compatibility routing for older peers and all PNG clipboard traffic.
     internal const int InlineTextLimit = 16 * 1024;
     internal const int InlineCharacterLimit = 256 * 1024;
     internal static string RouteFor(int bytes, bool image, int characters) =>
         bytes > AutomaticLimit ? "On switch" :
         (image ? bytes <= InlineLimit : bytes <= InlineTextLimit && characters <= InlineCharacterLimit) ? "Inline" : "Background";
 
+    internal static string NewRoute(int bytes, string requested) =>
+        requested is "Background" or "Persistent" ? requested : bytes <= ClipboardInline.TextLimit ? "Inline" : "Persistent";
+
+    internal static bool CanReceive => Setting.Values.ShareClipboard && !Common.RunOnLogonDesktop && !Common.RunOnScrSaverDesktop;
     internal static bool CanShare => Setting.Values.ShareClipboard &&
         !(Common.RunWithNoAdminRight && Setting.Values.OneWayClipboardMode) &&
         !Common.RunOnLogonDesktop && !Common.RunOnScrSaverDesktop;

@@ -24,4 +24,5 @@ internal enum ClipboardPostAction : uint
     Mspaint = 2,
     DurableFiles = 4, // Independently resumable, checksummed file jobs.
     QueuedFiles = 3, // Portable RC4: versioned file batch with receiver acknowledgement.
+    ClipboardStream = 5, // Negotiated text and image pushes on a separate connection.
 }

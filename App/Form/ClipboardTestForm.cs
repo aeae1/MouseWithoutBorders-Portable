@@ -1,11 +1,16 @@
 // Licensed under the MIT license.
 using System;
 using System.Drawing;
+using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using MouseWithoutBorders.Core;
+using SharedClipboard = MouseWithoutBorders.Core.Clipboard;
+using Step = MouseWithoutBorders.Core.ClipboardBattery.Step;
 using Timer = System.Windows.Forms.Timer;
 using WindowsClipboard = System.Windows.Forms.Clipboard;
 
@@ -14,23 +19,43 @@ namespace MouseWithoutBorders;
 internal sealed class ClipboardTestForm : System.Windows.Forms.Form
 {
     private static ClipboardTestForm current;
-    private static readonly string[] Patterns = ["Log lines", "Random text", "Repeating"];
+    private static readonly string[] Patterns = ClipboardBattery.Patterns;
+    private CancellationTokenSource running;
+    private bool rebuilding;
+    private readonly ComboBox route = Choice("sampleRoute", "Route");
+    private readonly ComboBox compression = Choice("sampleCompression", "Compression");
+    private readonly NumericUpDown repeats = new()
+    {
+        Name = "sampleRepeats", AccessibleName = "Repeats", Dock = DockStyle.Fill, Minimum = 1, Maximum = 24, Value = 1,
+    };
+    private readonly Button run = ActionButton("runTests", "&Run tests");
+    private readonly Button cancel = ActionButton("cancelTests", "Cancel");
+    private readonly Button export = ActionButton("exportResults", "&Export CSV…");
+    private readonly Button clear = ActionButton("clearResults", "Clear");
+    private readonly Label peerLabel = Caption("", true);
+    private readonly Label stats = Caption("");
+    private readonly Label stages = Caption("");
+    private readonly Label heading = Caption("Recent results · newest first", true);
+    private readonly ProgressBar progress = new()
+    {
+        Name = "testProgress", AccessibleName = "Completed tests", Dock = DockStyle.Fill, Style = ProgressBarStyle.Continuous,
+    };
     private sealed record Preset(string Label, int Count, int Pattern)
     {
         public override string ToString() => Label;
     }
 
     private readonly ComboBox preset = Choice("samplePreset", "Preset");
-    private readonly ComboBox pattern = Choice("samplePattern", "Text pattern");
+    private readonly ComboBox pattern = Choice("samplePattern", "Sample pattern");
     private readonly NumericUpDown count = new()
     {
-        Name = "sampleCharacters", AccessibleName = "Characters", Dock = DockStyle.Fill,
+        Name = "sampleCharacters", AccessibleName = "Characters or pixels", Dock = DockStyle.Fill,
         Minimum = ClipboardSample.MinCharacters, Maximum = ClipboardSample.MaxCharacters, ThousandsSeparator = true,
         TextAlign = HorizontalAlignment.Right,
     };
-    private readonly Button copy = ActionButton("copySample", "&Copy sample");
+    private readonly Button copy = ActionButton("copySample", "Run &custom");
     private readonly Button verify = ActionButton("verifyPaste", "&Verify paste");
-    private readonly Label outcome = Caption("On the receiving PC, choose Verify paste or press Ctrl+V to check every character.");
+    private readonly Label outcome = Caption("Choose Run tests for the full comparison or Run custom for the settings above.");
     private readonly ListView history = new()
     {
         Name = "sampleHistory", AccessibleName = "Recent clipboard tests",
@@ -60,65 +85,93 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
         Text = "Clipboard test · Mouse Without Borders";
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(810, 460);
-        MinimumSize = new Size(740, 420);
+        ClientSize = new Size(900, 540);
+        MinimumSize = new Size(800, 472);
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.CenterParent;
         StandaloneBranding.Apply(this);
 
         var page = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 7, Padding = new Padding(12),
+            Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 9, Padding = new Padding(10),
         };
         page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         for (int i = 0; i < page.RowCount; i++)
             page.RowStyles.Add(i switch
             {
-                2 => new RowStyle(SizeType.Absolute, 68),
+                0 => new RowStyle(SizeType.Absolute, 36),
+                2 => new RowStyle(SizeType.Absolute, 64),
+                4 => new RowStyle(SizeType.Absolute, 29),
                 5 => new RowStyle(SizeType.Percent, 100),
                 _ => new RowStyle(SizeType.AutoSize),
             });
-        page.Controls.Add(Caption("Send a text sample", true), 0, 0);
-        page.Controls.Add(Caption("Open this window on both PCs. Copy sample replaces your clipboard. With sharing on, connected PCs get the sample."), 0, 1);
+        var actions = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill, ColumnCount = 6, RowCount = 1, Margin = Padding.Empty,
+        };
+        actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        foreach (int width in new[] { 110, 78, 108, 70, 114 })
+            actions.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, width));
+        peerLabel.Name = "testPeer";
+        peerLabel.AutoSize = false;
+        peerLabel.AutoEllipsis = true;
+        peerLabel.TextAlign = ContentAlignment.MiddleLeft;
+        Control[] buttons = [peerLabel, run, cancel, verify, clear, export];
+        for (int i = 0; i < buttons.Length; i++) actions.Controls.Add(buttons[i], i, 0);
+        page.Controls.Add(actions, 0, 0);
+        page.Controls.Add(Caption($"Tests replace both clipboards. The {ClipboardBattery.Plan().Length}-test suite clears earlier results. Copying something else on this PC stops the run."), 0, 1);
 
         var fields = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill, ColumnCount = 5, RowCount = 2, Margin = new Padding(0, 7, 0, 4),
+            Dock = DockStyle.Fill, ColumnCount = 7, RowCount = 2, Margin = new Padding(0, 3, 0, 4),
         };
-        // A second auto-sized table can measure a fill button at unbounded
-        // height. Reserve one DPI-scaled control row and give history the rest.
+        // Give each action one DPI-scaled row. A nested auto-sized table can
+        // otherwise measure a fill button at unbounded height.
         fields.RowStyles.Add(new RowStyle(SizeType.Absolute, 23));
         fields.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        foreach (int width in new[] { 38, 32, 30 }) fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, width));
-        fields.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 116));
-        fields.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 116));
-        fields.Controls.Add(Caption("Preset"), 0, 0);
-        fields.Controls.Add(Caption("Text pattern"), 1, 0);
-        fields.Controls.Add(Caption("Characters"), 2, 0);
-        fields.Controls.Add(preset, 0, 1);
-        fields.Controls.Add(pattern, 1, 1);
-        fields.Controls.Add(count, 2, 1);
-        fields.Controls.Add(copy, 3, 1);
-        fields.Controls.Add(verify, 4, 1);
+        foreach (int width in new[] { 23, 20, 19, 20, 18 }) fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, width));
+        fields.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 65));
+        fields.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 112));
+        string[] labels = ["Text preset", "Pattern", "Chars / px", "Route", "Compression", "Repeats"];
+        for (int i = 0; i < labels.Length; i++) fields.Controls.Add(Caption(labels[i]), i, 0);
+        Control[] inputs = [preset, pattern, count, route, compression, repeats, copy];
+        for (int i = 0; i < inputs.Length; i++) fields.Controls.Add(inputs[i], i, 1);
         page.Controls.Add(fields, 0, 2);
         outcome.Name = "sampleResult";
-        outcome.Padding = new Padding(8);
+        outcome.Padding = new Padding(7);
         outcome.BackColor = SystemColors.Window;
         outcome.ForeColor = SystemColors.WindowText;
         outcome.AccessibleRole = AccessibleRole.StatusBar;
         page.Controls.Add(outcome, 0, 3);
-        var heading = Caption("Recent tests · newest first", true);
-        heading.Margin = new Padding(3, 12, 3, 3);
-        page.Controls.Add(heading, 0, 4);
-        foreach (string label in new[] { "Test ID", "Pattern", "Characters", "Packed bytes", "Route", "Time (ms)", "Status" })
+        var summary = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty,
+        };
+        summary.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 52));
+        summary.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 48));
+        heading.TextAlign = ContentAlignment.MiddleLeft;
+        progress.Margin = new Padding(3, 7, 3, 7);
+        summary.Controls.Add(heading, 0, 0);
+        summary.Controls.Add(progress, 1, 0);
+        page.Controls.Add(summary, 0, 4);
+        foreach (string label in new[] { "Test ID", "Pattern", "Chars / px", "Packed bytes", "Route", "Compression", "Empty ms", "Ready ms", "Status" })
             history.Columns.Add(label);
-        foreach (int column in new[] { 2, 3, 5 }) history.Columns[column].TextAlign = HorizontalAlignment.Right;
+        foreach (int column in new[] { 2, 3, 6, 7 }) history.Columns[column].TextAlign = HorizontalAlignment.Right;
         history.ClientSizeChanged += (_, _) => FitColumns();
         history.FontChanged += (_, _) => FitColumns();
+        history.SelectedIndexChanged += (_, _) => { if (!rebuilding) ShowDetails(); };
         page.Controls.Add(history, 0, 5);
-        page.Controls.Add(Caption("Packed bytes show the compressed size. Time runs from copy to confirmation of the remote clipboard write. For “On switch”, move the pointer to the other PC. Your wait before switching counts toward the time."), 0, 6);
+        stats.Name = "testStatistics";
+        stages.Name = "testStages";
+        page.Controls.Add(stats, 0, 6);
+        page.Controls.Add(stages, 0, 7);
+        page.Controls.Add(Caption("Empty and Ready show when the other PC confirmed clearing and filling its clipboard. Send and receive overlap. Verify paste (Ctrl+V) checks the local sample."), 0, 8);
         Controls.Add(page);
-
+        ShowDetails();
+        run.Enabled = cancel.Enabled = copy.Enabled = export.Enabled = clear.Enabled = false;
+        route.Items.AddRange(ClipboardBattery.Routes);
+        compression.Items.AddRange(ClipboardBattery.Compressions);
+        route.SelectedIndex = compression.SelectedIndex = 0;
         pattern.Items.AddRange(Patterns);
         preset.Items.Add(new Preset("Custom", 0, 0));
         preset.Items.Add(new Preset("Log · 100K", 100_000, 0));
@@ -137,18 +190,66 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
             finally { selecting = false; }
         };
         count.ValueChanged += (_, _) => { if (!selecting) preset.SelectedIndex = 0; };
-        pattern.SelectedIndexChanged += (_, _) => { if (!selecting) preset.SelectedIndex = 0; };
+        pattern.SelectedIndexChanged += (_, _) =>
+        {
+            if (!selecting) preset.SelectedIndex = 0;
+            bool picture = pattern.SelectedIndex >= 3;
+            count.Enabled = route.Enabled = compression.Enabled = !picture;
+            if (picture)
+            {
+                count.Value = ClipboardBattery.Picture(pattern.SelectedIndex).Characters;
+                route.SelectedIndex = 0;
+                if (!compression.Items.Contains("PNG")) compression.Items.Add("PNG");
+                compression.SelectedItem = "PNG";
+            }
+            else if (compression.Items.Contains("PNG"))
+            {
+                compression.SelectedIndex = 0;
+                compression.Items.Remove("PNG");
+            }
+        };
         preset.SelectedIndex = 1;
-        copy.Click += async (_, _) => await RunAsync(true);
-        verify.Click += async (_, _) => await RunAsync(false);
-        timer.Tick += (_, _) => Display(ClipboardTrial.Snapshot());
+        run.Click += async (_, _) => await RunAsync(ClipboardBattery.Plan(), true);
+        copy.Click += async (_, _) => await RunAsync(Enumerable.Repeat(
+            new Step((int)count.Value, pattern.SelectedIndex, route.Text, compression.Text), (int)repeats.Value).ToArray(), false);
+        verify.Click += async (_, _) => await VerifyAsync();
+        cancel.Click += (_, _) => running?.Cancel();
+        clear.Click += (_, _) =>
+        {
+            ClipboardTrial.Clear();
+            progress.Value = 0;
+            outcome.Text = "Test results cleared.";
+            RefreshState();
+        };
+        export.Click += (_, _) => Export();
+        timer.Tick += (_, _) => RefreshState();
         Shown += (_, _) =>
         {
+            var area = Screen.FromControl(this).WorkingArea;
+            if (!area.Contains(Bounds))
+            {
+                var size = new Size(Math.Min(Width, area.Width), Math.Min(Height, area.Height));
+                Bounds = new Rectangle(area.X + (area.Width - size.Width) / 2, area.Y + (area.Height - size.Height) / 2, size.Width, size.Height);
+            }
             ClipboardTrial.Open = true;
             FitColumns();
-            Display(ClipboardTrial.Snapshot());
+            RefreshState();
             timer.Start();
         };
+    }
+
+    private void RefreshState()
+    {
+        string peer = ClipboardTrial.ReadyPeer;
+        bool ready = !string.IsNullOrEmpty(peer);
+        peerLabel.Text = ready ? $"Connected · {peer}" : "Waiting for a PC with clipboard sharing on";
+        Display(ClipboardTrial.Snapshot());
+        bool idle = running == null;
+        run.Enabled = copy.Enabled = idle && ready;
+        cancel.Enabled = !idle;
+        verify.Enabled = preset.Enabled = pattern.Enabled = repeats.Enabled = idle;
+        count.Enabled = route.Enabled = compression.Enabled = idle && pattern.SelectedIndex < 3;
+        export.Enabled = clear.Enabled = idle && previous.Length > 0;
     }
 
     private static ComboBox Choice(string name, string label) => new()
@@ -172,7 +273,7 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
     {
         if (!history.IsHandleCreated || history.ClientSize.Width <= 0) return;
         int available = history.ClientSize.Width;
-        string[] samples = ["00000000", "Random text", "32,000,000", "64,000,000", "Background", "99,999.9"];
+        string[] samples = ["00000000", "Random text", "32,000,000", "64,000,000", "Background", "Optimal", "99,999.9", "99,999.9"];
         for (int i = 0; i < samples.Length; ++i)
         {
             var col = history.Columns[i];
@@ -182,7 +283,7 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
             available -= width;
         }
         int last = Math.Max(7 * history.Font.Height, available - 2);
-        if (history.Columns[6].Width != last) history.Columns[6].Width = last;
+        if (history.Columns[8].Width != last) history.Columns[8].Width = last;
     }
 
     internal void Display(ClipboardTrial[] values)
@@ -191,6 +292,7 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
         var selected = history.SelectedItems.Count == 0 ? null : history.SelectedItems[0].Tag;
         var top = history.Items.Count == 0 ? null : history.TopItem;
         var anchor = top is { Index: > 0 } ? top.Tag : null;
+        rebuilding = true;
         history.BeginUpdate();
         try
         {
@@ -201,13 +303,13 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
                 {
                     item.Token.ToString("X8"), Patterns[item.Pattern], item.Characters.ToString("N0"),
                     item.PackedBytes > 0 ? item.PackedBytes.ToString("N0") : "—", item.Route,
-                    item.Milliseconds >= 0 ? item.Milliseconds.ToString("N1") : "—", item.Status,
+                    item.Compression, Time(item.EmptyMs), Time(item.Milliseconds), item.Status,
                 }) { Tag = item.Token, ToolTipText = item.Status };
                 history.Items.Add(row);
             }
             previous = values;
         }
-        finally { history.EndUpdate(); }
+        finally { history.EndUpdate(); rebuilding = false; }
         if (selected != null && history.Items.Cast<ListViewItem>().FirstOrDefault(r => Equals(r.Tag, selected)) is { } keep)
         {
             keep.Selected = true;
@@ -215,52 +317,220 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
         }
         if (anchor != null && history.Items.Cast<ListViewItem>().FirstOrDefault(r => Equals(r.Tag, anchor)) is { } saved)
             history.TopItem = saved;
+        ShowDetails();
+    }
+
+    private static string Time(double value) => value < 0 ? "—" : value.ToString("N1");
+
+    private void ShowDetails()
+    {
+        var trial = history.SelectedItems.Count > 0
+            ? previous.FirstOrDefault(t => Equals(t.Token, history.SelectedItems[0].Tag))
+            : previous.FirstOrDefault();
+        if (trial == null)
+        {
+            stats.Text = "Select a result to see its timing and repeat statistics.";
+            stages.Text = "No samples yet.";
+            return;
+        }
+        var s = ClipboardBattery.Statistics(previous, trial);
+        stats.Text = $"Test {trial.Token:X8}  ·  " + (s.Count == 0 ? trial.Status :
+            $"{s.Count} matching results  ·  Ready (ms)    Min {s.Min:N1}    Max {s.Max:N1}    Average {s.Average:N1}    P95 {s.P95:N1}");
+        stages.Text = $"Sender (ms)    Capture {Time(trial.CaptureMs)}    IPC {Time(trial.IpcMs)}    Compress {Time(trial.CompressMs)}    Connect {Time(trial.ConnectMs)}    Send {Time(trial.SendMs)}" +
+            $"\r\nReceiver (ms)    Receive {Time(trial.ReceiveMs)}    Decode {Time(trial.DecodeMs)}    Write {Time(trial.WriteMs)}";
     }
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        if (keyData == Keys.Escape && running != null)
+        {
+            running.Cancel();
+            return true;
+        }
         if (keyData != (Keys.Control | Keys.V)) return base.ProcessCmdKey(ref msg, keyData);
         if (verify.Enabled) verify.PerformClick();
         return true;
     }
 
-    private async Task RunAsync(bool sending)
+    private async Task RunAsync(Step[] plan, bool fullSuite)
     {
-        if (!copy.Enabled) return;
-        copy.Enabled = verify.Enabled = preset.Enabled = count.Enabled = pattern.Enabled = false;
+        string peer = ClipboardTrial.ReadyPeer;
+        uint sequence = SharedClipboard.GetClipboardSequenceNumber();
+        if (running != null || string.IsNullOrEmpty(peer)) return;
+        if (sequence == 0)
+        {
+            outcome.Text = "Windows could not identify the current clipboard. Try again.";
+            return;
+        }
+
+        using var operation = new CancellationTokenSource();
+        var stop = operation.Token;
+        running = operation;
+        int active = 0;
+        double start = ProbeHistory.Clock;
         try
         {
-            if (sending)
+            if (fullSuite) ClipboardTrial.Clear();
+            RefreshState();
+            progress.Value = 0;
+            progress.Maximum = plan.Length;
+            for (int i = 0; i < plan.Length; i++)
             {
-                var sample = new ClipboardSample(Random.Shared.Next(1, int.MaxValue), (int)count.Value, pattern.SelectedIndex);
-                outcome.Text = $"Generating {sample.Characters:N0} characters…";
-                string text = await Task.Run(() => sample.Generate());
-                if (IsDisposed || Disposing) return;
-                Core.Clipboard.CopyTestText(text, sample);
-                outcome.Text = $"Copied test {sample.Token:X8} · {sample.Characters:N0} characters. Check this ID on the receiving PC.";
+                var step = plan[i];
+                var sample = new ClipboardSample(Random.Shared.Next(1, int.MaxValue), step.Characters, step.Pattern);
+                string unit = step.Pattern >= 3 ? "pixels" : "characters";
+                string label = $"{i + 1} of {plan.Length}  ·  {Patterns[step.Pattern]}  ·  {step.Characters:N0} {unit}  ·  {step.Route} / {step.Compression}";
+                outcome.Text = $"{label}  ·  Generating…";
+                if (step.Pattern >= 3)
+                {
+                    using var image = await Task.Run(() => ClipboardPicture.Generate(sample), stop);
+                    stop.ThrowIfCancellationRequested();
+                    if (!CanContinue(peer, sequence)) return;
+                    active = sample.Token;
+                    sequence = SharedClipboard.CopyTestImage(image, sample, sequence, peer);
+                }
+                else
+                {
+                    string text = await Task.Run(sample.Generate, stop);
+                    stop.ThrowIfCancellationRequested();
+                    if (!CanContinue(peer, sequence)) return;
+                    active = sample.Token;
+                    sequence = SharedClipboard.CopyTestText(text, sample, sequence, peer, step.Route, step.Compression);
+                }
+                if (sequence == 0)
+                {
+                    outcome.Text = "Stopped. The clipboard or connection changed before the copy.";
+                    return;
+                }
+
+                // Only the remote ready receipt permits another write. The empty
+                // receipt measures progress and does not mean a paste is safe.
+                outcome.Text = $"{label}  ·  Waiting for {peer}…";
+                double nextUpdate = 0;
+                while (true)
+                {
+                    stop.ThrowIfCancellationRequested();
+                    if (!CanContinue(peer, sequence)) return;
+                    var trial = ClipboardTrial.Snapshot().FirstOrDefault(t => t.Token == sample.Token);
+                    if (trial == null || !trial.Pending)
+                    {
+                        active = 0;
+                        if (trial == null || trial.Milliseconds < 0)
+                        {
+                            outcome.Text = $"Stopped at test {i + 1}. {trial?.Status ?? "Result unavailable"}.";
+                            return;
+                        }
+                        break;
+                    }
+                    double now = ProbeHistory.Clock;
+                    if (now >= nextUpdate)
+                    {
+                        heading.Text = $"Test {i + 1} of {plan.Length}  ·  {trial.Status}  ·  {(now - start) / 1000:N1} s elapsed";
+                        nextUpdate = now + 250;
+                    }
+                    await Task.Delay(40, stop);
+                }
+                progress.Value = i + 1;
+                Display(ClipboardTrial.Snapshot());
+            }
+            outcome.Text = $"{plan.Length} of {plan.Length} confirmed by {peer} in {(ProbeHistory.Clock - start) / 1000:N1} s. Select a result for details.";
+        }
+        catch (OperationCanceledException)
+        {
+            if (!IsDisposed && !Disposing) outcome.Text = $"Canceled after {progress.Value} of {plan.Length} tests.";
+        }
+        catch (Exception error) when (error is ExternalException or InvalidOperationException or ArgumentException or OutOfMemoryException or IOException)
+        {
+            if (!IsDisposed && !Disposing)
+                outcome.Text = error is OutOfMemoryException ? "Insufficient memory. Try a smaller sample."
+                    : "Test stopped. Check the connection and close any app holding the clipboard, then retry.";
+        }
+        finally
+        {
+            if (active != 0) ClipboardTrial.Cancel(active);
+            running = null;
+            if (!IsDisposed && !Disposing)
+            {
+                heading.Text = "Recent results · newest first";
+                RefreshState();
+            }
+        }
+    }
+
+    private bool CanContinue(string peer, uint sequence)
+    {
+        if (SharedClipboard.GetClipboardSequenceNumber() != sequence)
+            outcome.Text = "Stopped because the clipboard changed. Your newer copy was left in place.";
+        else if (ClipboardTrial.ReadyPeer != peer)
+            outcome.Text = "Stopped because the receiving PC is no longer ready.";
+        else return true;
+        return false;
+    }
+
+    private async Task VerifyAsync()
+    {
+        if (running != null) return;
+        using var operation = new CancellationTokenSource();
+        running = operation;
+        try
+        {
+            RefreshState();
+            outcome.Text = "Checking the clipboard…";
+            string result;
+            if (WindowsClipboard.ContainsFileDropList())
+                result = "The clipboard contains files. Copy a test sample before verifying.";
+            else if (WindowsClipboard.ContainsImage())
+            {
+                using var image = WindowsClipboard.GetImage();
+                result = image is Bitmap bitmap ? await Task.Run(() => CheckImage(bitmap))
+                    : "No test image found.";
             }
             else
             {
-                outcome.Text = "Checking the clipboard…";
                 string text = WindowsClipboard.GetText(TextDataFormat.UnicodeText);
-                string result = await Task.Run(() => CheckText(text));
-                if (IsDisposed || Disposing) return;
-                outcome.Text = result;
+                result = await Task.Run(() => CheckText(text));
             }
-            Display(ClipboardTrial.Snapshot());
+            if (!IsDisposed && !Disposing) outcome.Text = operation.IsCancellationRequested ? "Verification canceled." : result;
         }
         catch (Exception error) when (error is ExternalException or InvalidOperationException or ArgumentException or OutOfMemoryException)
         {
             if (!IsDisposed && !Disposing)
                 outcome.Text = error is OutOfMemoryException ? "Insufficient memory. Try a smaller sample."
-                    : sending ? "Could not copy the sample. Close any app holding the clipboard and retry."
                     : "Could not read the clipboard. Close any app holding it and retry.";
         }
         finally
         {
-            if (!IsDisposed && !Disposing)
-                copy.Enabled = verify.Enabled = preset.Enabled = count.Enabled = pattern.Enabled = true;
+            running = null;
+            if (!IsDisposed && !Disposing) RefreshState();
         }
+    }
+
+    private void Export()
+    {
+        var results = previous;
+        using var dialog = new SaveFileDialog
+        {
+            Filter = "CSV files (*.csv)|*.csv", DefaultExt = "csv",
+            FileName = $"Clipboard-tests-{DateTime.Now:yyyyMMdd-HHmmss}.csv",
+            Title = "Export clipboard test results",
+        };
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        try
+        {
+            File.WriteAllText(dialog.FileName, ClipboardBattery.Csv(results), new UTF8Encoding(true));
+            outcome.Text = $"Saved {results.Length} results to {Path.GetFileName(dialog.FileName)}.";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            outcome.Text = "Could not save the results. Choose another location or close the file and retry.";
+        }
+    }
+
+    internal static string CheckImage(Bitmap image)
+    {
+        if (!ClipboardPicture.TrySample(image, out var sample)) return "No test image found.";
+        if (!ClipboardPicture.Matches(image, sample)) return $"Test {sample.Token:X8} has changed pixels.";
+        return $"Verified test {sample.Token:X8} · all {sample.Characters:N0} pixels match.";
     }
 
     internal static string CheckText(string text)
@@ -276,6 +546,7 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
     {
         if (disposing)
         {
+            running?.Cancel();
             timer.Dispose();
             if (ReferenceEquals(current, this)) { current = null; ClipboardTrial.Open = false; }
         }

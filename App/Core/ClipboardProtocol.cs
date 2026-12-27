@@ -1,0 +1,89 @@
+// Licensed under the MIT license.
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using MouseWithoutBorders.Class;
+
+namespace MouseWithoutBorders.Core;
+
+// Both endpoints advertise this version in the unused ping word before
+// using any new control or payload format. All control messages are Hi
+// frames on the original authenticated, ordered input socket.
+internal sealed class ClipboardProtocol
+{
+    internal const int Enabled = 0x43503201, Disabled = 0x43503202;
+    internal const int Offer = 0x43503203, Empty = 0x43503204, Read = 0x43503205,
+        Ready = 0x43503206, Declined = 0x43503207, Abort = 0x43503208;
+
+    private sealed record Notice(int Id, int Test)
+    {
+        internal readonly TaskCompletionSource<bool> Cleared = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+    private Notice notice;
+
+    internal static int Micros(double ms) => (int)Math.Clamp(Math.Round(ms * 1000), 0, int.MaxValue);
+
+    internal static bool Post(LiteLink link, int kind, int id, int y = 0, int z = 0) =>
+        link.ClipboardReady && link.Post(new DATA { Des = link.Peer, Type = PackageType.Hi,
+            Md = new MOUSEDATA { dwFlags = kind, X = id, Y = y, WheelDelta = z } });
+
+    internal bool Announce(LiteLink link, int id, int token, bool image)
+    {
+        if (!link.AcceptsCopies) return false;
+        Interlocked.Exchange(ref notice, new Notice(id, token))?.Cleared.TrySetResult(false);
+        return Post(link, Offer, id, token, image ? 1 : 0);
+    }
+
+    internal void Stop() => Interlocked.Exchange(ref notice, null)?.Cleared.TrySetResult(false);
+
+    // Inline follows the announcement in the same byte stream. For a
+    // different socket require confirmation before sending a payload.
+    internal bool WaitForEmpty(Clipboard.CopyData data)
+    {
+        var pending = Volatile.Read(ref notice);
+        return pending != null && pending.Id == data.Id &&
+            pending.Cleared.Task.WaitAsync(TimeSpan.FromSeconds(5), data.Token).GetAwaiter().GetResult();
+    }
+
+    internal static void Failed(LiteLink link, Clipboard.CopyData copy)
+    {
+        Post(link, Abort, copy.Id);
+        ClipboardTrial.Fail(copy.Test, "Send failed");
+    }
+
+    internal bool Control(LiteLink link, MOUSEDATA data)
+    {
+        int id = data.X;
+        if (data.dwFlags == Offer)
+        {
+            if (id > 0 && data.Y >= 0 && data.WheelDelta is 0 or 1) Clipboard.BeginIncoming(link, id, data.Y, data.WheelDelta == 1);
+            return true;
+        }
+        if (data.dwFlags == Abort)
+        {
+            Clipboard.AbortIncoming(link, id);
+            return true;
+        }
+        if (data.dwFlags is not (Empty or Read or Ready or Declined)) return false;
+        var sent = Volatile.Read(ref notice);
+        if (sent == null || id != sent.Id) return true;
+        switch (data.dwFlags)
+        {
+            case Empty:
+                ClipboardTrial.Emptied(sent.Test);
+                sent.Cleared.TrySetResult(true);
+                break;
+            case Declined:
+                sent.Cleared.TrySetResult(false);
+                ClipboardTrial.Fail(sent.Test, "Peer skipped copy");
+                break;
+            case Read:
+                ClipboardTrial.ReadTimes(sent.Test, data.Y / 1000.0, data.WheelDelta / 1000.0);
+                break;
+            case Ready:
+                ClipboardTrial.Confirm(sent.Test, data.Y, link.ConnectedName, data.WheelDelta / 1000.0);
+                break;
+        }
+        return true;
+    }
+}

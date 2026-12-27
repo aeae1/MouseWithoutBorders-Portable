@@ -121,6 +121,9 @@ namespace MouseWithoutBorders
         void SendDragFiles(string[] fileNames);
         void CaptureRemoteDrag(int ticket, string[] paths);
 
+        Task<int> BeginText(uint sequence, int characters, int sample);
+        void PackedImage(uint sequence, byte[] bytes, int sample, double capturedAt, double compressionMs, double sentAt);
+        void PackedText(uint sequence, int id, byte[] bytes, double capturedAt, double compressionMs, double sentAt);
         void PublishCopy(ByteArrayOrString data, uint sequence);
         void InvalidateCopy(uint sequence);
     }
@@ -163,6 +166,15 @@ namespace MouseWithoutBorders
         {
             SendDragFiles(new[] { fileName });
         }
+
+        public Task<int> BeginText(uint sequence, int characters, int sample) =>
+            Task.FromResult(Clipboard.BeginText(sequence, characters, sample));
+
+        public void PackedImage(uint sequence, byte[] bytes, int sample, double capturedAt, double compressionMs, double sentAt) =>
+            Clipboard.PackedImage(sequence, bytes, sample, capturedAt, compressionMs, sentAt);
+
+        public void PackedText(uint sequence, int id, byte[] bytes, double capturedAt, double compressionMs, double sentAt) =>
+            Clipboard.PackedText(sequence, id, bytes, capturedAt, compressionMs, sentAt);
 
         public void PublishCopy(ByteArrayOrString data, uint sequence)
         {

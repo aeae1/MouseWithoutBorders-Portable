@@ -1,0 +1,79 @@
+// Licensed under the MIT license.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text;
+
+namespace MouseWithoutBorders.Core;
+
+internal static class ClipboardBattery
+{
+    internal static readonly string[] Patterns = ["Log lines", "Random text", "Repeating", "Flat image", "Detail image"];
+    internal static readonly string[] Routes = ["Auto", "Inline", "Persistent", "Background"];
+    internal static readonly string[] Compressions = ["Fast", "Optimal"];
+
+    internal readonly record struct Step(int Characters, int Pattern = 1, string Route = "Auto", string Compression = "Fast");
+
+    internal static Step Picture(int pattern) => pattern switch
+    {
+        3 => new(640 * 360, 3, Compression: "PNG"),
+        4 => new(1280 * 720, 4, Compression: "PNG"),
+        _ => throw new ArgumentOutOfRangeException(nameof(pattern)),
+    };
+
+    internal static Step[] Plan()
+    {
+        // Keep the suite inside the 24-item history. Run transport comparisons
+        // twice so a new connection can be compared with a reused connection.
+        Step[] pairs =
+        [
+            new(128), new(16_000), new(32_000), new(100_000, 0), new(100_000),
+            new(1_000_000, Route: "Inline"), new(1_000_000, Route: "Persistent"),
+            new(1_000_000, Route: "Background"), new(1_000_000, Route: "Inline", Compression: "Optimal"),
+        ];
+        return [.. pairs.SelectMany(step => new[] { step, step }),
+            new(1_000_000, 2), Picture(3), Picture(4), new(2_000_000), new(4_000_000), new(8_000_000)];
+    }
+
+    internal readonly record struct Summary(int Count, double Min, double Max, double Average, double P95);
+
+    // Use the nearest rank. Keep failed runs visible but exclude them from timing.
+    internal static Summary Statistics(IEnumerable<ClipboardTrial> results, ClipboardTrial trial)
+    {
+        var values = results.Where(t => t.Milliseconds >= 0 && t.Pattern == trial.Pattern &&
+            t.Characters == trial.Characters && t.Route == trial.Route && t.Compression == trial.Compression &&
+            t.Status == trial.Status).Select(t => t.Milliseconds).Order().ToArray();
+        return values.Length == 0 ? default : new Summary(values.Length, values[0], values[^1], values.Average(),
+            values[(int)Math.Ceiling(values.Length * .95) - 1]);
+    }
+
+    private static string Field(string value)
+    {
+        // Status may contain a peer name. Quoting alone does not stop spreadsheet formulas.
+        value = (value ?? "").Replace('\r', ' ').Replace('\n', ' ').TrimStart();
+        if (value.Length > 0 && "=+-@".Contains(value[0])) value = "'" + value;
+        return "\"" + value.Replace("\"", "\"\"") + "\"";
+    }
+
+    internal static string Csv(ClipboardTrial[] rows)
+    {
+        static string Ms(double value) => value < 0 ? "" : value.ToString("0.###", CultureInfo.InvariantCulture);
+        var text = new StringBuilder();
+        text.AppendLine("Test ID,Pattern,Size,Unit,Packed bytes,Route,Compression,Status,Empty ms,Capture ms,IPC ms,Compress ms,Connect ms,Send ms,Receive ms,Decode ms,Write ms,Ready ms,Completed repeats,Min ms,Max ms,Average ms,P95 ms");
+        foreach (var t in rows.Reverse())
+        {
+            var stats = Statistics(rows, t);
+            text.AppendLine(string.Join(",",
+                t.Token.ToString("X8"), Field(Patterns[t.Pattern]), t.Characters.ToString(CultureInfo.InvariantCulture),
+                t.Pattern >= 3 ? "pixels" : "characters", t.PackedBytes > 0 ? t.PackedBytes.ToString(CultureInfo.InvariantCulture) : "",
+                Field(t.Route), Field(t.Compression), Field(t.Status.StartsWith("Received by ", StringComparison.Ordinal) ? "Received" : t.Status),
+                Ms(t.EmptyMs), Ms(t.CaptureMs), Ms(t.IpcMs), Ms(t.CompressMs), Ms(t.ConnectMs),
+                Ms(t.SendMs), Ms(t.ReceiveMs), Ms(t.DecodeMs), Ms(t.WriteMs), Ms(t.Milliseconds),
+                stats.Count.ToString(CultureInfo.InvariantCulture), stats.Count == 0 ? "" : Ms(stats.Min),
+                stats.Count == 0 ? "" : Ms(stats.Max), stats.Count == 0 ? "" : Ms(stats.Average),
+                stats.Count == 0 ? "" : Ms(stats.P95)));
+        }
+        return text.ToString();
+    }
+}

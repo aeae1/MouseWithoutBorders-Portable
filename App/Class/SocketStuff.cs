@@ -697,6 +697,23 @@ namespace MouseWithoutBorders.Class
             }
         }
 
+        // Never allow another writer to insert a frame between the Hi header
+        // and its body. Pad only the final slice to the normal packet boundary.
+        internal static bool TcpSendClipboardSlice(TcpSk tcp, LiteLink link, DATA header, ReadOnlySpan<byte> payload)
+        {
+            Span<byte> wire = stackalloc byte[Package.PACKAGE_SIZE + ClipboardInline.Slice];
+            var body = wire.Slice(Package.PACKAGE_SIZE, ClipboardInline.Padded(payload.Length));
+            EncodeFrame(header, wire);
+            payload.CopyTo(body);
+            body[payload.Length..].Clear();
+            lock (tcp)
+            {
+                if (!link.AcceptsCopies || !ReferenceEquals(tcp.Link, link)) return false;
+                TcpSendData(tcp, wire[..(Package.PACKAGE_SIZE + body.Length)]);
+                return true;
+            }
+        }
+
         private void TCPServerThread(object param)
         {
             // SuppressFlow fixes an issue on service mode, where the helper process can't get enough permissions to be started again.
@@ -1680,7 +1697,11 @@ namespace MouseWithoutBorders.Class
                     Common.SetToggleIcon(new int[Common.TOGGLE_ICONS_SIZE] { Common.ICON_SMALL_CLIPBOARD, -1, -1, -1 });
                 }
 
-                if (clientPushData && postAction == ClipboardPostAction.DurableFiles)
+                if (postAction == ClipboardPostAction.ClipboardStream)
+                {
+                    if (clientPushData) ClipboardChannel.Serve(remoteEndPoint, s, enStream, deStream);
+                }
+                else if (clientPushData && postAction == ClipboardPostAction.DurableFiles)
                 {
                     DurableTransfers.Serve(remoteEndPoint, s, enStream, deStream);
                 }
@@ -1721,7 +1742,7 @@ namespace MouseWithoutBorders.Class
                 try { _ = SendFile(s, ecStream, fileName, peer); }
                 finally { s.Close(); }
             }
-            else if (action == ClipboardPostAction.Other && Clipboard.Published is { } copy)
+            else if (action == ClipboardPostAction.Other && Clipboard.Published is { Test: 0 } copy)
             {
                 double start = ProbeHistory.Clock;
                 try

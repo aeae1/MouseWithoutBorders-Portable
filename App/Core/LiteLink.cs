@@ -16,6 +16,14 @@ internal sealed class LiteLink
     private readonly TcpSk tcp;
     private readonly InputQueue queue = new();
     private readonly HeldInput outgoing = new();
+    private readonly ClipboardInline inlineReader = new();
+    private readonly ClipboardChannel channel = new();
+    private readonly ClipboardProtocol protocol = new();
+    private volatile bool clipboardV2;
+    private volatile bool peerSharing;
+    internal bool ClipboardReady => Alive && clipboardV2;
+    internal bool AcceptsCopies => ClipboardReady && peerSharing;
+    internal bool Announce(int id, int token, bool image) => protocol.Announce(this, id, token, image);
     private int stopped;
     private long lastReply, lastPing = -10000, maxDelay;
     private readonly ProbeHistory timing = new(3200);
@@ -109,6 +117,8 @@ internal sealed class LiteLink
     {
         if (Interlocked.Exchange(ref stopped, 1) != 0) return;
         queue.Stop();
+        protocol.Stop();
+        channel.Dispose();
         owner.Hub.Detach(this);
         lock (Received.Gate)
         {
@@ -148,8 +158,10 @@ internal sealed class LiteLink
     // Only authenticated control frames on this exact stream affect its health.
     internal void Control(DATA packet)
     {
+        if (packet.Md.dwFlags == ClipboardInline.Tag) { inlineReader.Receive(tcp, this, packet); return; }
         if (packet.Src != Peer || packet.Des != Common.MachineID) return;
         var data = packet.Md;
+        if (ClipboardReady && protocol.Control(this, data)) return;
         if (data.dwFlags == ClipboardTrial.Receipt)
         {
             ClipboardTrial.Confirm(data.X, data.Y, ConnectedName);
@@ -157,6 +169,11 @@ internal sealed class LiteLink
         }
         if (data.dwFlags == Ping)
         {
+            if (data.WheelDelta is ClipboardProtocol.Enabled or ClipboardProtocol.Disabled)
+            {
+                peerSharing = data.WheelDelta == ClipboardProtocol.Enabled;
+                clipboardV2 = true;
+            }
             Volatile.Write(ref remotePort, data.Y);
             Post(new DATA { Des = Peer, Type = PackageType.Hi, Md = new MOUSEDATA { dwFlags = Pong, X = data.X } });
         }
@@ -289,6 +306,7 @@ internal sealed class LiteLink
     {
         try
         {
+            ClipboardInline.Sender sending = null;
             while (Alive)
             {
                 long now = Environment.TickCount64;
@@ -304,8 +322,11 @@ internal sealed class LiteLink
                 }
                 hadUdp = ready;
                 if (latest != null && (now - latestAt >= 32 || now - lastCheckpoint >= 120 || !ready)) Checkpoint();
-                if (!queue.Take(latest == null ? 100 : 25, out var item))
+                // Service the reliable input queue between every bounded slice.
+                // If it is busy, drain it before sending another clipboard slice.
+                if (!queue.Take(sending != null ? 0 : latest == null ? 100 : 25, out var item))
                 {
+                    if (sending != null && !sending.SendNext(tcp, this)) sending = null;
                     Interlocked.Exchange(ref maxDelay, 0);
                     continue;
                 }
@@ -320,6 +341,11 @@ internal sealed class LiteLink
                 {
                     var copy = Clipboard.Published;
                     if (copy == null || !ReferenceEquals(item.Inline, copy.Bytes) || !copy.Available) continue;
+                    if (copy.ModernFor(this))
+                    {
+                        sending = new ClipboardInline.Sender(copy);
+                        continue;
+                    }
                     double start = ProbeHistory.Clock;
                     SocketStuff.TcpSendInline(tcp, this, item.Inline, item.Packet.Type == PackageType.ClipboardImage);
                     ClipboardActivity.Record("Inline", "Sent", item.Inline.Length, start);
@@ -359,7 +385,8 @@ internal sealed class LiteLink
         Interlocked.Exchange(ref lastPing, now);
         int token = timing.Begin(ProbeHistory.Clock);
         owner.TcpSend(tcp, new DATA { Type = PackageType.Hi, Des = Peer,
-            Md = new MOUSEDATA { dwFlags = Ping, X = token, Y = udpEnabled ? motion?.Port ?? 0 : 0 } });
+            Md = new MOUSEDATA { dwFlags = Ping, X = token, Y = udpEnabled ? motion?.Port ?? 0 : 0,
+                WheelDelta = Clipboard.CanReceive ? ClipboardProtocol.Enabled : ClipboardProtocol.Disabled } });
     }
 
     // A whole inline message occupies just one slot. A clipboard burst cannot crowd key releases out.
@@ -379,7 +406,8 @@ internal sealed class LiteLink
     {
         // Place inline messages ahead of later paste keystrokes. Never wait
         // on the input thread for a background handshake.
-        if (copy.Route == "Inline") { PostCopy(copy.Bytes, copy.Image); return; }
+        string route = copy.ModernFor(this) ? copy.FastRoute : copy.Route;
+        if (route == "Inline") { PostCopy(copy.Bytes, copy.Image); return; }
         lock (clipboardGate)
         {
             if (!copy.Available) return;
@@ -398,8 +426,19 @@ internal sealed class LiteLink
                     pendingClipboard = default;
                     if (next == null || !Alive) { sendingClipboard = false; return; }
                 }
-                try { Clipboard.PushClipboard(this, next); }
-                catch (Exception e) { Logger.Log(e); }
+                try
+                {
+                    if (!next.ModernFor(this)) Clipboard.PushClipboard(this, next);
+                    else if (next.Available && protocol.WaitForEmpty(next) && AcceptsCopies)
+                        channel.Send(this, next, next.FastRoute == "Persistent");
+                    else if (next.Available) ClipboardProtocol.Failed(this, next);
+                }
+                catch (Exception e)
+                {
+                    if (!next.Available || !Alive) continue;
+                    ClipboardActivity.Record(next.FastRoute, e.GetType().Name, next.Bytes.Length, ProbeHistory.Clock);
+                    ClipboardProtocol.Failed(this, next);
+                }
             }
         });
     }

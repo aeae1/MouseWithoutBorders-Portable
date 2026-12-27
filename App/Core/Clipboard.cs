@@ -73,6 +73,12 @@ internal static partial class Clipboard
     // fingerprint of the uncompressed UTF-16 string for duplicate detection.
     internal sealed record CopyData(byte[] Bytes, bool Image, string TextKey = null, int Characters = 0, uint Sequence = 0)
     {
+        internal int Id { get; init; } = NextCopyId();
+        internal int Test { get; init; }
+        internal string Request { get; init; } = "Auto";
+        internal LiteLink[] Modern { get; init; } = Array.Empty<LiteLink>();
+        internal bool ModernFor(LiteLink link) => Array.IndexOf(Modern, link) >= 0;
+        internal string FastRoute => Image ? Route : NewRoute(Bytes.Length, Request);
         internal string Route => RouteFor(Bytes.Length, Image, Characters);
         private readonly CancellationTokenSource superseded = new();
         internal CancellationToken Token => superseded.Token;
@@ -90,66 +96,10 @@ internal static partial class Clipboard
     internal static bool IsSameClipboardText(string previous, string current) =>
         string.Equals(previous, current, StringComparison.Ordinal);
 
-    // Compression can overlap a second copy. Commit only the most recent
-    // Windows selection, and keep compression off the UI and input threads.
-    private static void PrepareCopy(ByteArrayOrString data, CopyStamp stamp, bool explicitCopy, double start)
-    {
-        try
-        {
-            if (!stamp.Current || !CanShare) return;
-            string text = data.IsString ? data.GetString() : null;
-            byte[] image = data.IsByteArray ? data.GetByteArray() : null;
-            if (text is not { Length: > 0 } && image is not { Length: > 0 }) return;
-            if (text?.Length > ClipboardTextDecoder.MaxCharacters || image?.Length > 50 * 1024 * 1024)
-            {
-                ClipboardActivity.Record("Local", "Too large", image?.Length ?? 0, start, text?.Length ?? 0);
-                return;
-            }
-
-            var key = text == null ? null : TextKey(text);
-            var previous = Published;
-            if (!explicitCopy && !HasSwitchedMachineSinceLastCopy && previous != null && previous.Sequence == stamp.Sequence &&
-                (text != null ? IsSameClipboardText(previous.TextKey, key) : previous.Image && previous.Bytes.AsSpan().SequenceEqual(image)))
-                return;
-
-            byte[] bytes = image ?? CompressText(text);
-            var fresh = new CopyData(bytes, image != null, key, text?.Length ?? 0, stamp.Sequence);
-            lock (copyGate)
-            {
-                if (!stamp.Current || !CanShare) return;
-                ClearOfferCore();
-                HasSwitchedMachineSinceLastCopy = false;
-                Published = fresh;
-                ClipboardActivity.Record(fresh.Route, "Prepared", bytes.Length, start, fresh.Characters);
-                ClipboardTrial.Prepared(text, fresh);
-                // Enqueue in publication order. An older thread must never
-                // replace a newer inline message at the tail of the queue.
-                if (bytes.Length > AutomaticLimit)
-                {
-                    Common.SendClipboardBeat();
-                    Common.SetToggleIcon(new int[Common.TOGGLE_ICONS_SIZE] { Common.ICON_BIG_CLIPBOARD, -1, Common.ICON_BIG_CLIPBOARD, -1 });
-                }
-                else
-                {
-                    Common.SetToggleIcon(new int[Common.TOGGLE_ICONS_SIZE] { Common.ICON_SMALL_CLIPBOARD, -1, -1, -1 });
-                    var links = Common.Sk?.Hub.Active;
-                    if (links == null) return;
-                    foreach (var link in links)
-                        if (MachineStuff.InMachineMatrix(link.Name)) link.QueueClipboard(fresh);
-                }
-            }
-        }
-        catch (Exception e)
-        {
-            ClipboardActivity.Record("Local", e.GetType().Name, 0, start);
-            Logger.Log("Clipboard preparation failed: " + e.GetType().Name);
-        }
-    }
-
-    internal static byte[] CompressText(string text)
+    internal static byte[] CompressText(string text, bool fast = false)
     {
         using MemoryStream ms = new();
-        using (var deflate = new DeflateStream(ms, CompressionMode.Compress, true))
+        using (var deflate = new DeflateStream(ms, fast ? CompressionLevel.Fastest : CompressionLevel.Optimal, true))
         {
             // Bound temporary buffers even for a full 32 Mi-character copy.
             using var writer = new StreamWriter(deflate, new System.Text.UnicodeEncoding(false, false), 16384, leaveOpen: true);
@@ -995,7 +945,18 @@ internal static partial class Clipboard
         if (!Setting.Values.ShareClipboard) return;
         string st = ClipboardTextDecoder.Decode(data);
 
-        if (!receipt.Current) return;
+        if (!receipt.Current) { receipt.Failed(); return; }
+        // The usual single-format text does not need Split plus a second
+        // full-size substring. Keep the original multi-format reader below.
+        if (st.StartsWith("TXT", StringComparison.Ordinal) && st.IndexOf(TEXT_TYPE_SEP, StringComparison.Ordinal) == st.Length - TEXT_TYPE_SEP.Length
+            && st.Length > 3 + TEXT_TYPE_SEP.Length)
+        {
+            var plain = new DataObject();
+            plain.SetData(DataFormats.UnicodeText, st.Substring(3, st.Length - 3 - TEXT_TYPE_SEP.Length));
+            ClipboardTrial.TrySample(st, out var selection, requireWindow: receipt.Delivery == null);
+            SetDataObject(plain, receipt.Decoded(), selection);
+            return;
+        }
         int textTypeCount = 0;
         string[] texts = st.Split(new string[] { TEXT_TYPE_SEP }, StringSplitOptions.RemoveEmptyEntries);
         string tmp;
@@ -1041,12 +1002,12 @@ internal static partial class Clipboard
 
         if (textTypeCount > 0)
         {
-            ClipboardTrial.TrySample(st, out var sample);
-            SetDataObject(data1, receipt, sample);
+            ClipboardTrial.TrySample(st, out var sample, requireWindow: receipt.Delivery == null);
+            SetDataObject(data1, receipt.Decoded(), sample);
         }
     }
 
-    private static void SetImage(Image image, ReceivedCopy receipt)
+    private static void SetImage(Image image, ReceivedCopy receipt, ClipboardSample sample = default)
     {
         Common.DoSomethingInUIThread(() =>
         {
@@ -1058,8 +1019,9 @@ internal static partial class Clipboard
                     () =>
                 {
                     if (!receipt.Current) return false;
+                    double start = ProbeHistory.Clock;
                     SystemClipboard.SetImage(image);
-                    receipt.Written(default);
+                    receipt.Written(sample, start);
                     return true;
                 },
                     (log) => Logger.TelemetryLogTrace(log, SeverityLevel.Information),
@@ -1119,12 +1081,29 @@ internal static partial class Clipboard
         {
             try
             {
-                if (!receipt.Current) return;
-                SystemClipboard.SetDataObject(dataObject, true, 10, 200);
-                receipt.Written(sample);
+                if (!receipt.Current) { receipt.Failed(); return; }
+                double start = ProbeHistory.Clock;
+                if (receipt.Delivery != null)
+                {
+                    // Recheck the sequence on every retry so an intervening
+                    // local copy always wins over a delayed remote write.
+                    _ = IpcChannelHelper.Retry(nameof(SystemClipboard.SetDataObject), () =>
+                    {
+                        if (!receipt.Current) { receipt.Failed(); return false; }
+                        SystemClipboard.SetDataObject(dataObject, true, 0, 0);
+                        receipt.Written(sample, start);
+                        return true;
+                    }, message => Logger.Log(message));
+                }
+                else
+                {
+                    SystemClipboard.SetDataObject(dataObject, true, 10, 200);
+                    receipt.Written(sample, start);
+                }
             }
             catch (ExternalException e)
             {
+                receipt.Failed();
                 ClipboardActivity.Record(receipt.Route, "Windows busy", receipt.Bytes, receipt.Start);
                 string dataFormats = string.Join(",", dataObject.GetFormats());
                 Logger.Log($"{e.Message}: {dataFormats}");
