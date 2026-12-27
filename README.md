@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest/download/MouseWithoutBorders.exe"><strong>Download MouseWithoutBorders.exe for Windows x64</strong></a><br>
-  Version 1.2.9 · One EXE · .NET 10 included<br>
+  Version 1.3.0 · One EXE · .NET 10 included<br>
   <a href="#getting-started">Setup</a> ·
   <a href="#everyday-use">Everyday use</a> ·
   <a href="#updating">Updating</a> ·
@@ -113,7 +113,9 @@ Choose **Open** to view a finished file or **Open folder** to find it in Explore
 
 Click anywhere during the countdown to keep the window open, or choose **File Transfers** in Settings to bring it back. If you restart MWB with unfinished transfers, open that same window and choose **Resume** when you’re ready.
 
-While you use the remote mouse or keyboard, 1.2.9 adjusts the sending speed to keep input responsive. When input stops, the extra speed limit lifts automatically. [How file transfer pacing works](docs/RELEASE_1.2.9.md#transfer-speed)
+With 1.3.0 on both PCs, MWB can send the next part of a file while the other PC checks and saves the previous one. It adjusts the speed while you use the remote mouse or keyboard. [How file transfers work](docs/RELEASE_1.3.0.md#transfer-speed)
+
+**Pause** keeps the unfinished copy so you can resume. **Cancel** removes the unfinished copy and leaves completed files in place. If a drive is offline or another app has the file open, MWB shows **Cleanup pending** and retries.
 
 Pick a different receiving folder in **Settings → Other Options**. See the [file transfer guide](docs/FILE_TRANSFERS.md) for pausing, resuming, and recovering interrupted copies.
 
@@ -141,7 +143,7 @@ Check **Settings → About → Check for updates** or visit [GitHub Releases](ht
 - For a **portable copy**, replace only `MouseWithoutBorders.exe` in its existing folder.
 - For an **installed copy**, run the new EXE from a different folder, choose **Install for me**, and select the existing installation folder.
 
-You can update one PC at a time. Update both PCs for [adaptive file sending in both directions and the transfer tests](docs/RELEASE_1.2.9.md). [Where to find temporary copies from earlier versions](docs/RELEASE_1.2.5.md#old-clipboard-copies).
+You can update one PC at a time. Update both PCs for [faster file transfers in both directions](docs/RELEASE_1.3.0.md#upgrading). [Where to find temporary copies from earlier versions](docs/RELEASE_1.2.5.md#old-clipboard-copies).
 
 Leave each PC’s `MouseWithoutBorders.prefs.json` and recovery files in place. The preferences contain that PC’s identity and shared key.
 

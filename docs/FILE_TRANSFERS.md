@@ -50,6 +50,8 @@ Windows supplies icons from the receiving PC's file associations without opening
 
 ## The transfer window
 
+With [1.3.0](RELEASE_1.3.0.md#transfer-speed) on both PCs, MWB can send the next part of a file while the receiving PC checks and saves the previous one. The sending PC shows progress as those checks finish. A brief difference between the two progress bars is normal.
+
 The window appears with preparation feedback, then lists files and folder groups. Expand a folder to inspect its children. Queued files have separate progress bars and controls. The title bar summarizes the active queue. Additional drops join the same window.
 
 You can pause, resume, retry or cancel individual queue entries. A file needing attention stays visible while other runnable work continues. The time estimate covers copying. Verification and recovery can take longer.
@@ -79,7 +81,9 @@ Each sender/destination pair has its own queue. The sender shares up to four wor
 | Source file changed | Cancel its old entry and drag the current version again. |
 | Partial data is damaged | Checksums prevent accepting invalid saved progress. That file may need to be recopied. |
 | Final acknowledgement is lost | A saved completion receipt or a checked existing destination can confirm completion. Retry the existing entry before starting a fresh drag. |
-| Cancel | Unfinished work stops and owned partial data is removed. Completed files and source files stay. Remote cancellation is retried after reconnection. |
+| Cancel | MWB removes unfinished copies and keeps completed files and originals. If the other PC is offline, MWB retries the cancellation when it reconnects. |
+| Canceled on the other PC | The other PC canceled the transfer. A connection failure by itself won’t produce this message. |
+| Cleanup pending | Windows blocked cleanup. Close the app using the file or reconnect the receiving drive. MWB retries automatically, even after a restart. |
 
 **Folder copies can partially complete.** Files that arrived successfully stay in place. Retry just the failed file. Dragging the whole folder again creates another separate copy.
 
