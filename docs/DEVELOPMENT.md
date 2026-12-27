@@ -4,6 +4,12 @@ This file is the working map for modification of the `main` product branch. A fe
 
 ## Current stable baseline
 
+[Portable 1.2.8](RELEASE_1.2.8.md) adds early text clearing and ordered copies on compatible links. Keep the file-format check ahead of the text announcement. Recheck the Windows sequence while holding the clipboard before clearing or writing. A late payload must never replace a newer selection. Text up to 64 KiB compressed uses the inline route by default. Larger text uses a separate reusable connection. Keep older-peer routing and PNG limits separate.
+
+Use **Network → Mini Log → Test clipboard…** on two PCs and start on one. The generated samples use one-use permissions. Also exercise ordinary copies in both directions, including formatted text, over-limit text, a second copy during transfer and a reconnect. The Clear timing test reports elapsed times on each machine and includes the return trip in the clear confirmation. Check both Mini Log actions at the minimum window size with text scaling independent of display scaling.
+
+Drag a window by its title bar, reverse direction and release. When the receiver falls behind, `TcpDragReader` reduces queued absolute left-drag moves within a bounded batch. Preserve direction changes, the final position and ordering at button, keyboard and routing boundaries.
+
 [Portable 1.2.7](RELEASE_1.2.7.md) fits **IP Mappings** to the available space in Settings. Keep the example visible and the longer help in a tooltip. The editor should fill the remaining height without making the tab scroll.
 
 Check the empty editor, a few mappings and a list longer than the editor at 100%, 125%, 150% and 200% scaling. Scroll to the last entry, then shorten the list and confirm the scrollbar disappears. Reopen Settings to verify saved entries. Where policy supplies a separate list, check that it stays readable and read-only.

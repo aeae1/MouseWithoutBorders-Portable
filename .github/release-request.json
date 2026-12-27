@@ -1,20 +1,22 @@
 {
-  "tag": "mwb-v1.2.7",
-  "title": "Mouse Without Borders Portable 1.2.7",
+  "tag": "mwb-v1.2.8",
+  "title": "Mouse Without Borders Portable 1.2.8",
   "prerelease": false,
-  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.7/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.7/MouseWithoutBorders.exe.sha256)\n\nIP Mappings now fits the Settings window and reliably reads the first entry in your list. The Windows x64 download is a single EXE with .NET 10 included.",
+  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.8/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.8/MouseWithoutBorders.exe.sha256)\\n\\nDragging remote windows is smoother when the receiving PC falls behind. Copying text now clears the other clipboard sooner, reducing the chance of pasting the previous item. Update both PCs to use the new clipboard behavior.",
   "changes": [
-    "Fixed a bug that could cause MWB to skip the first manual IP mapping, even if it was the only entry. Existing saved mappings work without retyping them.",
-    "The IP Mappings tab uses the available window height. Only the list scrolls when it gets long. The example and DNS checkbox stay in view.",
-    "Hover over the list for help finding a local address. Administrator mappings stay separate and read-only.",
-    "Kept the 1.2.6 icon sizes. Title bars and small EXE icons use the flat design, larger EXE icons use the 3D design, and the tray indicators stay the same."
+    "MWB skips redundant queued positions during a left-button drag while keeping the final position and button events in order. File and folder transfers still use drag and drop.",
+    "A newer copy supersedes an older transfer. If you paste while the receiving clipboard is empty, wait a moment and paste again.",
+    "Share up to 8 million plain-text characters, with an 8.8 million combined limit including RTF and HTML. An oversized copy leaves the receiving clipboard empty once cleared. The source copy stays intact.",
+    "Larger text copies can reuse a separate connection. Image handling reduces temporary memory use and releases bitmap resources promptly.",
+    "Open **Settings → Network → Mini Log → Test clipboard…** on both PCs and start on one. Tests replace both clipboards with generated samples. Mini Log buttons now resize with the text, and Copy all shares the full report when sharing is enabled."
   ],
   "testing": [
-    "Finish transfers and exit MWB from the tray. For portable copies, replace just the EXE and keep your preferences. For an installed copy, run the download from another folder and choose **Install for me** with your existing installation folder.",
-    "Check **Settings → About** for **1.2.7**. [IP Mappings guide and release notes](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.2.7/docs/RELEASE_1.2.7.md)"
+    "A two-PC test of the development builds verified 11,050 transfers and 72 simulations, followed by 82 successful clear-timing transfers.",
+    "Finish transfers and exit MWB from the tray. For a portable copy, replace only the EXE. For an installed copy, run the download from another folder and choose **Install for me** with your existing folder. Keep your preferences and recovery files.",
+    "Check **Settings → About** for **1.2.8**. [Clipboard behavior, tests and upgrade guide](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.2.8/docs/RELEASE_1.2.8.md)"
   ],
   "known_limitations": [
-    "The EXE is unsigned. Windows may show a SmartScreen warning. Protected UAC prompts and sign-in screens remain unavailable.",
-    "Windows checks use a controlled desktop, simulated scaling and loopback connections. Physical multi-PC switching, sleep and wake still need real-world testing."
+    "The previous clipboard item can still paste before the clear arrives, or if a lost connection or another app prevents the clear.",
+    "The EXE is unsigned. Windows may show a SmartScreen warning. Protected UAC prompts and sign-in screens remain unavailable."
   ]
 }
