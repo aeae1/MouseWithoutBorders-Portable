@@ -2,7 +2,6 @@
 // Licensed under the MIT license.
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -62,7 +61,7 @@ internal static class TransferFolders
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
                 job.NeedsSourceScan = !unsupported && !job.IsDirectory && !(group != null && relative == "");
-                job.Skipped = !job.NeedsSourceScan; job.Error = error.Message;
+                job.Skipped = !job.NeedsSourceScan; job.Error = TransferErrors.Describe(error);
             }
         }
         foreach (string raw in paths)
@@ -87,7 +86,7 @@ internal static class TransferFolders
             string path = Path.Combine(parent, stem + suffix);
             if (CreateDirectory(path, IntPtr.Zero)) return path;
             int error = Marshal.GetLastWin32Error();
-            if (error is not (80 or 183)) throw new IOException("Cannot create the receiving folder: " + new Win32Exception(error).Message);
+            if (error is not (80 or 183)) throw TransferErrors.FileAccessError(error, "MWB couldn’t create the receiving folder. Check its location and permissions.");
         }
         throw new IOException("Too many folders have the same name.");
     }
@@ -146,7 +145,7 @@ internal static class TransferFolders
             {
                 int error = Marshal.GetLastWin32Error();
                 if (error == 145) continue;
-                throw new IOException("Folder cleanup failed: " + new Win32Exception(error).Message);
+                throw TransferErrors.FileAccessError(error, "MWB couldn’t remove the empty folder. Check access to the receiving drive.");
             }
             group.Directories.Remove(entry.Key);
         }
@@ -179,7 +178,7 @@ internal sealed class DirectoryLease : IDisposable
             {
                 if (part.Length != 0) current = Path.Combine(current, part);
                 var handle = SafeTransferFile.CreateFile(current, 0x80, 1, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero);
-                if (handle.IsInvalid) { handle.Dispose(); throw new IOException("Cannot access folder: " + new Win32Exception(Marshal.GetLastWin32Error()).Message); }
+                if (handle.IsInvalid) { int code = Marshal.GetLastWin32Error(); handle.Dispose(); throw TransferErrors.FileAccessError(code, "MWB couldn’t open the folder. Check its location and permissions."); }
                 result.handles.Add(handle);
                 var info = SafeTransferFile.Info(handle);
                 if ((info.Attributes & 0x410) != 0x10) throw new IOException("Linked or non-directory paths cannot be used for a transfer.");
@@ -201,7 +200,14 @@ internal static class SafeTransferFile
     {
         var handle = CreateFile(path, writing ? 0xC0000000u : 0x80000000u, 1, IntPtr.Zero,
             mode == FileMode.Open ? 3u : 4u, 0x00200080, IntPtr.Zero);
-        if (handle.IsInvalid) { handle.Dispose(); throw new IOException("Cannot open transfer file: " + new Win32Exception(Marshal.GetLastWin32Error()).Message); }
+        if (handle.IsInvalid)
+        {
+            int code = Marshal.GetLastWin32Error();
+            handle.Dispose();
+            throw TransferErrors.FileAccessError(code, writing
+                ? "MWB couldn’t save the file. Check the receiving folder."
+                : "MWB couldn’t open the original file. Check that it’s available.");
+        }
         try
         {
             var info = Info(handle);

@@ -63,7 +63,7 @@ internal sealed partial class TransferCenter
         private void MoveInQueue(bool before)
         {
             try { DurableTransfers.MoveQueue(Item, before ? adjacent.Up : adjacent.Down, group, before); }
-            catch (Exception e) { MessageBox.Show(this, e.Message, "Queue changed"); }
+            catch (Exception e) { Logger.Log(e); MessageBox.Show(this, TransferErrors.Describe(e), "Queue changed"); }
         }
 
         private bool showPause, showCancel, showUp, showDown, showOpen, showClear;
@@ -304,7 +304,11 @@ internal sealed partial class TransferCenter
             string summary = files.Length > 0
                 ? $"{files.Count(j => j.State == "Completed")} of {files.Length} {(files.Length == 1 ? "file" : "files")}"
                 : $"{complete} of {jobs.Length} folders";
-            if (cancelled > 0) summary += $" · {cancelled} cancelled";
+            if (cancelled > 0)
+            {
+                summary += $" · {cancelled} canceled";
+                if (jobs.All(j => j.State != "Cancelled" || j.CanceledByPeer)) summary += " on the other PC";
+            }
             if (issues > 0) summary += $" · {issues} need attention";
             string name = group?.Name ?? Item.Name;
             string savedName = Item.Sending || group?.Folder == null ? name : Path.GetFileName(group.Folder);
@@ -317,7 +321,7 @@ internal sealed partial class TransferCenter
             if (jobs.Any(j => j.PendingAction == "cancel")) metrics = "Confirming cancellation with other PC…";
             if (group?.CleanupPending == true) metrics = string.IsNullOrEmpty(group.CleanupError) ? "Cleaning up…" : group.CleanupError;
             var failure = jobs.FirstOrDefault(j => j.State is "Error" or "Skipped" && !string.IsNullOrEmpty(j.Error));
-            if (failure != null) metrics = failure.Name + " · " + failure.Error;
+            if (failure != null) metrics = failure.Name + " · " + TransferErrors.FromPeer(failure.Error);
             string queueError = Item.Sending ? "" : DurableTransfers.QueueError(Item.Peer);
             if (queueError.StartsWith("Queue move", StringComparison.Ordinal)) metrics += " · " + queueError;
             UpdateLabel(totals, metrics);
@@ -417,6 +421,7 @@ internal sealed partial class TransferCenter
                 "Preparing" => "Checking source",
                 "Transferring" => job.Sending ? "↑  Sending" : "↓  Receiving",
                 "Waiting" => "Queued",
+                "Cancelled" when clip == null => job.CanceledByPeer ? "Canceled on the other PC" : "Canceled",
                 _ => job.State
             };
             int value = job.Length == 0 ? (success ? 1000 : 0)
@@ -435,15 +440,20 @@ internal sealed partial class TransferCenter
             if (job.PendingAction != null) text += job.PendingAction == "cancel" ? " · Confirming cancellation…" : " · Updating other PC…";
             UpdateLabel(status, text);
             status.ForeColor = problem ? Palette.Error : paused ? Palette.Amber : success ? Palette.Green : Palette.Secondary;
-            string more = job.CleanupPending ? (job.Detail.Length > 0 ? job.Detail : "Removing temporary data…") :
-                job.Error.Length > 0 ? job.Error : job.PendingAction != null ? job.Detail : "";
+            // A late Windows socket error is not a reason for a confirmed cancellation.
+            // Show any independent cleanup failure until the partial file is gone.
+            bool cleanupFailed = job.CleanupPending && job.Detail.StartsWith("Cleanup pending", StringComparison.Ordinal);
+            string more = job.CleanupPending ? (cleanupFailed ? job.Detail : "Removing the partial file…") :
+                job.State == "Cancelled" ? "" :
+                !string.IsNullOrEmpty(job.Error) ? TransferErrors.FromPeer(job.Error) :
+                job.PendingAction != null ? job.Detail : "";
             if (more.Length == 0 && !job.Sending && clip == null && !done)
             {
                 string queueError = DurableTransfers.QueueError(job.Peer);
                 if (queueError.StartsWith("Queue move", StringComparison.Ordinal)) more = queueError;
             }
             UpdateLabel(detail, more);
-            detail.ForeColor = Palette.Error;
+            detail.ForeColor = job.CleanupPending && !cleanupFailed ? Palette.Secondary : Palette.Error;
             detail.Visible = !Folded && more.Length > 0;
             title.Visible = status.Visible = !Folded;
             meter = !done && !job.IsDirectory;

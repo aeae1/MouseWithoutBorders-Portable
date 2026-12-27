@@ -31,6 +31,9 @@ internal sealed class TransferMessage
     public bool SourceInfoSupported { get; set; }
     public bool QueueSupported { get; set; }
     public bool PrefixProgress { get; set; }
+    // Only the receiver's initial Ok opts this connection into two outstanding chunks.
+    [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+    public bool PipelineSupported { get; set; }
     public TransferQueuePosition[] Queue { get; set; }
     public string TargetId { get; set; }
     public bool WholeGroup { get; set; }

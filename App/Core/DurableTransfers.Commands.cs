@@ -23,7 +23,7 @@ internal static partial class DurableTransfers
         if (result.State is "Completed" or "Cancelled" && result.Code == null)
         {
             if (result.State == "Completed") MarkCompleted(job);
-            else if (!job.Terminal) { ApplyAction(job, "cancel"); MarkGroupCleanup(job); }
+            else if (!job.Terminal) { ApplyAction(job, "cancel", fromPeer: true); MarkGroupCleanup(job); }
             job.PendingAction = null;
         }
         else
@@ -37,7 +37,7 @@ internal static partial class DurableTransfers
                     if (!job.Terminal) { job.State = "Error"; job.Error = result.Error ?? "The peer no longer has this transfer."; }
                     job.PendingAction = null;
                 }
-                else job.Detail = "Waiting for the other PC: " + result.Error;
+                else if (!job.CleanupPending) job.Detail = "Waiting for the other PC. " + TransferErrors.FromPeer(result.Error);
                 return;
             }
             if (!job.Terminal && action is "pause" or "resume" or "queue"
@@ -46,7 +46,7 @@ internal static partial class DurableTransfers
             job.PendingAction = null;
         }
         job.RecoveryPause = false;
-        job.Detail = "";
+        if (!job.CleanupPending) job.Detail = "";
     }
 
     // Folder-wide controls share one request and journal save. Every ID is checked
@@ -83,7 +83,7 @@ internal static partial class DurableTransfers
                             job.RecoveryPause = false;
                         }
                     }
-                    ApplyAction(job, action);
+                    ApplyAction(job, action, fromPeer: true);
                     if (action == "fail") job.Error = error ?? "The other PC could not finish this file.";
                     job.Attempt?.Cancel();
                 }

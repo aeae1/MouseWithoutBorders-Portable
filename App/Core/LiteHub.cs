@@ -112,6 +112,9 @@ internal static class LinkMetrics
     internal static long Mouse => Interlocked.Read(ref mouse);
     internal static long Bytes => Interlocked.Read(ref bytes);
     internal static bool Busy => Environment.TickCount64 - Interlocked.Read(ref lastInput) < 650;
+    // File workers return to full speed sooner than clipboard traffic.
+    internal static long FileBusyRemaining => Math.Max(0, 350 - (Environment.TickCount64 - Interlocked.Read(ref lastInput)));
+    internal static bool FileBusy => FileBusyRemaining > 0;
     internal static void Input(PackageType type)
     {
         Interlocked.Exchange(ref lastInput, Environment.TickCount64);

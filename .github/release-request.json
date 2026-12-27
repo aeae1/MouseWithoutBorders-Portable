@@ -1,21 +1,21 @@
 {
-  "tag": "mwb-v1.2.9",
-  "title": "Mouse Without Borders Portable 1.2.9",
+  "tag": "mwb-v1.3.0",
+  "title": "Mouse Without Borders Portable 1.3.0",
   "prerelease": false,
-  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.9/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.9/MouseWithoutBorders.exe.sha256)\n\nMWB now adjusts file sending speed while you use the remote mouse or keyboard. It speeds up on a healthy connection and slows down when input starts to fall behind.",
+  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.3.0/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.3.0/MouseWithoutBorders.exe.sha256)\n\nLarge file transfers can keep more of their speed while you use the remote mouse or keyboard. Update both PCs to get the full benefit.",
   "changes": [
-    "File sends use more precise timing where Windows supports it. The sender checks existing connection measurements and queued input, then lifts the extra speed limit shortly after input stops.",
-    "File checks, pause and resume, clipboard sharing and mouse handling keep their existing behavior.",
-    "Open **Settings → Network → Mini Log → Test transfers…** on both PCs. Start **Quick test** on one to compare throughput, input round trips and adapter link speeds. Generated samples stay out of your transfer list and receiving folder."
+    "MWB can send the next part of a file while the receiving PC verifies and saves the previous part. Progress on the sender counts only confirmed data.",
+    "The sender raises its speed more quickly on a healthy link and still backs off when input starts to fall behind. No settings changes are needed.",
+    "Canceling from the other PC now shows **Canceled on the other PC**. Connection failures, locked files, missing drives and disk space problems have clearer messages.",
+    "If Windows blocks deletion of a canceled transfer’s partial file, MWB shows that cleanup is pending and retries. Completed files stay in place."
   ],
   "testing": [
-    "Development builds compared pacing strategies on two Windows PCs. Automated Windows tests cover the release controller, loopback sends, cancellation and recovery from delays.",
-    "Finish transfers and exit MWB from the tray. For portable use, replace only the EXE. Update both PCs to get adaptive sending in both directions. Check **Settings → About** for **1.2.9**.",
-    "[Transfer tests and upgrade instructions](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.2.9/docs/RELEASE_1.2.9.md)"
+    "Two Windows PCs were used to check transfer speed during remote mouse use and cancellation from the other PC. Automated Windows tests cover interrupted copies, file integrity, older receivers and cleanup after a file lock.",
+    "Finish transfers and exit MWB from the tray. For portable use, replace only the EXE on each PC. Keep preferences and recovery files in place. Check **Settings → About** for **1.3.0**.",
+    "[Transfer behavior and upgrade instructions](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.3.0/docs/RELEASE_1.3.0.md)"
   ],
   "known_limitations": [
-    "Results depend on the network, disks and both PCs. Wi-Fi roaming or a dropped connection can still interrupt input.",
-    "Optional benchmarks can saturate the network. Quick can transfer up to 2 GiB and Full up to 12 GiB. Neither changes your settings.",
+    "Actual speed depends on the network and both PCs. Pointer movement may feel slightly delayed during heavy transfers. A Wi-Fi handoff can still interrupt copying.",
     "The EXE is unsigned. Windows may show a SmartScreen warning. Protected UAC prompts and sign-in screens remain unavailable."
   ]
 }

@@ -113,7 +113,7 @@ internal static partial class DurableTransfers
     // Caller holds Sync. A cancelled receiver drop cannot authorize a late manifest.
     private static void CancelPreparation(Preparation p)
     {
-        if (!p.Cancelled) { p.Cancelled = true; p.Cancel(); }
+        if (!p.Cancelled) { p.Cancelled = true; p.Error = ""; p.Cancel(); }
         if (!p.Sending) p.Finished = true;
         if (!p.Sending && journal != null)
             foreach (var drop in journal.Drops.Where(d => d.Offer == p.Offer && SamePeer(d.Peer, p.Peer))) drop.Accepted = true;
@@ -171,7 +171,9 @@ internal static partial class DurableTransfers
                 // A manifest may already have arrived when its final acknowledgement
                 // is lost. Do not turn that accepted preparation back into an error.
                 if (disposed) return;
-                Error = Cancelled ? "" : "Could not prepare transfer: " + error.Message; Finished = true;
+                // A late socket failure must not replace a cancellation or its timeout notice.
+                if (!Cancelled) Error = "Could not prepare the transfer. " + TransferErrors.Describe(error);
+                Finished = true;
                 if (!Sending && journal != null)
                 {
                     foreach (var drop in journal.Drops.Where(d => d.Offer == Offer && SamePeer(d.Peer, Peer))) drop.Accepted = true;

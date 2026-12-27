@@ -4,6 +4,10 @@ This file is the working map for modification of the `main` product branch. A fe
 
 ## Current stable baseline
 
+[Portable 1.3.0](RELEASE_1.3.0.md) keeps protocol 2. Enable the two-chunk send window only when the receiver advertises `PipelineSupported` in its initial reply. Verify each receipt in order before advancing the sender’s progress. Drain the window before sending Finish. On reconnect, check the receiver’s saved prefix again. Only an explicit cancellation command or receipt establishes who canceled.
+
+Test a large drag with and without shared input, pause and resume, cancel from each end and check cleanup after a file lock. The [transfer tests](RELEASE_1.2.9.md#transfer-tests) use separate benchmark strategies. Use an actual file to exercise the production pipeline.
+
 [Portable 1.2.8](RELEASE_1.2.8.md) adds early text clearing and ordered copies on compatible links. Keep the file-format check ahead of the text announcement. Recheck the Windows sequence while holding the clipboard before clearing or writing. A late payload must never replace a newer selection. Text up to 64 KiB compressed uses the inline route by default. Larger text uses a separate reusable connection. Keep older-peer routing and PNG limits separate.
 
 Use **Network → Mini Log → Test clipboard…** on two PCs and start on one. The generated samples use one-use permissions. Also exercise ordinary copies in both directions, including formatted text, over-limit text, a second copy during transfer and a reconnect. The Clear timing test reports elapsed times on each machine and includes the return trip in the clear confirmation. Check both Mini Log actions at the minimum window size with text scaling independent of display scaling.

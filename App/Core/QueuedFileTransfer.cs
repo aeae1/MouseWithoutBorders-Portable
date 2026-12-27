@@ -129,7 +129,14 @@ internal static class QueuedFileTransfer
         _ = Task.Run(() =>
         {
             try { DurableTransfers.AddOffer(id, peerName, offer.Files.Select(f => f.Path).ToArray()); }
-            catch (Exception error) { Logger.Log(error); TransferCenter.ReportFailure(error.Message); }
+            catch (Exception error)
+            {
+                Logger.Log(error);
+                // An existing preparation owns its failure or cancellation notice.
+                if (!DurableTransfers.Preparations.Any(p => p.Sending && p.Offer == id &&
+                    string.Equals(p.Peer, peerName, StringComparison.OrdinalIgnoreCase)))
+                    TransferCenter.ReportFailure(TransferErrors.Describe(error));
+            }
         });
     }
 

@@ -4,15 +4,15 @@ The `main` branch contains a portable Windows build of Mouse Without Borders der
 
 ## Current stable release
 
-**[Portable 1.2.9](RELEASE_1.2.9.md)** adjusts file sending speed while remote input is active and adds an optional transfer test to the Mini Log. The Windows x64 EXE includes .NET 10 and the clipboard helper.
+**[Portable 1.3.0](RELEASE_1.3.0.md)** speeds up file transfers during remote input and makes cancellation and cleanup easier to follow. The Windows x64 EXE includes .NET 10 and the clipboard helper.
 
 - [Setup, screenshots and downloads](../README.md)
-- [Transfer speed](RELEASE_1.2.9.md#transfer-speed) · [Transfer tests](RELEASE_1.2.9.md#transfer-tests) · [Upgrading](RELEASE_1.2.9.md#upgrading)
+- [Transfer speed](RELEASE_1.3.0.md#transfer-speed) · [Cancellation](RELEASE_1.3.0.md#cancellation-and-recovery) · [Transfer tests](RELEASE_1.2.9.md#transfer-tests) · [Upgrading](RELEASE_1.3.0.md#upgrading)
 - [Clipboard tests](RELEASE_1.2.8.md#clipboard-tests) · [Text limits](RELEASE_1.2.8.md#text-limits)
 - [Adding an IP mapping](RELEASE_1.2.7.md#adding-a-mapping)
 - [Network readings](RELEASE_1.2.6.md#reading-the-network-tab)
 - [File transfers and recovery](FILE_TRANSFERS.md) · [Undo a clear](FILE_TRANSFERS.md#undo-a-clear)
-- [Previous stable release](RELEASE_1.2.8.md) · [Old clipboard copies](RELEASE_1.2.5.md#old-clipboard-copies)
+- [Previous stable release](RELEASE_1.2.9.md) · [Old clipboard copies](RELEASE_1.2.5.md#old-clipboard-copies)
 - [Development guide](DEVELOPMENT.md) and [upstream tracking](UPSTREAM_SYNC.md)
 - [Original 1.0 extraction notes](EXTRACTION_HISTORY.md) and [1.1.1 release notes](RELEASE_1.1.1.md)
 

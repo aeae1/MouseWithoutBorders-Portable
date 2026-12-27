@@ -86,6 +86,22 @@ public sealed class Rc12TransferTests
     }
 
     [TestMethod]
+    public void BrokenPreparationRemainsAFailureUntilThePeerCancels()
+    {
+        using var preparation = DurableTransfers.BeginPreparation(46, "PEER", false);
+        var reset = new IOException("Raw socket detail", new SocketException((int)SocketError.ConnectionReset));
+        preparation.Fail(reset);
+        Assert.IsFalse(preparation.Cancelled);
+        StringAssert.Contains(DurableTransfers.PreparationText, "Could not prepare");
+        Assert.IsFalse(DurableTransfers.PreparationText.Contains(reset.Message));
+
+        DurableTransfers.CancelOfferFromPeer("PEER", 46, "sending");
+        preparation.Fail(reset);
+        Assert.IsTrue(preparation.Cancelled);
+        Assert.AreEqual("", DurableTransfers.PreparationText);
+    }
+
+    [TestMethod]
     public void FailedReceiverPreparationRevokesPermissionForALateManifest()
     {
         using var preparation = DurableTransfers.BeginPreparation(45, "PEER", false);

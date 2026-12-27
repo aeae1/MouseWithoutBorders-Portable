@@ -13,7 +13,7 @@ internal static partial class DurableTransfers
 
     private static void RecordRecoveryFailure(Exception error)
     {
-        recoveryError = "Transfers paused: recovery information could not be saved. Check disk space and folder access, then Resume or Retry. " + error.Message;
+        recoveryError = "Transfers paused. MWB couldn’t save your progress. Check disk space and folder access, then choose Resume or Retry. " + TransferErrors.Describe(error);
         foreach (var job in journal.Jobs.Where(j => !j.Terminal))
         {
             job.CommandRevision++;

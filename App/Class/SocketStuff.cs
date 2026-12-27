@@ -1801,7 +1801,7 @@ namespace MouseWithoutBorders.Class
             {
                 transfer?.Fail(error);
                 Logger.Log(error);
-                if (transfer == null) TransferCenter.ReportFailure("Could not send file: " + error.Message);
+                if (transfer == null) TransferCenter.ReportFailure("Could not send the file. " + TransferErrors.Describe(error));
                 return false;
             }
             finally

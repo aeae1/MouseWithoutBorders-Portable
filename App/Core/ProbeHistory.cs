@@ -59,7 +59,9 @@ internal sealed class ProbeHistory(int timeoutMs)
     // and count a timeout in the window where it actually expired.
     internal Load Feedback(double now, double since)
     {
-        double low = 22, peak = 0;
+        // Cap the baseline so prolonged congestion cannot gradually make
+        // round trips above 75 ms look healthy.
+        double low = 50, peak = 0;
         int replies = 0, missed = 0;
         bool fresh = false, heard = false;
         Span<double> recent = stackalloc double[12];
@@ -89,7 +91,7 @@ internal sealed class ProbeHistory(int timeoutMs)
         // mean sustained congestion, even on a sparsely sampled connection.
         int high = 0;
         foreach (double value in recent[..replies])
-            if (value > low + 10) high++;
+            if (value > low + 25) high++;
         return new(replies, missed, fresh, peak, high >= 2 && high * 2 > replies, heard);
     }
 

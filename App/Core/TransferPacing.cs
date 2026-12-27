@@ -13,7 +13,7 @@ internal static class TransferPacing
     private const int Slice = 64 * 1024;
     private static readonly Budget Network = new();
     private static readonly FilePacing Unmeasured = new();
-    internal static int Slots => LinkMetrics.Busy ? 1 : 4;
+    internal static int Slots => LinkMetrics.FileBusy ? 1 : 4;
     internal static int Gap(bool busy, int rtt, int jitter, int queued)
     {
         if (!busy) return 0;
@@ -33,7 +33,7 @@ internal static class TransferPacing
         }
 
         private readonly Dictionary<string, Limit> limits = new(StringComparer.OrdinalIgnoreCase);
-        private double shared;
+        private double shared, fileDeadline;
 
         // Called under the owner's lock. Account for the smaller clipboard
         // slices and short reads by charging bytes, not a whole time slot.
@@ -54,8 +54,8 @@ internal static class TransferPacing
             return (int)Math.Ceiling(start - now);
         }
 
-        // Reserve on the shared link only once the peer can write.
-        // A backlogged slow peer cannot reserve a gap in front of a fast one.
+        // Clipboard traffic and the 1.2.8 lab comparison keep their original
+        // 4 ms schedule. Files use a separate, faster adapter budget.
         internal double SharedDeadline(int count, double now)
         {
             double start = Math.Max(now, shared);
@@ -64,6 +64,11 @@ internal static class TransferPacing
         }
 
         internal int ReserveShared(int count, long now) => (int)Math.Ceiling(SharedDeadline(count, now) - now);
+
+        // Charge only after the peer is ready, so a slow peer cannot reserve
+        // ahead of a fast one. Clipboard traffic consumes capacity first.
+        internal double ReserveAdapter(int count, double now) =>
+            FilePacing.ReserveBytes(ref fileDeadline, now, count, FilePacing.Max);
     }
 
     private static LiteLink Find(string peer)
@@ -76,7 +81,7 @@ internal static class TransferPacing
         return null;
     }
 
-    // Retain 1.2.8's clipboard policy and the shared adapter limit. The
+    // Retain 1.2.8's clipboard policy and aggregate clipboard limit. The
     // caller checks for a newer copy before handing us each 64 KiB slice.
     internal static void WriteClipboard(Stream output, ReadOnlySpan<byte> data, CancellationToken token, string peer)
     {
@@ -97,6 +102,8 @@ internal static class TransferPacing
         token.ThrowIfCancellationRequested();
         output.Write(data);
         LinkMetrics.Transfer(data.Length);
+        if (LinkMetrics.FileBusy)
+            lock (Network) Network.ReserveAdapter(data.Length, ProbeHistory.Clock);
     }
 
     // Each sending worker owns its timer, created only if a wait is needed.
@@ -108,19 +115,29 @@ internal static class TransferPacing
 
         private void Until(double deadline, CancellationToken token)
         {
-            if (deadline > ProbeHistory.Clock)
-                (clock ??= new TransferClock()).WaitUntil(deadline, token);
+            // Several already-running writers can be queued when input starts.
+            // Don't sleep past the return to idle, even during a queue emergency.
+            while (true)
+            {
+                double now = ProbeHistory.Clock;
+                if (deadline <= now) break;
+                long remaining = LinkMetrics.FileBusyRemaining;
+                if (remaining == 0) break;
+                double wake = Math.Min(deadline, now + remaining);
+                (clock ??= new TransferClock()).WaitUntil(wake, token);
+                if (wake == deadline) break;
+            }
             token.ThrowIfCancellationRequested();
         }
 
         internal void Wait(int count, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
-            if (!LinkMetrics.Busy)
+            if (!LinkMetrics.FileBusy)
             {
                 if (last != null)
                 {
-                    lock (Network) last.Idle();
+                    lock (Network) if (!LinkMetrics.FileBusy) last.Idle();
                     last = null;
                 }
                 return;
@@ -136,8 +153,8 @@ internal static class TransferPacing
                                    : link.ReserveFile(now, count, delay);
             }
             Until(due, token);
-            if (!LinkMetrics.Busy) return;
-            lock (Network) due = Network.SharedDeadline(count, ProbeHistory.Clock);
+            if (!LinkMetrics.FileBusy) return;
+            lock (Network) due = Network.ReserveAdapter(count, ProbeHistory.Clock);
             Until(due, token);
         }
 
