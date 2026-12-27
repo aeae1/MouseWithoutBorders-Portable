@@ -18,7 +18,7 @@ namespace MouseWithoutBorders.Core;
 // reader only dispatches to the form, never waits on clipboard work.
 internal static class ClipboardRun
 {
-    internal const int Hello = 0x43540600, Request = Hello + 1, Accept = Hello + 2,
+    internal const int Hello = 0x43540700, Request = Hello + 1, Accept = Hello + 2,
         Config = Hello + 3, Go = Hello + 4, Cue = Hello + 5, Armed = Hello + 6,
         Verified = Hello + 7, Ack = Hello + 8, Stop = Hello + 9, Final = Hello + 10, Skip = Hello + 11,
         Row = Hello + 16, Simulation = Row + ClipboardMeasurements.Count / 2, Last = Simulation + 47;

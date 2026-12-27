@@ -112,6 +112,8 @@ public sealed class ClipboardTestFormTests
         Assert.IsFalse(Field<Button>("robustnessTests").Enabled);
         Assert.IsFalse(Field<Button>("resumeTests").Enabled);
         var options = Field<Button>("moreTests").ContextMenuStrip!.Items;
+        Assert.IsFalse(options["imageTests"]!.Enabled);
+        StringAssert.Contains(options["imageTests"]!.Text, "Images");
         Assert.IsFalse(options["enduranceTests"]!.Enabled);
         Assert.IsFalse(options["allTests"]!.Enabled);
         StringAssert.Contains(options["autoSaveNotice"]!.Text, "CSV in Clipboard-tests");

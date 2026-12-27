@@ -28,6 +28,7 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
     private readonly Button more = ActionButton("moreTests", "&More tests…");
     private readonly Button resume = ActionButton("resumeTests", "Re&sume");
     private readonly ContextMenuStrip menu = new() { ShowImageMargin = false };
+    private readonly ToolStripMenuItem images = new("&Images (16 transfers, both directions)") { Name = "imageTests" };
     private readonly ToolStripMenuItem endurance = new("&Endurance (10,000 transfers)") { Name = "enduranceTests" };
     private readonly ToolStripMenuItem all = new("Run &all (full, robustness and endurance)") { Name = "allTests" };
     private readonly ToolStripMenuItem custom = new("C&ustom…") { Name = "customTests" };
@@ -111,8 +112,11 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
         {
             Name = "autoSaveNotice",
         };
-        more.AccessibleDescription = "Endurance and Run all save a CSV in Clipboard-tests beside the app. Also offers Custom tests.";
-        menu.Items.AddRange(new ToolStripItem[] { endurance, all, saveNotice, new ToolStripSeparator(), custom });
+        more.AccessibleDescription = "Test images in both directions. Endurance and Run all save a CSV in Clipboard-tests beside the app. Also offers Custom tests.";
+        menu.Items.AddRange(new ToolStripItem[]
+        {
+            images, new ToolStripSeparator(), endurance, all, saveNotice, new ToolStripSeparator(), custom,
+        });
         more.ContextMenuStrip = menu;
         actions = [run, quick, robust, more, cancel, resume, verify, clear, export, copy];
         foreach (string name in new[] { "Direction", "Pattern", "Size", "Packed bytes", "Route", "Compression", "Empty ms", "Ready ms", "Status" })
@@ -126,7 +130,7 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
         Controls.AddRange(actions);
         Controls.AddRange([warning, guide, peerLabel, counter, progress, outcome, history, details]);
         run.Enabled = cancel.Enabled = quick.Enabled = robust.Enabled = resume.Enabled = false;
-        copy.Enabled = export.Enabled = clear.Enabled = endurance.Enabled = all.Enabled = false;
+        copy.Enabled = export.Enabled = clear.Enabled = images.Enabled = endurance.Enabled = all.Enabled = false;
         ShowDetails();
         ResumeLayout(true);
 
@@ -134,6 +138,7 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
         quick.Click += (_, _) => Start(ClipboardBattery.Plan());
         robust.Click += (_, _) => Start(ClipboardPlan.Robustness());
         more.Click += (_, _) => menu.Show(more, new Point(0, more.Height));
+        images.Click += (_, _) => Start(ClipboardPlan.ImageChecks());
         endurance.Click += (_, _) => Start(ClipboardPlan.Endurance());
         all.Click += (_, _) => Start(ClipboardPlan.Everything());
         resume.Click += (_, _) =>
@@ -228,7 +233,7 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
             !previous.AsSpan(0, LiveRows).SequenceEqual(ClipboardTrial.Recent(LiveRows)))
             Display(ClipboardTrial.Snapshot());
         ShowProgress(peer, message, ClipboardRun.Progress, ClipboardRun.Maximum);
-        run.Enabled = quick.Enabled = robust.Enabled = endurance.Enabled = all.Enabled = ready;
+        run.Enabled = quick.Enabled = robust.Enabled = images.Enabled = endurance.Enabled = all.Enabled = ready;
         resume.Enabled = canResume;
         cancel.Enabled = active || checking != null;
         verify.Enabled = more.Enabled = custom.Enabled = idle;
@@ -518,11 +523,12 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
             RefreshState();
             Report("Checking the clipboard…");
             string result;
+            uint expected = Core.Clipboard.GetClipboardSequenceNumber();
             if (WindowsClipboard.ContainsFileDropList())
                 result = "The clipboard contains files. Copy a test sample before verifying.";
-            else if (WindowsClipboard.ContainsImage())
+            else if (ClipboardCaptureRecovery.Bitmap || WindowsClipboard.ContainsImage())
             {
-                using var image = WindowsClipboard.GetImage();
+                using var image = Core.Clipboard.ReadBitmap(expected);
                 result = image is Bitmap bitmap ? await Task.Run(() => CheckImage(bitmap))
                     : "No test image found.";
             }

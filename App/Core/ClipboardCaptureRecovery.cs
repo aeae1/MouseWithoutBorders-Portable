@@ -28,7 +28,7 @@ internal static class ClipboardCaptureRecovery
             if (!current()) return ClipboardIssue.Changed;
             int issue = attempt(i);
             if (!current()) return ClipboardIssue.Changed;
-            if (issue is not (ClipboardIssue.CaptureProbe or ClipboardIssue.CaptureText or ClipboardIssue.CaptureImage)
+            if (!ClipboardIssue.RetryCapture(issue)
                 || i >= Delays.Length || Environment.TickCount64 - start >= 350) return issue;
             // Preserve the STA and let newer notifications cancel this read.
             await wait(Delays[i]);
@@ -53,6 +53,8 @@ internal static class ClipboardCaptureRecovery
         || IsClipboardFormatAvailable(Formats.GroupW) || IsClipboardFormatAvailable(Formats.Group);
 
     internal static bool Text => IsClipboardFormatAvailable(13); // CF_UNICODETEXT
+    internal static bool Bitmap => IsClipboardFormatAvailable(2) || IsClipboardFormatAvailable(8)
+        || IsClipboardFormatAvailable(17); // CF_BITMAP, CF_DIB, CF_DIBV5
     internal static bool Rtf => IsClipboardFormatAvailable(Formats.Rtf);
     internal static bool Html => IsClipboardFormatAvailable(Formats.Html);
 }

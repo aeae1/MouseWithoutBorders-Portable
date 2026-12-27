@@ -321,7 +321,11 @@ internal static partial class Clipboard
             bool testing = testToken > 0 && sequence == testSequence && !explicitCopy;
             if (testing)
             {
-                if (testToken != sample) return 0;
+                if (testToken != sample)
+                {
+                    if (image) AbandonText(sequence, 0, ClipboardIssue.Marker);
+                    return 0;
+                }
                 testToken = 0;
                 Volatile.Write(ref lastWrite, sequence);
             }

@@ -522,8 +522,10 @@ namespace MouseWithoutBorders
                     // Only the marked comparison modes are text-only. Ordinary
                     // queued copies can be screenshots on the same data object.
                     if (textOnly) return SharedContent.LocalOnly;
-                    bool hasImage = snapshot == null ? SystemClipboard.ContainsImage() :
-                        snapshot.GetDataPresent(DataFormats.Bitmap, true);
+                    bool hasImage = (singleAttempt && ClipboardCaptureRecovery.Bitmap &&
+                        !ClipboardCaptureRecovery.Files && !ClipboardCaptureRecovery.Text) ||
+                        (snapshot == null ? SystemClipboard.ContainsImage() :
+                            snapshot.GetDataPresent(DataFormats.Bitmap, true));
                     image = ProbeHistory.Clock - afterText;
                     return hasImage ? SharedContent.Image : SharedContent.LocalOnly;
                 }

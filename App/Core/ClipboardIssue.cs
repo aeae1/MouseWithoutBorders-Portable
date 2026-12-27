@@ -11,7 +11,8 @@ internal static class ClipboardIssue
         Windows = 19, Memory = 20, Repeated = 21, Superseded = 22, Clear = 23,
         Unreadable = 24, BeforeClear = 25, BeforeDecode = 26, DuringDecode = 27, BeforeWrite = 28,
         DuringWrite = 29, NewOrder = 30, WrongReadId = 31,
-        CaptureProbe = 32, CaptureText = 33, CaptureImage = 34, CaptureLimit = 35, CapturePack = 36;
+        CaptureProbe = 32, CaptureText = 33, CaptureImage = 34, CaptureLimit = 35, CapturePack = 36,
+        BitmapBusy = 37, BitmapMissing = 38, BitmapConvert = 39, BitmapPixels = 40;
 
     internal static string Label(int code) => code switch
     {
@@ -29,12 +30,17 @@ internal static class ClipboardIssue
         NewOrder => "Newer transfer claimed the clipboard", WrongReadId => "Wrong selection on readback",
         CaptureProbe => "Clipboard formats unavailable", CaptureText => "Text capture failed",
         CaptureImage => "Image capture failed", CaptureLimit => "Clipboard size limit exceeded",
-        CapturePack => "Clipboard encoding failed", _ => "",
+        CapturePack => "Clipboard encoding failed", BitmapBusy => "Image clipboard busy",
+        BitmapMissing => "Bitmap handle unavailable", BitmapConvert => "Bitmap conversion failed",
+        BitmapPixels => "Image pixel read failed", _ => "",
     };
 
     internal static bool VerificationFailure(int issue) => issue is Unreadable or WrongReadId or Mismatch;
 
-    internal static bool Recoverable(int code) =>
+    internal static bool RetryCapture(int code) => code is CaptureProbe or CaptureText or CaptureImage or
+        BitmapBusy or BitmapMissing or BitmapConvert or BitmapPixels;
+
+    internal static bool Recoverable(int code) => RetryCapture(code) ||
         code is Busy or Decode or Expired or Sender or Helper or Receipt or Windows or Clear or
-            CaptureProbe or CaptureText or CaptureImage or CaptureLimit or CapturePack;
+            CaptureLimit or CapturePack;
 }

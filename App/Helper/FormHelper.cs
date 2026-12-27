@@ -266,10 +266,13 @@ namespace MouseWithoutBorders
             return ClipboardMMHelper.ShareableContent(ref details, snapshot, singleAttempt: true);
         }
 
-        internal static Image ReadImage(ref Core.ClipboardCapture details, out double capturedAt)
+        internal static Image ReadImage(ref Core.ClipboardCapture details, out double capturedAt) =>
+            ReadImage(Core.Clipboard.GetClipboardSequenceNumber(), ref details, out capturedAt, out _);
+
+        private static Bitmap ReadImage(uint sequence, ref Core.ClipboardCapture details, out double capturedAt, out int issue)
         {
             double started = Core.ProbeHistory.Clock;
-            var image = WindowsClipboard.GetImage();
+            var image = Core.Clipboard.ReadBitmap(sequence, out issue);
             capturedAt = Core.ProbeHistory.Clock;
             details = details with { ImageMs = capturedAt - started };
             return image;
@@ -421,16 +424,17 @@ namespace MouseWithoutBorders
                     else if (content == ClipboardMMHelper.SharedContent.Image && ticket == 0)
                     {
                         issue = Issue.CaptureImage;
-                        using var image = ReadImage(ref capture, out imageRead);
-                        if (image == null) return Issue.CaptureImage;
+                        using var image = ReadImage(sequence, ref capture, out imageRead, out int readIssue);
+                        if (image == null) return readIssue;
                         if (!Current()) return Issue.Changed;
-                        if (image is Bitmap bitmap && Core.ClipboardPicture.TrySample(bitmap, out var picture))
+                        issue = Issue.BitmapPixels;
+                        if (Core.ClipboardPicture.TrySample(image, out var picture))
                             imageToken = picture.Token;
                         issue = Issue.CapturePack;
                         using var ms = new MemoryStream();
                         image.Save(ms, ImageFormat.Png);
                         encoded = Core.ProbeHistory.Clock - imageRead;
-                        if (ms.Length == 0) return Issue.CaptureImage;
+                        if (ms.Length == 0) return Issue.CapturePack;
                         if (ms.Length > MAX_IMAGE_SIZE) return Issue.CaptureLimit;
                         png = ms.ToArray();
                     }

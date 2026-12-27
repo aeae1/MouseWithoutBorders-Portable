@@ -65,6 +65,10 @@ public sealed class ClipboardMemoryTests
             using var image = ClipboardPicture.Generate(sample);
             Assert.AreEqual(0, SharedClipboard.AlphaPng(image).Count);
             var sequence = Write(owner, image);
+            using var native = SharedClipboard.ReadBitmap(sequence, out int issue);
+            Assert.AreEqual(0, issue);
+            Assert.IsNotNull(native);
+            Assert.IsTrue(ClipboardPicture.Matches(native, sample), $"Native image {index}");
             using var actual = WindowsClipboard.GetImage() as Bitmap;
             Assert.IsNotNull(actual);
             Assert.IsTrue(ClipboardPicture.Matches(actual, sample), $"Image {index}");
@@ -99,6 +103,9 @@ public sealed class ClipboardMemoryTests
         WindowsClipboard.SetText("Newer selection");
         uint current = SharedClipboard.GetClipboardSequenceNumber();
         Assert.AreNotEqual(current, stale);
+        Assert.IsNull(SharedClipboard.ReadBitmap(stale, out int readIssue));
+        Assert.AreEqual(ClipboardIssue.Changed, readIssue);
+        Assert.IsNull(SharedClipboard.ReadBitmap(0));
         using var process = Process.GetCurrentProcess();
         uint initial = GetGuiResources(process.Handle, 0);
         for (int i = 0; i < 72; i++)

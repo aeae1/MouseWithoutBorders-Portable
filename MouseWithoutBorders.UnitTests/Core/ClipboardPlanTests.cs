@@ -109,6 +109,7 @@ public sealed class ClipboardPlanTests
     {
         foreach (var (kind, steps, count, simulate) in new[]
         {
+            (ClipboardPlan.Images, ClipboardPlan.ImageChecks(), 16, false),
             (ClipboardPlan.Robust, ClipboardPlan.Robustness(), 216, true),
             (ClipboardPlan.Endure, ClipboardPlan.Endurance(), 10_000, false),
             (ClipboardPlan.All, ClipboardPlan.Everything(), 11_050, true),
@@ -243,6 +244,29 @@ public sealed class ClipboardPlanTests
     }
 
     [TestMethod]
+    public void ImageChecksCoverEveryGeneratedResolutionWithBothRoutesInBothDirections()
+    {
+        var plan = ClipboardPlan.Create(ClipboardPlan.ImageChecks());
+        var full = ClipboardPlan.Create(null!);
+        int index = 0;
+        foreach (int pattern in new[] { 3, 5, 4, 6 })
+        {
+            int group = plan.At(index).Group;
+            foreach (string route in new[] { pattern == 3 ? "Inline" : "Background", "Persistent" })
+            {
+                var image = ClipboardBattery.Picture(pattern) with { Phase = "Images", Route = route, Group = group };
+                Assert.AreEqual(image, plan.At(index));
+                Assert.AreEqual(image, plan.At(index + 1));
+                Assert.IsFalse(plan.Reverse(index));
+                Assert.IsTrue(plan.Reverse(index + 1));
+                Assert.AreEqual(3, full.Steps.Count(s => s.Phase == "Images" && s.Pattern == pattern && s.Route == route));
+                index += 2;
+            }
+        }
+        Assert.AreEqual(plan.Total, index);
+    }
+
+    [TestMethod]
     public void QuickAndCustomPlansEncodeOnlyPermittedOptionsAndBounds()
     {
         var quick = ClipboardPlan.Create(ClipboardBattery.Plan());
@@ -281,7 +305,7 @@ public sealed class ClipboardPlanTests
     {
         foreach (var (kind, options, size) in new[]
         {
-            (0, 0, 0), (7, 0, 0), (1, 1, 0), (2, 0, 128), (3, 0, 128), (3, 25, 128),
+            (0, 0, 0), (8, 0, 0), (1, 1, 0), (2, 0, 128), (3, 0, 128), (3, 25, 128),
             (3, 1, 127), (3, 1, ClipboardSample.MaxCharacters + 1), (3, 0x701, 128),
             (3, 0x801, 128), (3, 0x4001, 128), (3, 0x20001, 128), (3, -1, 128),
             (3, 0x501, 800 * 450 - 1), (3, 0x2601, 1920 * 1080), (3, 0x10301, 640 * 360),
@@ -399,7 +423,8 @@ public sealed class ClipboardPlanTests
     {
         foreach (int issue in new[] { ClipboardIssue.Busy, ClipboardIssue.Decode, ClipboardIssue.Expired,
             ClipboardIssue.Sender, ClipboardIssue.Helper, ClipboardIssue.Receipt, ClipboardIssue.Windows, ClipboardIssue.Clear,
-            ClipboardIssue.CaptureText, ClipboardIssue.CaptureProbe, ClipboardIssue.CaptureImage, ClipboardIssue.CaptureLimit, ClipboardIssue.CapturePack })
+            ClipboardIssue.CaptureText, ClipboardIssue.CaptureProbe, ClipboardIssue.CaptureImage, ClipboardIssue.CaptureLimit, ClipboardIssue.CapturePack,
+            ClipboardIssue.BitmapBusy, ClipboardIssue.BitmapMissing, ClipboardIssue.BitmapConvert, ClipboardIssue.BitmapPixels })
         {
             var failed = Template.FailedResult(issue) with { MemoryMiB = 190 };
             var wire = ClipboardMeasurements.Pack(failed);

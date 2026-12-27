@@ -56,7 +56,8 @@ public sealed class ClipboardCaptureRecoveryTests
     public async Task AttemptsAreBoundedAndTerminalConditionsNeverReplay()
     {
         foreach (int status in new[] { ClipboardIssue.CaptureProbe, ClipboardIssue.CaptureText,
-            ClipboardIssue.CaptureImage, ClipboardIssue.CaptureLimit, ClipboardIssue.CapturePack, 0 })
+            ClipboardIssue.CaptureImage, ClipboardIssue.BitmapBusy, ClipboardIssue.BitmapMissing,
+            ClipboardIssue.BitmapConvert, ClipboardIssue.BitmapPixels, ClipboardIssue.CaptureLimit, ClipboardIssue.CapturePack, 0 })
         {
             var delays = new List<int>();
             int calls = 0;
@@ -64,7 +65,7 @@ public sealed class ClipboardCaptureRecoveryTests
                 _ => { calls++; return status; },
                 ms => { delays.Add(ms); return Task.CompletedTask; });
             Assert.AreEqual(status, result);
-            bool retry = status is ClipboardIssue.CaptureProbe or ClipboardIssue.CaptureText or ClipboardIssue.CaptureImage;
+            bool retry = status is not (ClipboardIssue.CaptureLimit or ClipboardIssue.CapturePack or 0);
             Assert.AreEqual(retry ? 5 : 1, calls);
             CollectionAssert.AreEqual(retry ? new[] { 10, 25, 50, 90 } : Array.Empty<int>(), delays);
             if (status != 0)

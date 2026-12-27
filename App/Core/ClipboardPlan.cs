@@ -11,13 +11,13 @@ namespace MouseWithoutBorders.Core;
 // directions. The independent transfer ID is what rejects stale acknowledgements.
 internal sealed class ClipboardPlan
 {
-    internal const int Full = 1, Quick = 2, Custom = 3, Robust = 4, Endure = 5, All = 6;
+    internal const int Full = 1, Quick = 2, Custom = 3, Robust = 4, Endure = 5, All = 6, Images = 7;
     internal const int ImagePairs = 12;
     private const int RobustCount = 192 + ImagePairs * 2, EnduranceCount = 10_000;
     internal readonly Step[] Steps;
     internal readonly int Kind;
     internal readonly int Options, Size;
-    internal bool Both => Kind is Full or Robust or Endure or All;
+    internal bool Both => Kind is Full or Robust or Endure or All or Images;
     internal bool Simulations => Kind is Full or Robust or All;
     internal bool Checkpointed => Both;
     internal int Transfers => Kind == Full ? 2 * Steps.Length : Steps.Length;
@@ -37,7 +37,7 @@ internal sealed class ClipboardPlan
             if (index >= RobustCount) return ReverseEndurance(index - RobustCount);
         }
         if (Kind == Endure) return ReverseEndurance(index);
-        return (Kind is Robust or All) && (index & 1) != 0;
+        return (Kind is Robust or All or Images) && (index & 1) != 0;
     }
 
     // Each pair gets one turn from each PC, with a varying first sender.
@@ -72,6 +72,8 @@ internal sealed class ClipboardPlan
             if (preset != null && preset.Steps.SequenceEqual(steps)) return preset;
             throw new ArgumentException("Unknown test schedule.");
         }
+        var images = ImageChecks();
+        if (steps.SequenceEqual(images)) return new(images, Images);
         if (steps.Length == 0 || steps.Any(s => s != steps[0]))
             throw new ArgumentException("Unsupported custom test.");
         var first = steps[0];
@@ -99,6 +101,7 @@ internal sealed class ClipboardPlan
                 Robust => new(Robustness(), Robust),
                 Endure => new(Endurance(), Endure),
                 All => new(Everything(), All),
+                Images => new(ImageChecks(), Images),
                 _ => null,
             };
         if (kind != Custom || (options & ~0x137FF) != 0) return null;
@@ -156,12 +159,8 @@ internal sealed class ClipboardPlan
         foreach (int size in new[] { 2_000_000, 4_000_000, 8_000_000 })
             Compare("Large text", 3, new Step(size, Route: "Persistent"), new Step(size, Route: "Persistent", Compression: "Optimal"));
         // Images keep their normal limits. 1080p and smaller only, never screen captures.
-        foreach (int pattern in new[] { 3, 5, 4, 6 })
-        {
-            Step image = ClipboardBattery.Picture(pattern);
-            Compare("Images", 3, image with { Route = pattern == 3 ? "Inline" : "Background" },
-                image with { Route = "Persistent" });
-        }
+        foreach (var (first, second) in ImageRoutes())
+            Compare("Images", 3, first, second);
         foreach (int delay in new[] { 0, 25, 75 })
             Compare("Rapid copy", 3, new Step(128, Route: "Inline", ReplaceMs: delay),
                 new Step(128, Route: "Persistent", ReplaceMs: delay));
@@ -175,6 +174,32 @@ internal sealed class ClipboardPlan
             Compare("Unmarked", 6, s, s with { Mode = "Queued" });
         }
         return list.ToArray();
+    }
+
+    private static IEnumerable<(Step First, Step Second)> ImageRoutes()
+    {
+        foreach (int pattern in new[] { 3, 5, 4, 6 })
+        {
+            Step image = ClipboardBattery.Picture(pattern);
+            yield return (image with { Route = pattern == 3 ? "Inline" : "Background" },
+                image with { Route = "Persistent" });
+        }
+    }
+
+    // One pass through the same images as Full, in both directions per route.
+    internal static Step[] ImageChecks()
+    {
+        var steps = new List<Step>();
+        foreach (var (first, second) in ImageRoutes())
+        {
+            foreach (var image in new[] { first, second })
+            {
+                var sample = image with { Phase = "Images", Group = 3_000 + image.Pattern };
+                steps.Add(sample);
+                steps.Add(sample);
+            }
+        }
+        return steps.ToArray();
     }
 
     internal static Step[] Robustness()
