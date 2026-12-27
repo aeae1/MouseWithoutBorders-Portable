@@ -360,17 +360,21 @@ public sealed class ClipboardTestFormTests
         log.Font = font;
         var initial = log.Size;
         var report = log.Controls.OfType<TextBox>().Single();
+        var buttons = log.Controls.OfType<Button>().ToArray();
+        Assert.AreEqual(2, buttons.Length);
+        log.PerformLayout();
+        var original = buttons.Select(b => b.Size).ToArray();
         foreach (var size in new[] { initial, log.MinimumSize, initial })
         {
             log.Size = size;
             log.PerformLayout();
             Application.DoEvents();
+            CollectionAssert.AreEqual(original, buttons.Select(b => b.Size).ToArray(), "Buttons grew during layout.");
             AssertLayout(log);
-            Assert.IsTrue(report.Height >= report.Font.Height + 4, "Log text must stay visible.");
-            foreach (Button button in log.Controls.OfType<Button>())
+            Assert.IsTrue(report.ClientSize.Height >= report.Font.Height, $"Log text must stay visible in {report.Bounds}.");
+            foreach (Button button in buttons)
             {
-                var preferred = button.GetPreferredSize(Size.Empty);
-                Assert.IsTrue(button.Width >= preferred.Width && button.Height >= preferred.Height, button.Name);
+                Assert.IsTrue(button.Height <= button.Font.Height * 3, button.Name);
                 Assert.IsTrue(button.Top > report.Bottom && button.Bottom <= log.ClientSize.Height - log.Padding.Bottom, button.Name);
             }
             if (size == log.MinimumSize) SavePreview(log, $"mini-log-{dpi}-text-{text}");

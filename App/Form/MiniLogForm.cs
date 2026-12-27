@@ -118,16 +118,18 @@ internal sealed class MiniLogForm : System.Windows.Forms.Form
             base.OnLayout(e);
             if (copyButton?.Parent != this) return;
 
-            // Text scaling and monitor DPI are independent. Reserve both buttons'
-            // preferred sizes before giving the remaining space to the log.
+            // Measure the captions independently of the previous bounds. A
+            // GrowOnly button's preferred size can include its current size.
             var area = new Rectangle(Padding.Left, Padding.Top,
                 ClientSize.Width - Padding.Horizontal, ClientSize.Height - Padding.Vertical);
-            int gap = Math.Max(6, Font.Height / 2);
-            Size test = testButton.GetPreferredSize(Size.Empty);
-            Size copy = copyButton.GetPreferredSize(Size.Empty);
-            int height = Math.Max(test.Height, copy.Height) + gap;
-            int testWidth = Math.Max(test.Width + 2 * gap, LogicalToDeviceUnits(134));
-            int copyWidth = Math.Max(copy.Width + 2 * gap, LogicalToDeviceUnits(86));
+            int gap = Math.Max(6, Font.Height * 2 / 5);
+            static Size Caption(Button button) =>
+                TextRenderer.MeasureText(button.Text.Replace("&", string.Empty), button.Font);
+            Size test = Caption(testButton);
+            Size copy = Caption(copyButton);
+            int height = Math.Max(test.Height, copy.Height) + 2 * gap + 2;
+            int testWidth = Math.Max(test.Width + 3 * gap, LogicalToDeviceUnits(134));
+            int copyWidth = Math.Max(copy.Width + 3 * gap, LogicalToDeviceUnits(86));
             int bottom = area.Bottom - height;
             bool stack = testWidth + gap + copyWidth > area.Width;
             testButton.SetBounds(area.Left, stack ? bottom - height - gap : bottom, testWidth, height);
