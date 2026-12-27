@@ -2,9 +2,9 @@
 
 [Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.7/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.2.7/MouseWithoutBorders.exe.sha256)
 
-**Settings → IP Mappings** now fits the window. Shorter instructions leave more space for your entries, and the editor shows a scrollbar only when the list outgrows the box.
+The **IP Mappings** tab now fits the Settings window. Only the [list of addresses](images/ip-mappings-long.png) scrolls when it gets long. The example and DNS checkbox stay in view.
 
-MWB could skip the first PC in your list, even if it was the only one. It now reads administrator and personal entries separately. Saved entries work without retyping them.
+MWB could skip the first PC in your list, even if it was the only one. It now reads administrator and personal entries separately. You can keep your saved entries as they are.
 
 ![IP Mappings in Settings with a short example and room to enter computer names and addresses](images/ip-mappings.png)
 
