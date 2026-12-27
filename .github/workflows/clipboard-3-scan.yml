@@ -34,16 +34,19 @@ jobs:
           if ((Get-FileHash $exe -Algorithm SHA256).Hash -ne '0604c2f96c76de3b8252e851c4519ad04643042764750e3962d42fb4169b7e8e') { throw 'Unexpected EXE' }
           Move-Item -LiteralPath $zip -Destination $folder
           Write-Host 'Both original SHA-256 digests match.'
-      - name: Static scan using the ClamAV image with embedded definitions
+      - name: Refresh ClamAV definitions separately and scan offline
         if: runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail
           docker pull clamav/clamav:stable
           scanner=$(docker image inspect clamav/clamav:stable --format '{{.Id}}')
-          docker run --rm --network none --entrypoint clamscan "$scanner" --version
+          # Only the updater has network access. It never mounts the sample.
+          docker volume create definitions
+          docker run --rm -v definitions:/var/lib/clamav --entrypoint freshclam "$scanner" --stdout
+          docker run --rm --network none -v definitions:/var/lib/clamav:ro --entrypoint clamscan "$scanner" --version
           docker run --rm --network none --cap-drop ALL --security-opt=no-new-privileges \
-            --volume "$RUNNER_TEMP/sample:/sample:ro" --entrypoint clamscan "$scanner" \
+            --volume definitions:/var/lib/clamav:ro --volume "$RUNNER_TEMP/sample:/sample:ro" --entrypoint clamscan "$scanner" \
             --max-filesize=256M --max-scansize=512M --alert-exceeds-max=yes \
             /sample/mwb-original.zip /sample/MouseWithoutBorders.exe
       - name: Check signature and request Defender scan if available
