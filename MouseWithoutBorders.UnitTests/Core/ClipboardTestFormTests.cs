@@ -92,7 +92,7 @@ public sealed class ClipboardTestFormTests
         StringAssert.Contains(rows[1], "000001AB");
         StringAssert.Contains(rows[1], ",0.25,,0.125,,,1.5,,,0.75,4.25,1,4.25,4.25,4.25,4.25");
         StringAssert.Contains(rows[2], "'=1+1");
-        StringAssert.EndsWith(rows[2], ",0,,,,");
+        StringAssert.EndsWith(string.Join(",", rows[2].Split(',').Take(64)), ",0,,,,");
     }
 
     [TestMethod]
@@ -112,6 +112,8 @@ public sealed class ClipboardTestFormTests
         Assert.IsFalse(Field<Button>("robustnessTests").Enabled);
         Assert.IsFalse(Field<Button>("resumeTests").Enabled);
         var options = Field<Button>("moreTests").ContextMenuStrip!.Items;
+        Assert.IsFalse(options["clearTimingTests"]!.Enabled);
+        StringAssert.Contains(options["clearTimingTests"]!.Text, "Clear timing (82 transfers, both directions)");
         Assert.IsFalse(options["imageTests"]!.Enabled);
         StringAssert.Contains(options["imageTests"]!.Text, "Images");
         Assert.IsFalse(options["enduranceTests"]!.Enabled);
@@ -169,6 +171,28 @@ public sealed class ClipboardTestFormTests
         form.Size = form.MinimumSize;
         form.PerformLayout();
         AssertLayout(form);
+        var timing = receipt with
+        {
+            Phase = "Clear timing", Mode = "Queued", SplitCapture = true, PriorCharacters = 8_000_000,
+            Characters = 128, NotificationMs = 1, EmptyMs = 10, Milliseconds = 13, ClearQueuedMs = 2.5,
+            ClearQueueMs = .5, ClearRoundTripMs = 7, ClearDispatchMs = .3, ClearAttemptMs = .2, ClearRetries = 2,
+        };
+        form.Display([timing]);
+        StringAssert.Contains(Field<Label>("testSelection").Text, "Split");
+        StringAssert.Contains(Field<Label>("testStatistics").Text, $"Previous {8_000_000:N0}  →  New 128");
+        StringAssert.Contains(Field<Label>("testStatistics").Text, "Notify to empty " + 9.ToString("N1"));
+        var stages = Field<Label>("testStages").Text;
+        StringAssert.Contains(stages, "Notify to queue " + 1.5.ToString("N1"));
+        StringAssert.Contains(stages, "Queue wait " + 0.5.ToString("N1"));
+        StringAssert.Contains(stages, "Round trip " + 7.ToString("N1"));
+        StringAssert.Contains(stages, "UI dispatch " + 0.3.ToString("N1"));
+        StringAssert.Contains(stages, "Clear attempts " + 0.2.ToString("N1"));
+        StringAssert.Contains(stages, "Retries 2");
+        AssertLayout(form);
+        form.Display([Trial(803) with { Phase = "Clear setup" }]);
+        StringAssert.Contains(Field<Label>("testSelection").Text, "Combined");
+        StringAssert.Contains(Field<Label>("testStatistics").Text, "Previous —");
+        StringAssert.Contains(Field<Label>("testStages").Text, "Retries —");
         var simulation = new ClipboardTrial(999, 480, 7, 0, "", "Passed", -1)
         {
             Direction = "Local", Phase = "Read formats", SimulationMs = 3.5, Validation = "All reads matched",

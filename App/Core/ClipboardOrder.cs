@@ -102,10 +102,37 @@ internal static partial class Clipboard
     {
         lock (copyGate)
         {
-            if (sequence == testSequence) return testToken > 0 ? testMode : "Classic";
+            if (sequence == testSequence)
+            {
+                // A lost IPC reply can be retried after BeginSelection has
+                // consumed testToken. Keep the mode bound to its live ticket.
+                bool reserved = preparing is { Characters: -1, Test: > 0 } prior &&
+                    prior.Stamp.Sequence == sequence && prior.Stamp.Current;
+                return testToken > 0 || reserved ? testMode : "Classic";
+            }
             // Never republish a received copy. The helper can avoid opening
             // the clipboard at all when it sees our own completed write.
             return IsOurWrite(sequence) ? "Ignore" : "Queued";
+        }
+    }
+
+    internal static ClipboardCaptureStart StartCapture(uint sequence, bool splitCapture)
+    {
+        lock (copyGate)
+        {
+            if (sequence == 0 || sequence != GetClipboardSequenceNumber()) return new("Ignore", 0);
+            string mode = CaptureMode(sequence);
+            // Only the authorized comparison row may use the old second
+            // request. Leave all of its format probing on the helper STA.
+            if (mode == "Ignore" || (sequence == testSequence && testToken > 0 && splitCapture))
+                return new(mode, 0);
+
+            // Probe native availability only. Files may also offer their
+            // names as text. The helper still rechecks on the STA before
+            // reading and can prepare text first recognized at that point.
+            if (!ClipboardCaptureRecovery.Text || ClipboardCaptureRecovery.Files) return new(mode, 0);
+            int ticket = PrepareText(sequence);
+            return ticket > 0 ? new(mode, ticket) : new("Ignore", 0);
         }
     }
 

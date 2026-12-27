@@ -24,6 +24,7 @@ internal static partial class Clipboard
         internal readonly LiteLink Link = link;
         internal readonly int Id = id, Test = token;
         internal readonly bool Image = image;
+        internal double ReceivedAt;
         internal readonly CopyStamp Original = original;
         internal readonly TaskCompletionSource<CopyStamp> Cleared = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal int Started;
@@ -89,6 +90,7 @@ internal static partial class Clipboard
 
     internal static void BeginIncoming(LiteLink link, int id, int token, bool image, ClipboardVersion? version = null)
     {
+        double receivedAt = token > 0 ? ProbeHistory.Clock : -1;
         if (!CanReceive || !link.ClipboardReady || !MachineStuff.InMachineMatrix(link.ConnectedName))
         {
             ClipboardProtocol.Post(link, ClipboardProtocol.Declined, id, ClipboardIssue.Access);
@@ -106,7 +108,7 @@ internal static partial class Clipboard
                 ClipboardProtocol.Post(link, ClipboardProtocol.Declined, id, ClipboardIssue.Unexpected);
                 return;
             }
-            next = new PendingCopy(link, id, token, image, stamp);
+            next = new PendingCopy(link, id, token, image, stamp) { ReceivedAt = receivedAt };
             CancelPending();
             ClearOfferCore();
             pending = next;
@@ -142,6 +144,7 @@ internal static partial class Clipboard
 
     private static async void EmptyFor(PendingCopy copy)
     {
+        double firstAttempt = -1;
         try
         {
             for (int retry = 0; retry < 8; ++retry)
@@ -149,12 +152,16 @@ internal static partial class Clipboard
                 lock (copyGate)
                 {
                     if (!copy.Active || !copy.Original.Current) break;
+                    if (copy.Test > 0 && retry == 0) firstAttempt = ProbeHistory.Clock;
                     if (TryEmpty(copy.Original, out var cleared))
                     {
+                        var timing = copy.Test > 0
+                            ? ClipboardClearTiming.Response(copy.ReceivedAt, firstAttempt, ProbeHistory.Clock, retry)
+                            : default;
                         AdvancePermit(copy, cleared.Sequence);
                         ClipboardRun.Emptied(copy.Link, copy.Test, cleared.Sequence);
                         ClearOfferCore();
-                        ClipboardProtocol.Post(copy.Link, ClipboardProtocol.Empty, copy.Id);
+                        ClipboardProtocol.Post(copy.Link, ClipboardProtocol.Empty, copy.Id, timing.Dispatch, timing.Attempt);
                         copy.Cleared.TrySetResult(cleared);
                         if (copy.EmptyOnly) CancelPending();
                         return;

@@ -28,6 +28,7 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
     private readonly Button more = ActionButton("moreTests", "&More tests…");
     private readonly Button resume = ActionButton("resumeTests", "Re&sume");
     private readonly ContextMenuStrip menu = new() { ShowImageMargin = false };
+    private readonly ToolStripMenuItem clearTiming = new("&Clear timing (82 transfers, both directions)") { Name = "clearTimingTests" };
     private readonly ToolStripMenuItem images = new("&Images (16 transfers, both directions)") { Name = "imageTests" };
     private readonly ToolStripMenuItem endurance = new("&Endurance (10,000 transfers)") { Name = "enduranceTests" };
     private readonly ToolStripMenuItem all = new("Run &all (full, robustness and endurance)") { Name = "allTests" };
@@ -112,10 +113,10 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
         {
             Name = "autoSaveNotice",
         };
-        more.AccessibleDescription = "Test images in both directions. Endurance and Run all save a CSV in Clipboard-tests beside the app. Also offers Custom tests.";
+        more.AccessibleDescription = "Test clipboard clearing and images in both directions. Endurance and Run all save a CSV in Clipboard-tests beside the app. Also offers Custom tests.";
         menu.Items.AddRange(new ToolStripItem[]
         {
-            images, new ToolStripSeparator(), endurance, all, saveNotice, new ToolStripSeparator(), custom,
+            clearTiming, images, new ToolStripSeparator(), endurance, all, saveNotice, new ToolStripSeparator(), custom,
         });
         more.ContextMenuStrip = menu;
         actions = [run, quick, robust, more, cancel, resume, verify, clear, export, copy];
@@ -130,7 +131,8 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
         Controls.AddRange(actions);
         Controls.AddRange([warning, guide, peerLabel, counter, progress, outcome, history, details]);
         run.Enabled = cancel.Enabled = quick.Enabled = robust.Enabled = resume.Enabled = false;
-        copy.Enabled = export.Enabled = clear.Enabled = images.Enabled = endurance.Enabled = all.Enabled = false;
+        copy.Enabled = export.Enabled = clear.Enabled = false;
+        clearTiming.Enabled = images.Enabled = endurance.Enabled = all.Enabled = false;
         ShowDetails();
         ResumeLayout(true);
 
@@ -138,6 +140,7 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
         quick.Click += (_, _) => Start(ClipboardBattery.Plan());
         robust.Click += (_, _) => Start(ClipboardPlan.Robustness());
         more.Click += (_, _) => menu.Show(more, new Point(0, more.Height));
+        clearTiming.Click += (_, _) => Start(ClipboardPlan.ClearChecks());
         images.Click += (_, _) => Start(ClipboardPlan.ImageChecks());
         endurance.Click += (_, _) => Start(ClipboardPlan.Endurance());
         all.Click += (_, _) => Start(ClipboardPlan.Everything());
@@ -233,7 +236,8 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
             !previous.AsSpan(0, LiveRows).SequenceEqual(ClipboardTrial.Recent(LiveRows)))
             Display(ClipboardTrial.Snapshot());
         ShowProgress(peer, message, ClipboardRun.Progress, ClipboardRun.Maximum);
-        run.Enabled = quick.Enabled = robust.Enabled = images.Enabled = endurance.Enabled = all.Enabled = ready;
+        run.Enabled = quick.Enabled = robust.Enabled = ready;
+        clearTiming.Enabled = images.Enabled = endurance.Enabled = all.Enabled = ready;
         resume.Enabled = canResume;
         cancel.Enabled = active || checking != null;
         verify.Enabled = more.Enabled = custom.Enabled = idle;
@@ -452,6 +456,13 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
         ShowDetails();
     }
 
+    private static string ClearStages(ClipboardTrial t)
+    {
+        string retries = t.ClearRetries < 0 ? "—" : t.ClearRetries.ToString();
+        return $"\r\nClear request (ms)    Notify to queue {Time(t.NotifyToQueueMs)}    Queue wait {Time(t.ClearQueueMs)}    Round trip {Time(t.ClearRoundTripMs)}" +
+            $"\r\nWithin round trip (ms)    UI dispatch {Time(t.ClearDispatchMs)}    Clear attempts {Time(t.ClearAttemptMs)}    Retries {retries}";
+    }
+
     private void ShowDetails()
     {
         var trial = history.SelectedIndices.Count > 0
@@ -470,7 +481,8 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
         }
         else
         {
-            var s = ClipboardBattery.Statistics(previous, trial);
+            bool timing = trial.Phase is "Clear timing" or "Clear setup";
+            var s = timing ? default : ClipboardBattery.Statistics(previous, trial);
             string step = trial.Row > 0 ? $"Step {trial.Row}" : $"#{trial.Token:X8}";
             string unit = trial.Pattern >= 3 ? "pixels" : "characters";
             string repeat = trial.Repeat > 0 ? $"  ·  Repeat {trial.Repeat}" : "";
@@ -478,11 +490,20 @@ internal sealed class ClipboardTestForm : System.Windows.Forms.Form
             if (!string.IsNullOrEmpty(trial.Failure) && trial.Failure != trial.Status)
                 validation += $"  ·  {trial.Failure}";
             string packed = trial.PackedBytes > 0 ? $"  ·  {trial.PackedBytes:N0} packed bytes" : "";
-            selectedTest.Text = $"{step}  ·  {trial.Phase}{repeat}  ·  {trial.Direction}  ·  {trial.Mode}  ·  {trial.Status}{validation}";
-            stats.Text = $"{PatternName(trial.Pattern)}  {trial.Characters:N0} {unit}  ·  {trial.Route} / {trial.Compression}{packed}  ·  Empty {Time(trial.EmptyMs)} ms  ·  Ready {Time(trial.Milliseconds)} ms";
+            string method = timing ? (trial.SplitCapture ? "Split" : "Combined") : trial.Mode;
+            selectedTest.Text = $"{step}  ·  {trial.Phase}{repeat}  ·  {trial.Direction}  ·  {method}  ·  {trial.Status}{validation}";
+            if (timing)
+            {
+                string before = trial.PriorCharacters < 0 ? "—" : trial.PriorCharacters.ToString("N0");
+                stats.Text = $"Previous {before}  →  New {trial.Characters:N0} characters  ·  {trial.Route} / {trial.Compression}{packed}" +
+                    $"\r\nNotify to empty {Time(trial.NotifyToEmptyMs)} ms  ·  Empty {Time(trial.EmptyMs)} ms  ·  Ready {Time(trial.Milliseconds)} ms";
+            }
+            else
+                stats.Text = $"{PatternName(trial.Pattern)}  {trial.Characters:N0} {unit}  ·  {trial.Route} / {trial.Compression}{packed}  ·  Empty {Time(trial.EmptyMs)} ms  ·  Ready {Time(trial.Milliseconds)} ms";
             if (s.Count > 0)
                 stats.Text += $"\r\nReady (ms)  ·  {s.Count} matching  ·  Min {s.Min:N1}    Max {s.Max:N1}    Average {s.Average:N1}    P95 {s.P95:N1}";
             stages.Text = $"From copy (ms)    Local write {Time(trial.LocalWriteMs)}    Notification {Time(trial.NotificationMs)}    Capture {Time(trial.CaptureMs)}" +
+                (timing ? ClearStages(trial) : "") +
                 $"\r\nSender (ms)    IPC {Time(trial.IpcMs)}    Compress {Time(trial.CompressMs)}    Connect {Time(trial.ConnectMs)}    Send {Time(trial.SendMs)}" +
                 $"\r\nReceiver (ms)    Receive {Time(trial.ReceiveMs)}    Decode {Time(trial.DecodeMs)}    Write {Time(trial.WriteMs)}    Verify {Time(trial.VerifyMs)}";
             if (trial.ReplaceAfterMs >= 0)

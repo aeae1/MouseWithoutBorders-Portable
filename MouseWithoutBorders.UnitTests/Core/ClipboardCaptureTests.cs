@@ -109,6 +109,8 @@ public sealed class ClipboardCaptureTests
         }).WaitAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
         using var service = rpc.Service;
         using var proxy = rpc.Proxy as IDisposable;
+        ClipboardCaptureStart Start(uint sequence) =>
+            rpc.Proxy.StartCapture(sequence).WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
         ClipboardTrial WaitFor(int token)
         {
             Assert.IsTrue(System.Threading.SpinWait.SpinUntil(() =>
@@ -133,14 +135,19 @@ public sealed class ClipboardCaptureTests
                 double notified = ProbeHistory.Clock;
                 bool marked = ClipboardCapture.HasSnapshotMarker();
                 Assert.AreEqual(requested is "Snapshot" or "Deferred", marked);
-                string mode = FormHelper.ComparisonModeAsync(rpc.Proxy, sequence).GetAwaiter().GetResult();
+                var start = FormHelper.StartCaptureAsync(rpc.Proxy, sequence).GetAwaiter().GetResult();
+                string mode = start.Mode;
                 Assert.AreEqual(requested, mode);
+                Assert.IsTrue(start.Ticket > 0, "Reserve the selection before rendering any text.");
+                // Simulate a lost reply and recovery through either API.
+                Assert.AreEqual(start, Start(sequence));
+                Assert.AreEqual(requested, FormHelper.ComparisonModeAsync(rpc.Proxy, sequence).GetAwaiter().GetResult());
                 var details = new ClipboardCapture(mode, notified, 0, ProbeHistory.Clock - notified);
                 ClipboardTrial.CaptureDetails(sequence, sample.Token,
                     details with { Mode = mode == "Classic" ? "Snapshot" : "Classic" });
                 Assert.AreEqual(-1.0, ClipboardTrial.Snapshot()[0].NotificationMs, "Ignore mismatched modes.");
                 int ticket = rpc.Proxy.PrepareText(sequence).WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
-                Assert.IsTrue(ticket > 0, "Reserve the selection before rendering any text.");
+                Assert.AreEqual(start.Ticket, ticket);
                 rpc.Proxy.ReportCaptureRetries(sequence, 1).WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
                 Assert.AreEqual(ClipboardMMHelper.SharedContent.Text, FormHelper.ReadContent(ref details, out var snapshot));
                 Assert.AreEqual(requested != "Classic", snapshot != null);
@@ -160,12 +167,27 @@ public sealed class ClipboardCaptureTests
                 Assert.AreEqual(-1.0, result.Details.ImageMs);
                 Assert.AreEqual(wire, ClipboardTextDecoder.Decode(SharedClipboard.Published!.Bytes));
                 Assert.AreEqual("Classic", rpc.Proxy.CaptureMode(sequence).WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult());
+                Assert.AreEqual(new ClipboardCaptureStart("Ignore", 0), Start(sequence));
             }
+
+            // A split comparison still reserves on the helper's second request.
+            var split = new ClipboardSample(++token, 1024, 1);
+            uint splitSequence = SharedClipboard.CopyTestText(split.Generate(), split, 0, null!, mode: "Queued");
+            Assert.AreEqual(new ClipboardCaptureStart("Queued", 0),
+                SharedClipboard.StartCapture(splitSequence, splitCapture: true));
+            int splitTicket = rpc.Proxy.PrepareText(splitSequence).WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
+            Assert.IsTrue(splitTicket > 0);
+            Assert.AreEqual(splitTicket, Start(splitSequence).Ticket);
+            Assert.IsNull(SharedClipboard.Published);
 
             var picture = new ClipboardSample(++token, 640 * 360, 3);
             using var original = ClipboardPicture.Generate(picture);
             using var imageOwner = new System.Windows.Forms.Form();
             uint seq = SharedClipboard.CopyTestImage(original, picture, 0, null!, owner: imageOwner.Handle);
+            Assert.AreEqual(new ClipboardCaptureStart("Ignore", 0), Start(splitSequence));
+            Assert.AreEqual(0, rpc.Proxy.BeginText(splitSequence, 1024, split.Token)
+                .WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult());
+            Assert.AreEqual(new ClipboardCaptureStart("Classic", 0), Start(seq));
             var imageDetails = new ClipboardCapture("Classic", ProbeHistory.Clock, 0, 0);
             Assert.IsFalse(ClipboardCapture.HasSnapshotMarker());
             Assert.AreEqual(ClipboardMMHelper.SharedContent.Image, FormHelper.ReadContent(ref imageDetails, out _));
@@ -180,27 +202,53 @@ public sealed class ClipboardCaptureTests
             Assert.AreEqual(-1.0, received.Details.BeginTextMs);
             Assert.IsTrue(SharedClipboard.Published!.Image);
 
-            // A regular screenshot does not carry a test token. CopyTestImage
-            // requests Classic, so it alone cannot exercise this path.
-            // Write from a separate app so the controller's process-owner
-            // echo guard does not treat our test fixture as a received item.
-            var writer = new System.Diagnostics.ProcessStartInfo(
-                Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"))
+            Assert.IsTrue(SharedClipboard.TryWritePlain(imageOwner.Handle, "Received item", seq, out uint own));
+            Assert.AreEqual(new ClipboardCaptureStart("Ignore", 0), Start(own));
+            Assert.AreEqual(new ClipboardCaptureStart("Ignore", 0), Start(0));
+
+            // Use a different owner process to exercise ordinary copies without
+            // changing the controller's guard against echoing received data.
+            static uint ExternalCopy(string command)
             {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                ArgumentList = { "-NoProfile", "-NonInteractive", "-STA", "-Command",
-                    "$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.Windows.Forms; " +
-                    "$b=[Drawing.Bitmap]::new(48,24); $b.SetPixel(4,7,[Drawing.Color]::Red); " +
-                    "[Windows.Forms.Clipboard]::SetImage($b); $b.Dispose()" },
-            };
-            using var external = System.Diagnostics.Process.Start(writer)!;
-            Assert.IsTrue(external.WaitForExit(15000));
-            Assert.AreEqual(0, external.ExitCode);
-            uint ordinary = SharedClipboard.GetClipboardSequenceNumber();
-            string selected = FormHelper.ComparisonModeAsync(rpc.Proxy, ordinary).GetAwaiter().GetResult();
-            Assert.AreEqual("Queued", selected);
-            var queued = new ClipboardCapture(selected, ProbeHistory.Clock);
+                var writer = new System.Diagnostics.ProcessStartInfo(
+                    Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"))
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    ArgumentList = { "-NoProfile", "-NonInteractive", "-STA", "-Command",
+                        "$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.Windows.Forms; " + command },
+                };
+                using var external = System.Diagnostics.Process.Start(writer)!;
+                // EmptyClipboard can synchronously notify our previous owner.
+                var timer = System.Diagnostics.Stopwatch.StartNew();
+                while (!external.WaitForExit(10))
+                {
+                    Application.DoEvents();
+                    Assert.IsTrue(timer.ElapsedMilliseconds < 10000, "External clipboard writer timed out.");
+                }
+                Assert.AreEqual(0, external.ExitCode);
+                return SharedClipboard.GetClipboardSequenceNumber();
+            }
+            uint plain = ExternalCopy("[Windows.Forms.Clipboard]::SetText('Ordinary copy')");
+            var textStart = Start(plain);
+            Assert.AreEqual("Queued", textStart.Mode);
+            Assert.IsTrue(textStart.Ticket > 0);
+            Assert.AreEqual(textStart, SharedClipboard.StartCapture(plain, splitCapture: true));
+            uint files = ExternalCopy(
+                "$d=[Windows.Forms.DataObject]::new(); " +
+                @"$d.SetData('FileDrop',$false,[string[]]@('C:\MWB-test\local-only.txt')); " +
+                "$d.SetData('UnicodeText',$false,'File preview'); [Windows.Forms.Clipboard]::SetDataObject($d,$true)");
+            Assert.IsTrue(ClipboardCaptureRecovery.Text && ClipboardCaptureRecovery.Files);
+            Assert.AreEqual(new ClipboardCaptureStart("Queued", 0), Start(files));
+            Assert.AreEqual(new ClipboardCaptureStart("Ignore", 0), Start(plain));
+            Assert.AreEqual(0, rpc.Proxy.BeginText(plain, 100, 0).WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult());
+
+            uint ordinary = ExternalCopy(
+                "$b=[Drawing.Bitmap]::new(48,24); $b.SetPixel(4,7,[Drawing.Color]::Red); " +
+                "[Windows.Forms.Clipboard]::SetImage($b); $b.Dispose()");
+            var selected = Start(ordinary);
+            Assert.AreEqual(new ClipboardCaptureStart("Queued", 0), selected);
+            var queued = new ClipboardCapture(selected.Mode, ProbeHistory.Clock);
             Assert.AreEqual(ClipboardMMHelper.SharedContent.Image, FormHelper.ReadContent(ref queued, out var source));
             Assert.IsNotNull(source);
             using var copy = FormHelper.ReadImage(ref queued, out double started);

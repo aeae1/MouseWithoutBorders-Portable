@@ -267,6 +267,65 @@ public sealed class ClipboardPlanTests
     }
 
     [TestMethod]
+    public void ClearTimingRepeatsEachTransitionForBothMethodsInEachDirection()
+    {
+        var steps = ClipboardPlan.ClearChecks();
+        var plan = ClipboardPlan.Create(steps);
+        Assert.AreEqual(ClipboardPlan.ClearTiming, plan.Kind);
+        Assert.IsTrue(plan.Both);
+        Assert.IsFalse(plan.Checkpointed || plan.Simulations);
+        Assert.AreEqual(82, plan.Total);
+        Assert.AreEqual(82, plan.Transfers);
+        var peer = ClipboardPlan.Decode(plan.Kind, plan.Options, plan.Size);
+        Assert.IsNotNull(peer);
+        CollectionAssert.AreEqual(steps, peer.Steps);
+        Assert.IsNull(ClipboardPlan.Decode(plan.Kind, 1, 0));
+        Assert.IsNull(ClipboardPlan.Decode(plan.Kind, 0, 128));
+        Assert.IsTrue(steps.All(s => s.Pattern == 1 && s.Mode == "Queued" && s.Route == "Auto" &&
+            s.Compression == "Fast" && !s.Unicode && s.ReplaceMs < 0));
+        var groups = new HashSet<int>();
+        for (int direction = 0; direction < 2; ++direction)
+        {
+            int start = direction * 41;
+            for (int i = start; i < start + 41; ++i)
+            {
+                Assert.AreEqual(direction == 1, plan.Reverse(i));
+                Assert.AreEqual(plan.Reverse(i), peer.Reverse(i));
+            }
+            Assert.AreEqual("Clear setup", steps[start].Phase);
+            Assert.AreEqual(128, steps[start].Characters);
+            Assert.IsTrue(groups.Add(steps[start].Group));
+            for (int repeat = 0; repeat < 5; ++repeat)
+            {
+                int first = start + 1 + repeat * 8;
+                bool splitFirst = steps[first].SplitCapture;
+                if (repeat > 0) Assert.AreNotEqual(steps[first - 8].SplitCapture, splitFirst);
+                if (direction > 0) Assert.AreNotEqual(steps[first - 41].SplitCapture, splitFirst);
+                var transitions = new HashSet<(int From, int To)>();
+                for (int i = first; i < first + 4; ++i)
+                {
+                    var sample = steps[i];
+                    Assert.AreEqual("Clear timing", sample.Phase);
+                    Assert.AreEqual(repeat + 1, sample.Repeat);
+                    Assert.AreEqual(splitFirst, sample.SplitCapture);
+                    Assert.IsTrue(groups.Add(sample.Group));
+                    Assert.AreEqual(sample with { SplitCapture = !splitFirst }, steps[i + 4]);
+                    Assert.AreEqual(steps[i - 1].Characters, steps[i + 3].Characters);
+                    transitions.Add((steps[i - 1].Characters, sample.Characters));
+                }
+                Assert.IsTrue(transitions.SetEquals([(128, 128), (128, 8_000_000),
+                    (8_000_000, 8_000_000), (8_000_000, 128)]));
+                Assert.AreEqual(128, steps[first + 7].Characters);
+            }
+        }
+        Assert.IsFalse(ClipboardPlan.Everything().Concat(ClipboardPlan.ImageChecks()).Any(s => groups.Contains(s.Group)));
+        steps[1] = steps[1] with { SplitCapture = !steps[1].SplitCapture };
+        Assert.ThrowsException<ArgumentException>(() => ClipboardPlan.Create(steps));
+        Assert.ThrowsException<ArgumentException>(() => ClipboardPlan.Create(steps[..^1]));
+        Assert.AreNotEqual(steps[1], plan.At(1));
+    }
+
+    [TestMethod]
     public void QuickAndCustomPlansEncodeOnlyPermittedOptionsAndBounds()
     {
         var quick = ClipboardPlan.Create(ClipboardBattery.Plan());
@@ -305,7 +364,7 @@ public sealed class ClipboardPlanTests
     {
         foreach (var (kind, options, size) in new[]
         {
-            (0, 0, 0), (8, 0, 0), (1, 1, 0), (2, 0, 128), (3, 0, 128), (3, 25, 128),
+            (0, 0, 0), (9, 0, 0), (1, 1, 0), (2, 0, 128), (3, 0, 128), (3, 25, 128),
             (3, 1, 127), (3, 1, ClipboardSample.MaxCharacters + 1), (3, 0x701, 128),
             (3, 0x801, 128), (3, 0x4001, 128), (3, 0x20001, 128), (3, -1, 128),
             (3, 0x501, 800 * 450 - 1), (3, 0x2601, 1920 * 1080), (3, 0x10301, 640 * 360),
@@ -316,7 +375,7 @@ public sealed class ClipboardPlanTests
         {
             [], [new(128), new(129)], Enumerable.Repeat(new Step(128), 25).ToArray(),
             [new(127)], [new(128, -1)], [new(128, 7)], [new(128, Route: "Unknown")],
-            [new(128, Unicode: true)], [new(128, Compression: "PNG")], [new(800 * 450, 5, Compression: "Fast")],
+            [new(128, SplitCapture: true)], [new(128, Unicode: true)], [new(128, Compression: "PNG")], [new(800 * 450, 5, Compression: "Fast")],
             [new(128, Compression: "Unknown")], [new(1920 * 1080, 5, Compression: "PNG")],
         })
             Assert.ThrowsException<ArgumentException>(() => ClipboardPlan.Create(steps));
@@ -347,6 +406,7 @@ public sealed class ClipboardPlanTests
         [
             12654, 2, 2, 9, 3, 8, 1, 125, 250, 4250, 2750, 1250, 375, 500, 3000, 2000, 1750, 625,
             29125, 875, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 25500, 1, 1, -1, 0, 0, 0, 2, 133, 0x1234,
+            -1, -1, -1, -1, -1, -1,
         ];
         Assert.AreEqual(expected.Length, ClipboardMeasurements.Count);
         var packed = ClipboardMeasurements.Pack(Measured);
@@ -473,7 +533,7 @@ public sealed class ClipboardPlanTests
         using var parser = new TextFieldParser(new StringReader(csv));
         parser.SetDelimiters(",");
         var headers = parser.ReadFields()!;
-        Assert.AreEqual(64, headers.Length);
+        Assert.AreEqual(75, headers.Length);
         int empty = Array.IndexOf(headers, "Empty ms");
         Assert.AreEqual("Memory MiB", headers[empty - 2]);
         Assert.AreEqual("Failure", headers[empty - 1]);

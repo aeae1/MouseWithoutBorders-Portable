@@ -301,13 +301,18 @@ namespace MouseWithoutBorders
                 helper.PackedText(sequence, Math.Abs(ticket), packed, capturedAt, now - start, now);
         }
 
-        internal static async System.Threading.Tasks.Task<string> ComparisonModeAsync(IClipboardHelper helper, uint sequence)
+        private static async Task<string> ReadModeAsync(string mode)
+        {
+            if (mode == "Deferred") await Task.Delay(3).ConfigureAwait(false);
+            return mode is "Snapshot" or "Deferred" or "Queued" or "Ignore" ? mode : "Classic";
+        }
+
+        internal static async Task<string> ComparisonModeAsync(IClipboardHelper helper, uint sequence)
         {
             try
             {
                 string mode = await helper.CaptureMode(sequence).WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false);
-                if (mode == "Deferred") await System.Threading.Tasks.Task.Delay(3).ConfigureAwait(false);
-                return mode is "Snapshot" or "Deferred" or "Queued" or "Ignore" ? mode : "Classic";
+                return await ReadModeAsync(mode).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -316,18 +321,37 @@ namespace MouseWithoutBorders
             }
         }
 
+        internal static async Task<ClipboardCaptureStart> StartCaptureAsync(IClipboardHelper helper, uint sequence)
+        {
+            try
+            {
+                var start = await helper.StartCapture(sequence).WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false);
+                return new(await ReadModeAsync(start.Mode).ConfigureAwait(false), start.Ticket);
+            }
+            catch (Exception ex)
+            {
+                // If the reply was lost after preparation, the normal
+                // PrepareText call recovers the same sequence's ticket.
+                Debug.WriteLine("Clipboard preflight unavailable: " + ex.GetType().Name);
+                return new(await ComparisonModeAsync(helper, sequence).ConfigureAwait(false), 0);
+            }
+        }
+
         // Return from the clipboard notification before waiting for the controller.
         // Its SetDataObject call may still be completing on the other process's STA.
         private async System.Threading.Tasks.Task ReadQueuedAsync(uint sequence, Core.ClipboardCapture details, double choiceAt)
         {
-            string mode = await ComparisonModeAsync(remoteClipboardHelper, sequence).ConfigureAwait(false);
-            if (mode == "Ignore") return;
+            var start = await StartCaptureAsync(remoteClipboardHelper, sequence).ConfigureAwait(false);
+            if (start.Mode == "Ignore") return;
             try
             {
                 _ = BeginInvoke((Action)(() =>
                 {
                     if (IsDisposed || Disposing || lastSequence != sequence) return;
-                    _ = ReadSelectionAsync(sequence, details with { Mode = mode, ModeMs = Core.ProbeHistory.Clock - choiceAt });
+                    _ = ReadSelectionAsync(sequence, details with
+                    {
+                        Mode = start.Mode, ModeMs = Core.ProbeHistory.Clock - choiceAt,
+                    }, start.Ticket);
                 }));
             }
             catch (InvalidOperationException) when (IsDisposed || Disposing || !IsHandleCreated) { }
@@ -364,12 +388,11 @@ namespace MouseWithoutBorders
             _ = ReadQueuedAsync(sequence, details, choiceAt);
         }
 
-        private async Task ReadSelectionAsync(uint sequence, Core.ClipboardCapture details)
+        private async Task ReadSelectionAsync(uint sequence, Core.ClipboardCapture details, int ticket)
         {
             bool Current() => !IsDisposed && !Disposing && lastSequence == sequence &&
                 sequence != 0 && sequence == Core.Clipboard.GetClipboardSequenceNumber();
 
-            int ticket = 0;
             bool rtf = false, html = false;
             int Attempt(int retry)
             {

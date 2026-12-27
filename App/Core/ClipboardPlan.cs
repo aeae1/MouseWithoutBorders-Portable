@@ -11,15 +11,17 @@ namespace MouseWithoutBorders.Core;
 // directions. The independent transfer ID is what rejects stale acknowledgements.
 internal sealed class ClipboardPlan
 {
-    internal const int Full = 1, Quick = 2, Custom = 3, Robust = 4, Endure = 5, All = 6, Images = 7;
+    internal const int Full = 1, Quick = 2, Custom = 3, Robust = 4, Endure = 5, All = 6, Images = 7, ClearTiming = 8;
     internal const int ImagePairs = 12;
     private const int RobustCount = 192 + ImagePairs * 2, EnduranceCount = 10_000;
+    private const int ClearRepeats = 5, ClearPerDirection = 1 + 2 * ClearRepeats * 4;
     internal readonly Step[] Steps;
     internal readonly int Kind;
     internal readonly int Options, Size;
-    internal bool Both => Kind is Full or Robust or Endure or All or Images;
+    internal bool Both => Kind is Full or Robust or Endure or All or Images or ClearTiming;
     internal bool Simulations => Kind is Full or Robust or All;
-    internal bool Checkpointed => Both;
+    // Restart timing runs from setup so each measured copy has the intended predecessor.
+    internal bool Checkpointed => Both && Kind != ClearTiming;
     internal int Transfers => Kind == Full ? 2 * Steps.Length : Steps.Length;
     internal int Total => Transfers + (Simulations ? 2 * ClipboardStress.Count : 0);
     internal Step At(int index) => Steps[index % Steps.Length];
@@ -29,6 +31,7 @@ internal sealed class ClipboardPlan
         // Everything contains the full schedule expanded in playback order.
         // Each later phase keeps the same direction as its standalone run.
         if (Kind == Full) return index >= Steps.Length;
+        if (Kind == ClearTiming) return index >= ClearPerDirection;
         if (Kind == All)
         {
             int performance = Steps.Length - RobustCount - EnduranceCount;
@@ -63,6 +66,7 @@ internal sealed class ClipboardPlan
             // send arbitrary step lists or unbounded counts to another PC.
             int kind = steps.Length switch
             {
+                2 * ClearPerDirection => ClearTiming,
                 RobustCount => Robust,
                 EnduranceCount => Endure,
                 > EnduranceCount => All,
@@ -78,7 +82,7 @@ internal sealed class ClipboardPlan
             throw new ArgumentException("Unsupported custom test.");
         var first = steps[0];
         int route = Array.IndexOf(ClipboardBattery.Routes, first.Route);
-        if (route < 0 || first.Unicode || first.Pattern is < 0 or > 6 ||
+        if (route < 0 || first.Unicode || first.SplitCapture || first.Pattern is < 0 or > 6 ||
             first.Compression is not ("Fast" or "Optimal" or "PNG") ||
             ((first.Pattern >= 3) != (first.Compression == "PNG")))
             throw new ArgumentException("Unsupported custom settings.");
@@ -102,6 +106,7 @@ internal sealed class ClipboardPlan
                 Endure => new(Endurance(), Endure),
                 All => new(Everything(), All),
                 Images => new(ImageChecks(), Images),
+                ClearTiming => new(ClearChecks(), ClearTiming),
                 _ => null,
             };
         if (kind != Custom || (options & ~0x137FF) != 0) return null;
@@ -197,6 +202,32 @@ internal sealed class ClipboardPlan
                 var sample = image with { Phase = "Images", Group = 3_000 + image.Pattern };
                 steps.Add(sample);
                 steps.Add(sample);
+            }
+        }
+        return steps.ToArray();
+    }
+
+    internal static Step[] ClearChecks()
+    {
+        // Start and end each cycle with a small clipboard. Each of the four
+        // old/new sizes occurs once, including large followed by large.
+        int[] sizes = [128, 8_000_000, 8_000_000, 128];
+        var steps = new List<Step>(2 * ClearPerDirection);
+        for (int direction = 0; direction < 2; ++direction)
+        {
+            int firstGroup = 4_000 + direction * (1 + ClearRepeats * sizes.Length);
+            steps.Add(new(128, Phase: "Clear setup", Group: firstGroup, Mode: "Queued"));
+            for (int repeat = 0; repeat < ClearRepeats; ++repeat)
+            {
+                // Compare identical samples and alternate which helper goes
+                // first. Reverse that order on the other PC for balance.
+                for (int pass = 0; pass < 2; ++pass)
+                {
+                    bool split = (direction + repeat + pass) % 2 == 0;
+                    for (int i = 0; i < sizes.Length; ++i)
+                        steps.Add(new(sizes[i], Phase: "Clear timing", Repeat: repeat + 1,
+                            Group: firstGroup + 1 + repeat * sizes.Length + i, Mode: "Queued", SplitCapture: split));
+                }
             }
         }
         return steps.ToArray();

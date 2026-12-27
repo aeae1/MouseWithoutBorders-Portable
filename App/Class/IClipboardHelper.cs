@@ -128,6 +128,12 @@ namespace MouseWithoutBorders
         public static implicit operator ByteArrayOrString(string str) => new ByteArrayOrString(str);
     }
 
+    // Local controller reply only. A positive ticket reserves exactly one
+    // text selection, independently of the mode used to read its formats.
+    [MessagePack.MessagePackObject]
+    public readonly record struct ClipboardCaptureStart(
+        [property: MessagePack.Key(0)] string Mode, [property: MessagePack.Key(1)] int Ticket);
+
     public interface IClipboardHelper
     {
         void SendLog(string log);
@@ -137,6 +143,7 @@ namespace MouseWithoutBorders
         void SendDragFiles(string[] fileNames);
         void CaptureRemoteDrag(int ticket, string[] paths);
 
+        Task<ClipboardCaptureStart> StartCapture(uint sequence);
         Task<int> PrepareText(uint sequence);
         Task ReportCaptureRetries(uint sequence, int retries);
         void AbandonText(uint sequence, int ticket, int stage);
@@ -190,6 +197,9 @@ namespace MouseWithoutBorders
         {
             SendDragFiles(new[] { fileName });
         }
+
+        public Task<ClipboardCaptureStart> StartCapture(uint sequence) =>
+            Task.FromResult(Clipboard.StartCapture(sequence, ClipboardRun.SplitCapture));
 
         public Task<int> PrepareText(uint sequence) => Task.FromResult(Clipboard.PrepareText(sequence));
 

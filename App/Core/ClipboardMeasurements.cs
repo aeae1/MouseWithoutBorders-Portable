@@ -8,7 +8,7 @@ namespace MouseWithoutBorders.Core;
 // The local recipe supplies labels and dimensions. Unknown fields fail closed.
 internal static class ClipboardMeasurements
 {
-    internal const int Count = 42;
+    internal const int Count = 48;
 
     // The test receipt fits one control message. The other word holds
     // the full duration in microseconds, including failed readbacks.
@@ -53,6 +53,8 @@ internal static class ClipboardMeasurements
             Time(t.ReplacementMs), t.ReplacedState == "In flight" ? 1 : t.ReplacedState == "Already ready" ? 2 : t.ReplacedState == "Before empty" ? 3 : 0,
             t.Validation == "Verified" ? 1 : 0, t.MemoryMiB, t.FailureCode, t.WriteRetries, t.VerifyRetries,
             t.CaptureRetries, t.GdiCount, t.SampleId,
+            Time(t.ClearQueuedMs), Time(t.ClearQueueMs), Time(t.ClearDispatchMs),
+            Time(t.ClearAttemptMs), Time(t.ClearRoundTripMs), t.ClearRetries,
         ];
     }
 
@@ -67,6 +69,7 @@ internal static class ClipboardMeasurements
             a[33] is < 0 or > 3 || a[34] != (failed ? 0 : 1) || a[35] > 1_048_576 ||
             a[36] != issue || (uint)a[37] > 10 || (uint)a[38] > 10 || a[41] != template.SampleId ||
             (uint)a[39] > 4 || a[40] > 65535 ||
+            !ClipboardClearTiming.Valid(a) ||
             Array.Exists(a, n => n < -1)) throw new InvalidOperationException("Malformed test result.");
         var details = new ClipboardCapture(template.Mode, -1, Ms(a[20]), Ms(a[21]), Ms(a[22]),
             Ms(a[23]), Ms(a[24]), Ms(a[25]), Ms(a[26]), Ms(a[27]), Ms(a[28]), Ms(a[29]), Ms(a[30]), Ms(a[31]));
@@ -81,6 +84,8 @@ internal static class ClipboardMeasurements
             VerifyMs = Ms(a[19]), Details = details, ReplacementMs = Ms(a[32]),
             ReplacedState = a[33] == 1 ? "In flight" : a[33] == 2 ? "Already ready" : a[33] == 3 ? "Before empty" : "",
             CaptureRetries = a[39], GdiCount = a[40],
+            ClearQueuedMs = Ms(a[42]), ClearQueueMs = Ms(a[43]), ClearDispatchMs = Ms(a[44]),
+            ClearAttemptMs = Ms(a[45]), ClearRoundTripMs = Ms(a[46]), ClearRetries = a[47],
             MemoryMiB = a[35], WriteRetries = a[37], VerifyRetries = a[38], FailureCode = issue, Failure = ClipboardIssue.Label(issue),
             Validation = failed ? "Failed" : "Verified", Status = failed ? "Failed" : "Received",
         };

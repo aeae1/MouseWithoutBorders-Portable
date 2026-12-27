@@ -22,6 +22,7 @@ internal sealed class ClipboardProtocol
     private sealed record Notice(int Id, int Test)
     {
         internal readonly TaskCompletionSource<bool> Cleared = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal double QueuedAt = -1, SendingAt = -1;
     }
     private Notice notice;
 
@@ -34,13 +35,24 @@ internal sealed class ClipboardProtocol
     internal bool Announce(LiteLink link, int id, int token, bool image)
     {
         if (!link.AcceptsCopies) return false;
-        Interlocked.Exchange(ref notice, new Notice(id, token))?.Cleared.TrySetResult(false);
+        var next = new Notice(id, token);
+        Interlocked.Exchange(ref notice, next)?.Cleared.TrySetResult(false);
+        if (token != 0) Volatile.Write(ref next.QueuedAt, ProbeHistory.Clock);
         if (token != 0 || !Ordered) return Post(link, Offer, id, token, image ? 1 : 0);
         long counter = link.Received.Copies.Local((uint)Common.MachineID).Counter;
         return Post(link, image ? ImageOffer : TextOffer, id, unchecked((int)counter), (int)(counter >> 32));
     }
 
     internal void Stop() => Interlocked.Exchange(ref notice, null)?.Cleared.TrySetResult(false);
+
+    // Called on the dedicated input writer just before the socket send.
+    // Bind to both IDs so a superseded offer cannot time its replacement.
+    internal void SendingOffer(MOUSEDATA data)
+    {
+        var pending = Volatile.Read(ref notice);
+        if (pending != null && pending.Test > 0 && pending.Id == data.X && pending.Test == data.Y)
+            Volatile.Write(ref pending.SendingAt, ProbeHistory.Clock);
+    }
 
     // Inline follows the announcement in the same byte stream. For a
     // different socket require confirmation before sending a payload.
@@ -98,7 +110,9 @@ internal sealed class ClipboardProtocol
         switch (data.dwFlags)
         {
             case Empty:
-                ClipboardTrial.Emptied(sent.Test);
+                if (sent.Test > 0)
+                    ClipboardTrial.Emptied(sent.Test, Volatile.Read(ref sent.QueuedAt), Volatile.Read(ref sent.SendingAt),
+                        data.Y, data.WheelDelta);
                 sent.Cleared.TrySetResult(true);
                 break;
             case Declined:

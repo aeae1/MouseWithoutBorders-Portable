@@ -14,7 +14,8 @@ internal static class ClipboardBattery
     internal static readonly string[] Compressions = ["Fast", "Optimal"];
 
     internal readonly record struct Step(int Characters, int Pattern = 1, string Route = "Auto", string Compression = "Fast",
-        string Phase = "Custom", int Repeat = 1, int Group = 0, string Mode = "Classic", int ReplaceMs = -1, bool Unicode = false);
+        string Phase = "Custom", int Repeat = 1, int Group = 0, string Mode = "Classic", int ReplaceMs = -1, bool Unicode = false,
+        bool SplitCapture = false);
 
     internal static Step Picture(int pattern) => pattern switch
     {
@@ -41,14 +42,15 @@ internal static class ClipboardBattery
 
     internal readonly record struct Summary(int Count, double Min, double Max, double Average, double P95);
 
-    private static (int, int, string, string, string, string, string, string, string, string, int) Key(ClipboardTrial t)
+    private static (int, int, string, string, string, string, string, string, string, string, int, int, bool) Key(ClipboardTrial t)
         => (t.Pattern, t.Characters, t.Route, t.Compression, t.Status, t.Direction, t.Mode,
-            t.Phase, t.Connection, t.FirstRoute, t.ReplaceAfterMs);
+            t.Phase, t.Connection, t.FirstRoute, t.ReplaceAfterMs, t.Phase == "Clear timing" ? t.PriorCharacters : -1, t.SplitCapture);
 
     // Use the nearest rank. Failed transfers never contribute to latency.
     private static Summary Summarize(IEnumerable<ClipboardTrial> trials)
     {
-        var values = trials.Where(t => t.Milliseconds >= 0 && t.Validation != "Failed" && t.FailureCode == 0)
+        var values = trials.Where(t => t.Phase == "Clear timing" ? ClipboardReport.MeasuredClear(t) :
+                t.Milliseconds >= 0 && t.Validation != "Failed" && t.FailureCode == 0)
             .Select(t => t.Milliseconds).Order().ToArray();
         return values.Length == 0 ? default : new Summary(values.Length, values[0], values[^1], values.Average(),
             values[(int)Math.Ceiling(values.Length * .95) - 1]);
@@ -67,14 +69,21 @@ internal static class ClipboardBattery
 
     internal static string Csv(ClipboardTrial[] rows)
     {
-        static string Ms(double value) => value < 0 ? "" : value.ToString("0.###", CultureInfo.InvariantCulture);
+        static string Ms(double value) => !double.IsFinite(value) || value < 0 ? "" : value.ToString("0.###", CultureInfo.InvariantCulture);
+        // A clear can be acknowledged before capture completes. Negative
+        // differences are measurements, while missing endpoints stay blank.
+        static string AfterCapture(ClipboardTrial t) =>
+            t.Pattern < 3 && t.CaptureMs >= 0 && t.EmptyMs >= 0 && double.IsFinite(t.CaptureMs) && double.IsFinite(t.EmptyMs)
+                ? (t.EmptyMs - t.CaptureMs).ToString("0.###", CultureInfo.InvariantCulture) : "";
         var text = new StringBuilder();
         text.AppendLine("Test ID,Pattern,Size,Unit,Packed bytes,Route,Compression,Status," +
             "Direction,Step,Phase,Group,Repeat,Sample ID,Read mode,Connection,Validation,Verify ms,Write retries,Verify retries," +
             "Local write ms,Notification ms,Sequence ms,Choose mode ms,Snapshot ms,File check ms,Text check ms,Image check ms," +
             "Plain read ms,RTF read ms,HTML read ms,Image read ms,Assemble ms,Begin RPC ms,After capture to empty ms,Empty to ready ms," +
             "Ping ms,Jitter ms,Queue ms,Recent input,First route,Replacement target ms,Actual replacement ms,First state,Simulation ms,Capture retries,Sender GDI objects,Memory MiB,Failure," +
-            "Empty ms,Capture ms,IPC ms,Compress ms,Connect ms,Send ms,Receive ms,Decode ms,Write ms,Ready ms,Completed repeats,Min ms,Max ms,Average ms,P95 ms");
+            "Empty ms,Capture ms,IPC ms,Compress ms,Connect ms,Send ms,Receive ms,Decode ms,Write ms,Ready ms,Completed repeats,Min ms,Max ms,Average ms,P95 ms," +
+            "Prior characters,Capture path,Clear queued ms,Notify to queue ms,Clear queue ms,Clear dispatch ms,Clear attempt ms," +
+            "Clear round trip ms,Clear ack ms,Notify to empty ms,Clear retries");
         var groups = rows.GroupBy(Key).ToDictionary(g => g.Key, g => Summarize(g));
         foreach (var t in rows.Reverse())
         {
@@ -91,7 +100,7 @@ internal static class ClipboardBattery
                 simulated ? "" : t.VerifyRetries.ToString(CultureInfo.InvariantCulture),
                 Ms(t.LocalWriteMs), Ms(t.NotificationMs), Ms(d.SequenceMs), Ms(d.ModeMs), Ms(d.SnapshotMs), Ms(d.FileDropMs),
                 Ms(d.TextProbeMs), Ms(d.ImageProbeMs), Ms(d.PlainMs), Ms(d.RtfMs), Ms(d.HtmlMs), Ms(d.ImageMs), Ms(d.AssembleMs),
-                Ms(d.BeginTextMs), t.CaptureMs >= 0 && t.Pattern < 3 ? Ms(t.EmptyMs - t.CaptureMs) : "",
+                Ms(d.BeginTextMs), AfterCapture(t),
                 t.EmptyMs < 0 ? "" : Ms(t.Milliseconds - t.EmptyMs), Ms(t.Ping), Ms(t.Jitter), Ms(t.QueueMs),
                 simulated ? "" : t.InputActive ? "Yes" : "No", Field(t.FirstRoute), Ms(t.ReplaceAfterMs), Ms(t.ReplacementMs),
                 Field(t.ReplacedState), Ms(t.SimulationMs),
@@ -102,7 +111,12 @@ internal static class ClipboardBattery
                 Ms(t.SendMs), Ms(t.ReceiveMs), Ms(t.DecodeMs), Ms(t.WriteMs), Ms(t.Milliseconds),
                 stats.Count.ToString(CultureInfo.InvariantCulture), stats.Count == 0 ? "" : Ms(stats.Min),
                 stats.Count == 0 ? "" : Ms(stats.Max), stats.Count == 0 ? "" : Ms(stats.Average),
-                stats.Count == 0 ? "" : Ms(stats.P95)));
+                stats.Count == 0 ? "" : Ms(stats.P95),
+                simulated || t.PriorCharacters < 0 ? "" : t.PriorCharacters.ToString(CultureInfo.InvariantCulture),
+                !simulated && t.Phase == "Clear timing" ? (t.SplitCapture ? "Split" : "Combined") : "",
+                Ms(t.ClearQueuedMs), Ms(t.NotifyToQueueMs), Ms(t.ClearQueueMs), Ms(t.ClearDispatchMs),
+                Ms(t.ClearAttemptMs), Ms(t.ClearRoundTripMs), Ms(t.ClearAckMs), Ms(t.NotifyToEmptyMs),
+                simulated || t.ClearRetries < 0 ? "" : t.ClearRetries.ToString(CultureInfo.InvariantCulture)));
         }
         return text.ToString();
     }

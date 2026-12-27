@@ -497,6 +497,8 @@ internal sealed class LiteLink
             if (packet.Type == PackageType.Keyboard || (packet.Type == PackageType.Mouse && !InputQueue.Move(packet)))
                 outgoing.Track(packet);
         }
+        if (packet.Type == PackageType.Hi && packet.Md.dwFlags == ClipboardProtocol.Offer && packet.Md.Y > 0)
+            protocol.SendingOffer(packet.Md);
         owner.TcpSend(tcp, packet);
         if (InputQueue.Move(packet)) Interlocked.Exchange(ref Received.LastMotionSent, -now);
     }

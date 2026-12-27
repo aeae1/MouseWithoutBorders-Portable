@@ -187,7 +187,10 @@ public sealed class ClipboardProtocolTests
         var copy = new SharedClipboard.CopyData([1, 2, 3], false) { Id = 11, Test = sample.Token };
         ClipboardTrial.Start(sample, ProbeHistory.Clock, true);
         Assert.IsTrue(link.Announce(copy.Id, sample.Token, false));
-        Control(ClipboardProtocol.Empty, copy.Id);
+        protocol.SendingOffer(new MOUSEDATA { dwFlags = ClipboardProtocol.Offer, X = copy.Id, Y = sample.Token });
+        var measurement = ClipboardClearTiming.Response(100, 100.125, 100.375, 0);
+        Control(ClipboardProtocol.Empty, copy.Id, measurement.Dispatch, measurement.Attempt);
+        Control(ClipboardProtocol.Empty, copy.Id); // A duplicate cannot replace the first timing.
         Assert.IsTrue(protocol.WaitForEmpty(copy));
         Assert.IsFalse(protocol.WaitForEmpty(declined));
         ClipboardTrial.Prepared(copy, "Inline", ProbeHistory.Clock, 1, 2);
@@ -201,6 +204,11 @@ public sealed class ClipboardProtocolTests
         var received = ClipboardTrial.Snapshot().Single();
         Assert.AreEqual("Received by Peer", received.Status);
         Assert.IsTrue(received.EmptyMs >= 0);
+        Assert.IsTrue(received.ClearQueuedMs >= 0 && received.ClearQueueMs >= 0 && received.ClearRoundTripMs >= 0);
+        Assert.AreEqual(received.EmptyMs, received.ClearQueuedMs + received.ClearQueueMs + received.ClearRoundTripMs, .001);
+        Assert.AreEqual(.125, received.ClearDispatchMs);
+        Assert.AreEqual(.25, received.ClearAttemptMs);
+        Assert.AreEqual(0, received.ClearRetries);
         Assert.AreEqual(1.25, received.ReceiveMs);
         Assert.AreEqual(2.5, received.DecodeMs);
         Assert.AreEqual(3.75, received.WriteMs);
@@ -342,7 +350,8 @@ public sealed class ClipboardProtocolTests
             var packed = SharedClipboard.CompressText("TXT" + text + SharedClipboard.TEXT_TYPE_SEP, true);
             SharedClipboard.ArmIncomingTest(link.Peer, sample, 0, SharedClipboard.GetClipboardSequenceNumber());
             Control(ClipboardProtocol.Offer, 2, sample.Token, 0);
-            Expect(ClipboardProtocol.Empty, 2);
+            var clear = Expect(ClipboardProtocol.Empty, 2);
+            Assert.IsTrue(clear.Y >= 0 && clear.WheelDelta > 0);
             Assert.IsFalse(WindowsClipboard.ContainsText());
             SharedClipboard.Incoming(link.Peer, 2, packed, false, "Inline", 1);
             Expect(ClipboardProtocol.Read, 2);
@@ -554,7 +563,7 @@ public sealed class ClipboardProtocolTests
                 report[j] = packet.Y;
                 report[j + 1] = packet.WheelDelta;
             }
-            Assert.AreEqual(cue.WheelDelta, report[^1]);
+            Assert.AreEqual(cue.WheelDelta, report[41]);
             control(ClipboardRun.Ack, id, row, 0);
         }
         WaitUntil(() => !ClipboardRun.Active, "Send completion");
@@ -640,7 +649,7 @@ public sealed class ClipboardProtocolTests
         report[37] = verified.Y >> 16 & 15;
         report[38] = verified.Y >> 20 & 15;
         Assert.AreEqual(sample, WindowsClipboard.GetText());
-        report[^1] = sampleId;
+        report[41] = sampleId;
         for (int j = 0; j < report.Length; j += 2)
             control(ClipboardRun.Row + j / 2, Run, report[j], report[j + 1]);
         Assert.AreEqual(0, Expect(ClipboardRun.Ack).Y);
@@ -685,7 +694,7 @@ public sealed class ClipboardProtocolTests
         report[36] = ClipboardIssue.Mismatch;
         report[37] = mismatch.Y >> 16 & 15;
         report[38] = 0;
-        report[^1] = damaged;
+        report[41] = damaged;
         for (int j = 0; j < report.Length; j += 2)
             control(ClipboardRun.Row + j / 2, Damaged, report[j], report[j + 1]);
         Assert.AreEqual(0, Expect(ClipboardRun.Ack).Y);
@@ -695,6 +704,55 @@ public sealed class ClipboardProtocolTests
         Assert.AreEqual("Failed", bad.Validation);
         Assert.IsTrue(bad.Milliseconds >= 0);
         StringAssert.Contains(ClipboardRun.StopDetail, "Verification failed");
+
+        // Exercise the exact menu recipe and real local clipboard against
+        // a scripted peer. Setup uses the combined call, then row 2 uses
+        // the original two calls. Confirm an early ACK survives capture.
+        ClipboardRun.Start(ClipboardPlan.ClearChecks());
+        int timingId = Expect(ClipboardRun.Request).X;
+        control(ClipboardRun.Accept, timingId, local, 0);
+        Assert.AreEqual(ClipboardPlan.ClearTiming << 24, Expect(ClipboardRun.Config).Y);
+        control(ClipboardRun.Go, timingId, 82, 0);
+        var protocol = (ClipboardProtocol)typeof(LiteLink).GetField("protocol",
+            BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(link)!;
+        for (int row = 0; row < 2; row++)
+        {
+            var cue = Expect(ClipboardRun.Cue);
+            control(ClipboardRun.Armed, timingId, row, 0);
+            WaitUntil(() => ClipboardSample.TryParse(WindowsClipboard.GetText(), out var s) &&
+                s.Token == cue.WheelDelta, "Clear timing text");
+            double notifiedAt = ProbeHistory.Clock;
+            uint selection = SharedClipboard.GetClipboardSequenceNumber();
+            var helper = new ClipboardHelper();
+            var start = helper.StartCapture(selection).GetAwaiter().GetResult();
+            Assert.AreEqual("Queued", start.Mode);
+            Assert.AreEqual(row == 0, start.Ticket > 0);
+            if (row == 1) Assert.IsTrue(helper.PrepareText(selection).GetAwaiter().GetResult() > 0);
+            var offer = Expect(ClipboardProtocol.Offer);
+            Assert.AreEqual(cue.WheelDelta, offer.Y);
+            protocol.SendingOffer(offer);
+            var reply = ClipboardClearTiming.Response(100, 100, 100, 0);
+            control(ClipboardProtocol.Empty, offer.X, reply.Dispatch, reply.Attempt);
+            FormHelper.SendCapturedText(helper, selection, FormHelper.GetClipboardText(),
+                new ClipboardCapture("Queued", notifiedAt));
+            ClipboardTrial.Sent(SharedClipboard.Published!, link, "Inline", 0, 1);
+            control(ClipboardProtocol.Read, offer.X, 1000, 2000);
+            control(ClipboardProtocol.Ready, offer.X, 128, 1000);
+            control(ClipboardRun.Verified, timingId, row, 750);
+            for (int j = 0; j < report.Length; j += 2) Expect(ClipboardRun.Row + j / 2);
+            var saved = ClipboardTrial.Find(ClipboardPlan.RowId(timingId, row));
+            Assert.AreEqual(row == 0 ? -1 : 128, saved.PriorCharacters);
+            Assert.AreEqual(row == 1, saved.SplitCapture);
+            Assert.AreEqual(row == 1, ClipboardReport.MeasuredClear(saved));
+            Assert.IsTrue(saved.EmptyMs <= saved.CaptureMs && saved.NotifyToQueueMs >= 0);
+            control(ClipboardRun.Ack, timingId, row, 0);
+        }
+        Expect(ClipboardRun.Cue);
+        ClipboardRun.Cancel();
+        Expect(ClipboardRun.Stop);
+        WaitUntil(() => !ClipboardRun.Active, "Stopping the clear timing test");
+        Assert.IsFalse(ClipboardRun.SplitCapture || ClipboardRun.CanResume);
+
         const int Closing = Run + 2;
         control(ClipboardRun.Request, Closing, local, Remote);
         Expect(ClipboardRun.Accept);

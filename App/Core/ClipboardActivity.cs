@@ -104,6 +104,17 @@ internal sealed record ClipboardTrial(int Token, int Characters, int Pattern, in
     internal bool Pending => Deadline > 0;
     internal string Compression { get; init; } = "Fast";
     internal double EmptyMs { get; init; } = -1;
+    internal int PriorCharacters { get; init; } = -1;
+    internal bool SplitCapture { get; init; }
+    internal double ClearQueuedMs { get; init; } = -1;
+    internal double ClearQueueMs { get; init; } = -1;
+    internal double ClearDispatchMs { get; init; } = -1;
+    internal double ClearAttemptMs { get; init; } = -1;
+    internal double ClearRoundTripMs { get; init; } = -1;
+    internal int ClearRetries { get; init; } = -1;
+    internal double NotifyToQueueMs => ClipboardClearTiming.Elapsed(NotificationMs, ClearQueuedMs);
+    internal double NotifyToEmptyMs => ClipboardClearTiming.Elapsed(NotificationMs, EmptyMs);
+    internal double ClearAckMs => ClipboardClearTiming.Elapsed(ClearQueuedMs, EmptyMs);
     internal double CaptureMs { get; init; } = -1;
     internal double IpcMs { get; init; } = -1;
     internal double CompressMs { get; init; } = -1;
@@ -253,10 +264,11 @@ internal sealed record ClipboardTrial(int Token, int Characters, int Pattern, in
         ClipboardActivity.Record(route, "Sent", copy.Bytes.Length, ProbeHistory.Clock - sendMs - connectMs);
     }
 
-    internal static void Emptied(int token)
+    internal static void Emptied(int token, double queued, double sent, int dispatch, int attempt)
     {
         double now = ProbeHistory.Clock;
-        Update(token, t => t with { EmptyMs = now - t.Started });
+        Update(token, t => t.EmptyMs < 0 ?
+            ClipboardClearTiming.Record(t, t.Started, queued, sent, now, dispatch, attempt) : t);
     }
 
     internal static void ReadTimes(int token, double receiveMs, double decodeMs) =>

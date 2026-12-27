@@ -18,7 +18,7 @@ namespace MouseWithoutBorders.Core;
 // reader only dispatches to the form, never waits on clipboard work.
 internal static class ClipboardRun
 {
-    internal const int Hello = 0x43540700, Request = Hello + 1, Accept = Hello + 2,
+    internal const int Hello = 0x43540800, Request = Hello + 1, Accept = Hello + 2,
         Config = Hello + 3, Go = Hello + 4, Cue = Hello + 5, Armed = Hello + 6,
         Verified = Hello + 7, Ack = Hello + 8, Stop = Hello + 9, Final = Hello + 10, Skip = Hello + 11,
         Row = Hello + 16, Simulation = Row + ClipboardMeasurements.Count / 2, Last = Simulation + 47;
@@ -38,6 +38,10 @@ internal static class ClipboardRun
     private static LiteLink partner;
     private static double seen, sent;
     private static Session session;
+    // The helper can read this on an IPC thread. Only the current, locally
+    // authorized synthetic sequence may opt into the two-call comparison.
+    private static volatile bool splitCapture;
+    internal static bool SplitCapture => splitCapture;
     internal static string Role { get; private set; } = "";
     internal static string StopDetail { get; private set; } = "";
     private sealed record Checkpoint(int Seed, int Kind, int Next, bool Starter, ID Peer, int OtherNonce,
@@ -156,6 +160,7 @@ internal static class ClipboardRun
         }
         finally
         {
+            splitCapture = false;
             await run.FinalSave();
             run.Dispose();
             if (session == run) session = null;
@@ -251,6 +256,7 @@ internal static class ClipboardRun
         private Step Step => plan.At(index);
         private string Direction => plan.Reverse(index) ? "B to A" : "A to B";
         private int seed = id, startAt, failures, consecutive, skipped;
+        private int previousVerifiedSize = -1;
         private ClipboardAutosave backup;
         private Task<bool> checkpointWrite;
         private Stage stage = Stage.Pairing;
@@ -309,6 +315,8 @@ internal static class ClipboardRun
         {
             Token = Key, SampleId = Sample.Token, Row = index + 1, Phase = Step.Phase,
             Group = Step.Group, Repeat = Step.Repeat, Direction = Direction, Mode = Step.Mode,
+            PriorCharacters = Step.Phase == "Clear timing" ? previousVerifiedSize : -1,
+            SplitCapture = Step.SplitCapture,
             Compression = Step.Compression, ReplaceAfterMs = Step.ReplaceMs,
             FirstRoute = Step.ReplaceMs >= 0 ? Step.Route : "", ReplacedState = priorState,
             ReplacementMs = replaceElapsed, Ping = Link.Rtt, Jitter = Link.Jitter, QueueMs = Link.Delay,
@@ -441,8 +449,16 @@ internal static class ClipboardRun
                 replaceElapsed = -1;
                 Sending = initiator != plan.Reverse(index);
                 Status = $"{Direction}   ·   {Step.Phase}   ·   {ClipboardBattery.Patterns[Step.Pattern]}   ·   {Step.Characters:N0}   ·   Repeat {Step.Repeat}   ·   {(ProbeHistory.Clock - start) / 1000:N0} s";
-                if (Sending) await SendSample();
+                if (Sending)
+                {
+                    splitCapture = Step.SplitCapture;
+                    try { await SendSample(); }
+                    finally { splitCapture = false; }
+                }
                 else await ReceiveSample();
+                // Only a verified transfer establishes the next comparison's
+                // prior size. A skipped copy may have left either PC empty.
+                previousVerifiedSize = skipped == 0 ? Sample.Characters : -1;
                 Sending = Receiving = false;
                 Progress = index + 1;
                 if (skipped > 0) { failures++; consecutive++; } else consecutive = 0;

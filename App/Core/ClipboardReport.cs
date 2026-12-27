@@ -51,13 +51,17 @@ internal static class ClipboardReport
         {
             int pass = g.Count(Verified), failed = g.Count(Failed);
             report.Append(Invariant($"{g.Key}  {pass} verified, {failed} failed, {g.Count() - pass - failed} unverified."));
-            var ready = g.Where(Verified).Select(t => t.Milliseconds).Order().ToArray();
+            var ready = g.Where(t => t.Phase == "Clear timing" ? MeasuredClear(t) :
+                t.Phase != "Clear setup" && Verified(t)).Select(t => t.Milliseconds).Order().ToArray();
             if (ready.Length > 0)
                 report.Append($" Ready ms median {Typical(Median(ready))}, p95 {Typical(P95(ready))}, max {Typical(ready[^1])}.");
             // Count retry work even if the final readback failed. One row can
             // have retries at both stages, possibly more than once at each.
             report.Append(Invariant($" Retries (total/affected rows) write {g.Sum(t => (long)t.WriteRetries)}/{g.Count(t => t.WriteRetries > 0)}, verify {g.Sum(t => (long)t.VerifyRetries)}/{g.Count(t => t.VerifyRetries > 0)}."));
             report.Append(Invariant($" Capture retries {g.Sum(t => (long)t.CaptureRetries)}/{g.Count(t => t.CaptureRetries > 0)}."));
+            var clears = g.Where(t => t.Phase == "Clear timing" && t.ClearRetries >= 0).ToArray();
+            if (clears.Length > 0)
+                report.Append(Invariant($" Clear retries {clears.Sum(t => (long)t.ClearRetries)}/{clears.Count(t => t.ClearRetries > 0)}."));
             var memory = g.Select(t => t.MemoryMiB).Where(m => m >= 0).ToArray();
             if (memory.Length > 0)
                 report.Append(Invariant($" Sender working set (MiB) first {memory[^1]}, last {memory[0]}, peak {memory.Max()}."));
@@ -118,6 +122,13 @@ internal static class ClipboardReport
             report.AppendLine($"Ping {Ms(t.Ping)}  Jitter {Ms(t.Jitter)}  Queue {Ms(t.QueueMs)}  Recent input {(t.InputActive ? "yes" : "no")}");
         }
 
+        var diagnostics = copies.Where(t => t.Phase is "Clear setup" or "Clear timing").ToArray();
+        if (diagnostics.Length > 0)
+        {
+            AppendClearTiming(report, diagnostics);
+            copies = copies.Where(t => t.Phase is not ("Clear setup" or "Clear timing")).ToArray();
+            if (copies.Length == 0) return report.ToString().TrimEnd();
+        }
         report.AppendLine("Time and size statistics use verified transfers only. Times in ms. A dash means unavailable.");
         report.AppendLine("Each direction shows verified/attempts, Ready median/p95, Empty median, Notify median.");
         report.AppendLine("Phase, size (chars or pixels), route, read mode, compression, packed bytes (median) | A to B | B to A");
@@ -152,6 +163,59 @@ internal static class ClipboardReport
             report.AppendLine(line);
         }
         return report.ToString().TrimEnd();
+    }
+
+    // Keep every stage on the same sample set. A failed transfer, an unknown
+    // previous clipboard or an incomplete receipt must not bias one stage.
+    internal static bool MeasuredClear(ClipboardTrial t)
+    {
+        static bool Known(double ms) => double.IsFinite(ms) && ms >= 0;
+        return Verified(t) && t.PriorCharacters >= 0 && t.ClearRetries >= 0 &&
+            Known(t.NotificationMs) && Known(t.ClearQueuedMs) && Known(t.EmptyMs) &&
+            Known(t.NotifyToQueueMs) && Known(t.ClearQueueMs) && Known(t.ClearDispatchMs) &&
+            Known(t.ClearAttemptMs) && Known(t.ClearRoundTripMs) && Known(t.ClearAckMs) && Known(t.NotifyToEmptyMs);
+    }
+
+    private static void AppendClearTiming(StringBuilder report, ClipboardTrial[] rows)
+    {
+        var trials = rows.Where(t => t.Phase == "Clear timing").ToArray();
+        int measured = trials.Count(MeasuredClear), missing = trials.Length - measured;
+        int unverified = trials.Count(t => !Verified(t)), unknown = trials.Count(t => Verified(t) && t.PriorCharacters < 0);
+        report.AppendLine(Invariant($"Clear timing  {measured}/{trials.Length} measured, {missing} missing ({unverified} unverified, {unknown} prior unknown, {missing - unverified - unknown} incomplete). {rows.Length - trials.Length} setup copies excluded."));
+        if (trials.Length == 0) return;
+        report.AppendLine("Old→new characters, measured/attempts. 8M = 8,000,000. Split uses two helper calls. Combined uses one.");
+        report.AppendLine("Times in ms, median/p95. Notify, Queued, Empty and Ready start at copy. Empty is confirmation of the remote clear.");
+        report.AppendLine("Queue→ack includes queue wait and round trip. The round trip includes receiver dispatch and clear attempts.");
+        static string Size(int n) => n == 8_000_000 ? "8M" : n.ToString(CultureInfo.InvariantCulture);
+        var groups = trials.Where(t => t.PriorCharacters >= 0)
+            .GroupBy(t => (Direction: Direction(t.Direction), t.PriorCharacters, t.Characters, t.SplitCapture))
+            .OrderBy(g => g.Key.Direction, StringComparer.Ordinal).ThenBy(g => g.Key.PriorCharacters)
+            .ThenBy(g => g.Key.Characters).ThenByDescending(g => g.Key.SplitCapture);
+        foreach (var group in groups)
+        {
+            var good = group.Where(MeasuredClear).ToArray();
+            string Times(Func<ClipboardTrial, double> value)
+            {
+                var sorted = good.Select(value).Order().ToArray();
+                return $"{Ms(Median(sorted))}/{Ms(P95(sorted))}";
+            }
+            var (direction, prior, next, split) = group.Key;
+            string line = Invariant($"{direction} {Size(prior)}→{Size(next)} {(split ? "Split" : "Combined")} {good.Length}/{group.Count()}");
+            if (good.Length > 0)
+            {
+                line += $"  Notify {Times(t => t.NotificationMs)}  Queued {Times(t => t.ClearQueuedMs)}  Empty {Times(t => t.EmptyMs)}" +
+                    $"  Notify→Empty {Times(t => t.NotifyToEmptyMs)}  Ready {Times(t => t.Milliseconds)}" +
+                    Invariant($"  Clear retries {good.Sum(t => (long)t.ClearRetries)}/{good.Count(t => t.ClearRetries > 0)}") + Environment.NewLine +
+                    $"  Notify→queue {Times(t => t.NotifyToQueueMs)}  Queue wait {Times(t => t.ClearQueueMs)}  Round trip {Times(t => t.ClearRoundTripMs)}" +
+                    $"  Dispatch {Times(t => t.ClearDispatchMs)}  Attempts {Times(t => t.ClearAttemptMs)}  Queue→ack {Times(t => t.ClearAckMs)}";
+            }
+            if (report.Length + line.Length > MaxLength - 86)
+            {
+                report.AppendLine("Additional groups omitted. Export CSV retains the individual results.");
+                break;
+            }
+            report.AppendLine(line);
+        }
     }
 
     private static string GroupLine(string label, IEnumerable<ClipboardTrial> group)
@@ -204,7 +268,8 @@ internal static class ClipboardReport
     private static string Phase(ClipboardTrial t) =>
         t.Phase is "Warmup" or "Capture" or "Crossover" or "Connection" or "Compression" or
             "Large text" or "Images" or "Rapid copy" or "Final check" or "Custom" or "Quick" or "Robustness" or "Endurance" or
-            "Image stress" or "Unmarked" or "Burst" or "Boundary" or "Alternating" or "Unicode"
+            "Image stress" or "Unmarked" or "Burst" or "Boundary" or "Alternating" or "Unicode" or
+            "Clear setup" or "Clear timing"
             ? t.Phase : "Other";
 
     private static string Mode(ClipboardTrial t) =>
