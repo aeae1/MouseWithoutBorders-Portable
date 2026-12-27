@@ -1310,12 +1310,13 @@ namespace MouseWithoutBorders.Class
             }
 
             int errCount = 0;
+            var reader = new TcpDragReader(currentTcp);
 
             while (true)
             {
                 try
                 {
-                    DATA package = TcpReceiveData(currentTcp, out int receivedCount);
+                    DATA package = reader.Read(out int receivedCount);
                     remoteID = package.Src;
 
                     if (package.Type == PackageType.Error)
@@ -1540,7 +1541,7 @@ namespace MouseWithoutBorders.Class
                             }
                             else
                             {
-                                Receiver.ProcessPackage(package, currentTcp);
+                                Receiver.ProcessPackage(package, currentTcp, reader);
                             }
                         }
                     }

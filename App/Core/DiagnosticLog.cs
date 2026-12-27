@@ -96,6 +96,7 @@ internal static class DiagnosticLog
                 : "UDP probe loss unavailable";
             report.AppendLine($"  {loss}    UDP moves {link.UdpSent:N0} sent, {link.UdpReceived:N0} received");
             var peer = link.Received;
+            report.AppendLine($"  TCP drag receive    {Interlocked.Read(ref peer.DragCombined):N0} moves combined    Peak delivery {peer.DragDelivery.Read(tick)} ms (60 s)");
             string sent = FrmMatrix.LastMovement(Interlocked.Read(ref peer.LastMotionSent), tick);
             string received = FrmMatrix.LastMovement(Interlocked.Read(ref peer.LastMotionReceived), tick);
             report.AppendLine($"  Last move sent {sent}    Received {received}    TCP fallbacks {link.Fallbacks:N0}");

@@ -68,7 +68,7 @@ public sealed class ConnectionActivityTests
     {
         var log = new ConnectionActivity();
         using var socket = new TcpSk(true, null, SocketStatus.Connected, "LAPTOP") { MachineId = 12 };
-        var counters = new PacketWindow { UdpSent = 14, UdpReceived = 22, DisabledPositions = 2 };
+        var counters = new PacketWindow { UdpSent = 14, UdpReceived = 22, DisabledPositions = 2, DragCombined = 27 };
         var link = new LiteLink(null, socket, counters, 3);
         var samples = (ProbeHistory)typeof(LiteLink).GetField("timing", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(link)!;
         double now = ProbeHistory.Clock;
@@ -81,7 +81,7 @@ public sealed class ConnectionActivityTests
         DiagnosticLog.AppendNetwork(report, [link], log.Snapshot(), automaticUdp: true, relative: false);
         string text = report.ToString();
         foreach (var fact in new[] { "LAPTOP", "Reconnects 3", "P95", "P99", "Queue", "TCP fallbacks",
-            "UDP moves 14 sent, 22 received", "2 disabled", "Last move sent none", "UDP probe loss unavailable",
+            "UDP moves 14 sent, 22 received", "2 disabled", "TCP drag receive    27 moves combined", "Peak delivery", "Last move sent none", "UDP probe loss unavailable",
             "OFFLINE", "Cannot resolve address (×2)" })
             StringAssert.Contains(text, fact);
         Assert.AreEqual(1, log.Transitions().Length);

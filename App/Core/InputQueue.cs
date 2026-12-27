@@ -151,6 +151,31 @@ internal sealed class PacketWindow
     // Each PC can select a different primary socket for this peer.
     internal long UdpSent, UdpReceived;
     internal readonly MotionOrder Motion = new();
+    internal readonly QueuePeaks DragDelivery = new();
+    internal long DragCombined;
+    internal bool DragMoved;
+
+    // Called under Gate. Deliver the first move after a press normally.
+    internal bool CanCombineDrag(object stream) =>
+        DragMoved && Held.OwnedBy(stream) && Held.LeftDown && !Drag.Capturing;
+
+    // Record every sequence number in the shared duplicate window, including
+    // positions superseded in this burst. A duplicate must never replace a
+    // usable position, even if it is the last frame in the batch.
+    internal DATA AcceptLatest(DATA first, ReadOnlySpan<DATA> following)
+    {
+        DATA latest = Accept(first.Id, true) ? first : null;
+        int combined = 0;
+        foreach (var move in following)
+        {
+            if (!Accept(move.Id, true)) continue;
+            if (latest != null) combined++;
+            latest = move;
+        }
+        if (combined != 0) Interlocked.Add(ref DragCombined, combined);
+        return latest;
+    }
+
     // Positive stamps are UDP, negative stamps are TCP, zero means no movement yet.
     internal long LastMotionSent, LastMotionReceived, DisabledPositions;
     internal readonly object Gate = new();

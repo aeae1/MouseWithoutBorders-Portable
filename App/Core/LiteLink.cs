@@ -181,11 +181,31 @@ internal sealed class LiteLink
         }
     }
 
-    internal void Receive(DATA packet)
+    internal void Receive(DATA packet, TcpDragReader reader = null)
     {
+        ReadOnlySpan<DATA> following = default;
+        if (reader != null && TcpDragReader.AbsoluteMove(packet) && packet.Src == Peer && packet.Des == Common.MachineID)
+        {
+            bool ready;
+            lock (Received.Gate) ready = Alive && Received.CanCombineDrag(tcp);
+            // Socket reads must never hold the input gate used by disconnect and UDP.
+            if (ready) following = reader.TakeFollowing(packet);
+        }
+
         lock (Received.Gate)
         {
-            if (!Alive || !Received.Accept(packet.Id, true)) return;
+            if (!Alive) return;
+            if (!following.IsEmpty && !Received.CanCombineDrag(tcp))
+            {
+                // The standby stream changed the held state during read-ahead.
+                // Dispatch the original sequence under the normal ordering rules.
+                Receive(packet);
+                foreach (var next in following) Receive(next);
+                return;
+            }
+            packet = Received.AcceptLatest(packet, following);
+            if (packet == null) return;
+            Received.DragMoved = false;
             long now = Environment.TickCount64;
             if (packet.Type is PackageType.Mouse or PackageType.Keyboard &&
                 packet.Des != Common.MachineID && packet.Des != ID.ALL) return;
@@ -209,7 +229,11 @@ internal sealed class LiteLink
             }
             if (packet.Type == PackageType.ByeBye) Release();
             if (InputQueue.Move(packet)) Interlocked.Exchange(ref Received.LastMotionReceived, -now);
+            Received.DragMoved = Received.Held.LeftDown && TcpDragReader.AbsoluteMove(packet);
+            double start = Received.DragMoved ? ProbeHistory.Clock : 0;
             Receiver.Deliver(packet, tcp);
+            if (Received.DragMoved)
+                Received.DragDelivery.Record(Environment.TickCount64, (int)Math.Round(ProbeHistory.Clock - start));
             if (followed && Alive) DeliverMotion(position);
         }
     }

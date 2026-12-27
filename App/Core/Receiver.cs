@@ -57,7 +57,7 @@ internal static class Receiver
 
     private static System.Drawing.Point lastXY;
 
-    internal static void ProcessPackage(DATA package, TcpSk tcp)
+    internal static void ProcessPackage(DATA package, TcpSk tcp, TcpDragReader reader = null)
     {
         if (!PreProcess(package))
         {
@@ -68,7 +68,7 @@ internal static class Receiver
         if (package.Type == PackageType.Hi) { link.Control(package); return; }
         if (LiteLink.Barrier(package.Type))
         {
-            link.Receive(package);
+            link.Receive(package, reader);
             return;
         }
         if (package.Type is not PackageType.ClipboardText and not PackageType.ClipboardImage and not PackageType.ClipboardDataEnd
