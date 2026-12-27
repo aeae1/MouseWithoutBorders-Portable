@@ -92,6 +92,27 @@ public sealed class ClipboardMemoryTests
     });
 
     [TestMethod]
+    public Task PaddedDibRowsPreserveOrientationAndColour() => OnDesktop(owner =>
+    {
+        foreach (int width in new[] { 5, 6, 7, 8 })
+        {
+            using var image = new Bitmap(width, 3);
+            for (int y = 0; y < image.Height; y++)
+                for (int x = 0; x < width; x++)
+                    image.SetPixel(x, y, Color.FromArgb(17 + x, 3 + y, 200 - x * y));
+            uint sequence = Write(owner, image);
+            Assert.IsTrue(IsClipboardFormatAvailable(8));
+            Assert.IsTrue(IsClipboardFormatAvailable(2));
+            using var copy = SharedClipboard.ReadBitmap(sequence);
+            Assert.IsNotNull(copy);
+            Assert.AreEqual(image.Size, copy.Size);
+            for (int y = 0; y < image.Height; y++)
+                for (int x = 0; x < width; x++)
+                    Assert.AreEqual(image.GetPixel(x, y).ToArgb(), copy.GetPixel(x, y).ToArgb());
+        }
+    });
+
+    [TestMethod]
     public Task BusyBitmapCanOnlyBeRetriedForItsOriginalSelection() => OnDesktop(owner =>
     {
         var sample = new ClipboardSample(327, 640 * 360, 3);
