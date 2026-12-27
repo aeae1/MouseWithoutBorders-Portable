@@ -70,14 +70,19 @@ internal static partial class Clipboard
                 if (PlainTextNative.SetClipboardData(PlainTextNative.UnicodeText, memory) == IntPtr.Zero)
                     throw new ExternalException("Clipboard text could not be set.");
                 memory = IntPtr.Zero; // Windows owns the HGLOBAL from here on.
-                written = GetClipboardSequenceNumber();
-                if (written == 0) throw new ExternalException("Clipboard sequence unavailable after write.");
-                return true;
             }
             finally
             {
                 if (!CloseClipboard()) throw new ExternalException("Clipboard could not be closed.");
             }
+            // Closing a Unicode selection can add synthesized Windows text
+            // formats. A number captured before CloseClipboard can be stale.
+            // Only accept the final number if this exact window still owns
+            // the selection across a stable observation.
+            uint final = GetClipboardSequenceNumber();
+            if (final == 0 || GetClipboardOwner() != owner || final != GetClipboardSequenceNumber()) return false;
+            written = final;
+            return true;
         }
         finally
         {
