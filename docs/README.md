@@ -4,15 +4,15 @@ The `main` branch contains a portable Windows build of Mouse Without Borders der
 
 ## Current stable release
 
-**[Portable 1.3.0](RELEASE_1.3.0.md)** speeds up file transfers during remote input and makes cancellation and cleanup easier to follow. The Windows x64 EXE includes .NET 10 and the clipboard helper.
+**[Portable 1.4.0](RELEASE_1.4.0.md)** introduces opt-in discovery, confirmed pairing and a shared layout. Update all PCs together. The Windows x64 EXE includes .NET 10 and the clipboard helper.
 
 - [Setup, screenshots and downloads](../README.md)
-- [Transfer speed](RELEASE_1.3.0.md#transfer-speed) · [Cancellation](RELEASE_1.3.0.md#cancellation-and-recovery) · [Transfer tests](RELEASE_1.2.9.md#transfer-tests) · [Upgrading](RELEASE_1.3.0.md#upgrading)
+- [Transfer speed](RELEASE_1.3.0.md#transfer-speed) · [Cancellation](RELEASE_1.3.0.md#cancellation-and-recovery) · [Transfer tests](RELEASE_1.2.9.md#transfer-tests) · [Upgrading](RELEASE_1.4.0.md#upgrading)
 - [Clipboard tests](RELEASE_1.2.8.md#clipboard-tests) · [Text limits](RELEASE_1.2.8.md#text-limits)
 - [Adding an IP mapping](RELEASE_1.2.7.md#adding-a-mapping)
 - [Network readings](RELEASE_1.2.6.md#reading-the-network-tab)
 - [File transfers and recovery](FILE_TRANSFERS.md) · [Undo a clear](FILE_TRANSFERS.md#undo-a-clear)
-- [Previous stable release](RELEASE_1.2.9.md) · [Old clipboard copies](RELEASE_1.2.5.md#old-clipboard-copies)
+- [Previous stable release](RELEASE_1.3.0.md) · [Old clipboard copies](RELEASE_1.2.5.md#old-clipboard-copies)
 - [Development guide](DEVELOPMENT.md) and [upstream tracking](UPSTREAM_SYNC.md)
 - [Original 1.0 extraction notes](EXTRACTION_HISTORY.md) and [1.1.1 release notes](RELEASE_1.1.1.md)
 
@@ -71,16 +71,9 @@ The rest of this page records earlier development work. Use the guides above for
 
 ### Friendlier shared keys
 
-Upstream PowerToys MWB requires at least 16 characters and its generator produces characters in a repeating lowercase / uppercase / digit / symbol class sequence. This fork intentionally changes that UX:
+Generated keys are 12 characters drawn from `abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789`. The generator uses `RandomNumberGenerator` and retries until a key contains an uppercase letter, a lowercase letter and a digit. Their positions vary.
 
-- users may type their own key;
-- minimum accepted length is 4 characters;
-- short custom keys are allowed even though they are easier to guess;
-- generated keys are 12 characters long, providing about 59.5 bits of entropy from this 31-character alphabet;
-- generated characters come from `abcdefghjkmnpqrstuvwxyz23456789` to avoid ambiguous characters and keyboard-layout-hostile punctuation;
-- every generated position is selected independently with `RandomNumberGenerator` instead of following a character-class formula.
-
-The underlying encryption remains the modern PowerToys-era implementation: AES-256 keys are derived using PBKDF2-SHA512 and encrypted connections use fresh random salt/IV material. A short human-chosen secret is still less resistant to guessing; the fork simply lets the user make that tradeoff.
+Users may type a case-sensitive key of 4 to 22 characters. A short or simple key triggers an inline hint. Group data connections derive AES-256 keys using PBKDF2-SHA512 with fresh per-connection salt and IV material. Version 1.4.0 includes the group credential in the derivation. Read the [pairing and membership guide](RELEASE_1.4.0.md) before upgrading.
 
 ### Application and tray icons
 

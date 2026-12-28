@@ -1,4 +1,5 @@
 // Licensed under the MIT license.
+using System.Drawing;
 using System.Text.Json;
 using System.Windows.Forms;
 using Microsoft.PowerToys.Settings.UI.Library;
@@ -112,6 +113,15 @@ public sealed class B1SetupTests
         internal T Find<T>(string name) where T : Control => (T)Controls.Find(name, true).Single();
     }
 
+    private static void Preview(OfflineWindow window, string name)
+    {
+        if (Environment.GetEnvironmentVariable("MWB_SETTINGS_PREVIEWS") is not string dir || dir.Length == 0) return;
+        Application.DoEvents();
+        using var bitmap = new Bitmap(window.Width, window.Height);
+        window.DrawToBitmap(bitmap, new Rectangle(Point.Empty, bitmap.Size));
+        bitmap.Save(Path.Combine(dir, "pairing-" + name + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+    }
+
     private static void WithWindow(SetupView initial, Action<OfflineWindow> run)
     {
         var original = Setting.Values;
@@ -148,6 +158,7 @@ public sealed class B1SetupTests
         WithWindow(Solo, form =>
         {
             var key = form.Find<TextBox>("textBoxEnc");
+            Preview(form, "solo");
             var apply = form.Find<Button>("buttonOK");
             Assert.IsFalse(key.Visible);
             Assert.AreNotEqual('\0', key.PasswordChar);
@@ -161,6 +172,7 @@ public sealed class B1SetupTests
             Assert.IsFalse(apply.Enabled);
             StringAssert.Contains(form.Find<Label>("keyStatus").Text, "at least 4");
             key.Text = "1234";
+            Preview(form, "custom");
             Assert.IsTrue(apply.Enabled);
             StringAssert.Contains(form.Find<Label>("keyStatus").Text, "Easy to guess");
             Assert.IsFalse(form.Find<Button>("find").Enabled);
@@ -200,6 +212,7 @@ public sealed class B1SetupTests
             Assert.IsTrue(Button("buttonOK").Enabled);
             Button("undoChanges").PerformClick();
             form.Setup.Refresh(Group with { LockedBy = "net" });
+            Preview(form, "locked");
             Assert.IsFalse(Button("tileAction1").Enabled);
             Assert.IsFalse(Button("tileAction0").Enabled);
             Assert.IsFalse(form.Find<CheckBox>("checkBoxTwoRow").Enabled);
@@ -231,6 +244,7 @@ public sealed class B1SetupTests
                 Results = [new("laptop", Guid.NewGuid(), until, false, false), new("work", Guid.NewGuid(), until, true, false)],
             };
             form.Setup.Refresh(results);
+            Preview(form, "found");
             Assert.IsFalse(form.Find<Label>("visibility").Visible);
             StringAssert.Contains(form.Find<Label>("included").Text, "net");
             StringAssert.Contains(form.Find<Label>("groupHelp").Text, "Leave group");
@@ -241,6 +255,7 @@ public sealed class B1SetupTests
                 Results = [results.Results[1]],
             };
             form.Setup.Refresh(comparing);
+            Preview(form, "comparison");
             Assert.AreEqual("012 345", form.Find<Label>("compareDigits").Text);
             Assert.IsTrue(form.Find<Button>("confirm").Enabled);
             Assert.IsTrue(form.Find<Button>("reject").Enabled);

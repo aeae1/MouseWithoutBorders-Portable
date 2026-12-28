@@ -2,11 +2,11 @@
 // Licensed under the MIT license.
 #if PORTABLE_SINGLE_FILE
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Windows.Forms;
-using System.Collections.Generic;
 using MouseWithoutBorders.Class;
 using MouseWithoutBorders.Core;
 
@@ -45,6 +45,9 @@ internal partial class FrmMatrix
         {
             changed |= machines[i].StatusClient != client[i] || machines[i].StatusServer != server[i];
             machines[i].SetConnectionStatus(client[i], server[i]);
+            // Connection changes used to disable an editable field. The B1
+            // labels are read-only even when a peer is disconnected.
+            machines[i].NameEditor.Enabled = machines[i].MachineEnabled;
         }
         if (changed) matrixSurface?.Invalidate();
         return mismatched;
@@ -77,14 +80,10 @@ internal partial class FrmMatrix
             AccessibleName = "Computer layout";
             AccessibleDescription = "Drag monitors to arrange computers. Use arrow keys to select a monitor and Control plus arrow keys to move it. Escape cancels a drag.";
             TabStop = true;
-            // The legacy GroupBox is transparent. Resolve the actual background
-            // instead of making the buffered surface repaint its ancestors.
-            Control background = owner.groupBoxMachineMatrix;
-            while (background.BackColor.A != 255 && background.Parent != null) background = background.Parent;
-            BackColor = background.BackColor.A == 255 ? background.BackColor : SystemColors.Control;
+            BackColor = SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(248, 247, 245);
             Font = owner.groupBoxMachineMatrix.Font;
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
-                ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+                ControlStyles.Opaque | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
             foreach (var machine in order)
             {
                 machine.NameEditor.Dock = DockStyle.None;
@@ -148,6 +147,7 @@ internal partial class FrmMatrix
                 m.NameEditor.Bounds = NameBounds(slots[i], m);
                 m.NameEditor.TabIndex = i * 2;
                 m.NameEditor.Visible = !dragging;
+                m.NameEditor.Enabled = m.MachineEnabled;
                 m.NameEditor.BackColor = SystemInformation.HighContrast ? SystemColors.Control :
                     pending ? Color.FromArgb(255, 242, 225) : m.LocalHost ? Color.FromArgb(230, 246, 237) : SystemColors.Control;
                 action.Bounds = new Rectangle(slots[i].Left, slots[i].Bottom - ActionHeight, slots[i].Width, ActionHeight);
@@ -164,6 +164,9 @@ internal partial class FrmMatrix
 
         protected override void OnPaint(PaintEventArgs e)
         {
+            // The same opaque buffer owns the entire drag frame, including
+            // the areas vacated by the native edit and button windows.
+            e.Graphics.Clear(BackColor);
             base.OnPaint(e);
             for (int i = 0; i < slots.Length; i++)
             {
@@ -267,7 +270,18 @@ internal partial class FrmMatrix
             var threshold = new Rectangle(start.X - SystemInformation.DragSize.Width / 2,
                 start.Y - SystemInformation.DragSize.Height / 2, SystemInformation.DragSize.Width, SystemInformation.DragSize.Height);
             if (!dragging && threshold.Contains(pointer)) return;
-            if (!dragging) { selected = -1; dragging = true; PlaceEditors(); }
+            bool firstFrame = !dragging;
+            if (firstFrame)
+            {
+                selected = -1;
+                dragging = true;
+                owner.toolTip.Hide(this);
+                foreach (var machine in order)
+                {
+                    machine.NameEditor.Visible = false;
+                    actions[machine].Visible = false;
+                }
+            }
             // A target must be entered decisively, avoiding flip-flop at its boundary.
             for (int i = 0; i < slots.Length; i++)
             {
@@ -280,7 +294,10 @@ internal partial class FrmMatrix
                     break;
                 }
             }
-            Invalidate(); // Let Windows combine pending paints; never force a repaint per mouse event.
+            Invalidate();
+            // Flush the transition from child windows to owner drawing once.
+            // Leave subsequent mouse moves coalesced by the message queue.
+            if (firstFrame) Update();
         }
 
         protected override void OnMouseUp(MouseEventArgs e)

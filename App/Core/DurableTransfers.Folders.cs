@@ -32,12 +32,16 @@ internal static partial class DurableTransfers
 
     private static void EnsureDeclared(TransferJob job, CancellationToken token)
     {
+        if (!job.MatchesDevice(SetupController.Current?.Book))
+            throw new InvalidDataException("The original PC could not be verified. Cancel this transfer and drag the items again.");
         if (job.Protocol != 2) throw new InvalidDataException("This unfinished transfer belongs to an older release. Cancel it and drag the items again.");
         TransferJob[] jobs; TransferGroup[] groups;
         lock (Sync)
         {
             if (job.Declared) return;
             jobs = journal.Jobs.Where(j => j.Sending && j.Offer == job.Offer && SamePeer(j.Peer, job.Peer)).ToArray();
+            if (jobs.Any(j => !j.MatchesDevice(SetupController.Current?.Book)))
+                throw new InvalidDataException("The original PC could not be verified. Start a new transfer.");
             if (jobs.Any(j => j.Declaring)) throw new IOException("Waiting for the receiver to confirm the file list.");
             var groupIds = jobs.Select(j => j.GroupId).ToHashSet();
             groups = journal.Groups.Where(g => g.Sending && groupIds.Contains(g.Id)).ToArray();
@@ -126,6 +130,7 @@ internal static partial class DurableTransfers
                 var newJobs = files.Select(f =>
                 {
                     var j = WireJob(f); j.Sending = false; j.Peer = peer; j.Offer = message.Offer; j.Declared = true;
+                    j.PeerDevice = SetupController.Current?.Book.Desk.ByName(peer)?.Device ?? Guid.Empty;
                     j.State = j.Skipped ? "Skipped" : j.NeedsSourceScan ? "Error" : "Waiting";
                     if (f.GroupId == null) j.FolderIdentity = destination.Identity;
                     j.Folder = f.GroupId == null ? drop.Folder : Path.GetDirectoryName(f.RelativePath == "" ? created.Single(g => g.Id == f.GroupId).Folder

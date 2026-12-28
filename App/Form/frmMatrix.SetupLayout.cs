@@ -117,7 +117,7 @@ internal partial class FrmMatrix
             label.Font = font ?? sheet.Font;
             label.ForeColor = color ?? Muted;
             int width = Math.Max(1, end - x);
-            int height = label.SetMessage(text, width, View);
+            int height = label.SetMessage(text, width, View, previousNames, Draft.Other);
             Place(label, x, y, width, height);
             y += height;
         }
@@ -413,7 +413,6 @@ internal partial class FrmMatrix
             Rule("layoutRule");
             bool simple = !Draft.Multiple && !Draft.Leaving && View.Comparison == null;
             int indent = simple ? StepNumber(3) : left;
-            form.checkBoxTwoRow.Text = "Two rows";
             form.checkBoxTwoRow.Checked = Draft.TwoRows;
             form.matrixOneRow = !Draft.TwoRows;
             form.checkBoxTwoRow.Enabled = CanMove;
@@ -433,7 +432,7 @@ internal partial class FrmMatrix
             else
             {
                 string help = Draft.Leaving ? "Choose Undo under this computer to cancel." :
-                    Draft.Multiple ? "Drag the tiles or select two to swap. Click Apply to update all connected PCs." :
+                    Draft.Multiple ? "Drag the tiles or select two to swap. Click Apply to update the group." :
                     "Once paired, arrange the tiles and click Apply on either PC.";
                 Hint("layoutHelp", help, indent, right);
             }
@@ -455,6 +454,8 @@ internal partial class FrmMatrix
             int actions = Draft.Multiple || Draft.Leaving ? 2 * surface.Font.Height : 0;
             int fields = form.machines[0].NameEditor.PreferredHeight + surface.Font.Height + 4 + actions;
             int art = Math.Min(Width / 5, line * (Draft.TwoRows ? 5 : 8));
+            if (!Draft.TwoRows && !expanded && !View.ShowResults && View.Comparison == null)
+                art = Math.Clamp(viewport.ClientSize.Height - y - fields - gap - 2, Math.Min(6 * line, art), art);
             int height = Draft.TwoRows ? 2 * (art + fields) + gap : art + fields;
             surface.TabIndex = used.Count;
             surface.Visible = true;
@@ -489,12 +490,17 @@ internal partial class FrmMatrix
         private sealed class SetupHint : Label
         {
             private const TextFormatFlags Flags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine |
-                TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis;
+                TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter;
             private readonly List<(string Text, Rectangle Bounds, bool Name)> words = new();
 
-            internal int SetMessage(string message, int width, SetupView view)
+            private int WordWidth(string text) => TextRenderer.MeasureText(text, Font, new Size(int.MaxValue, int.MaxValue),
+                TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width;
+
+            internal int SetMessage(string message, int width, SetupView view, string[] previousNames, string target)
             {
                 var names = new HashSet<string>(view.Slots, StringComparer.Ordinal);
+                names.UnionWith(previousNames);
+                if (SetupDesk.ValidName(target)) names.Add(target);
                 names.UnionWith(view.AlreadyIncluded);
                 names.UnionWith(view.Results.Select(r => r.Name));
                 if (view.Comparison != null) names.Add(view.Comparison.Name);
@@ -510,8 +516,8 @@ internal partial class FrmMatrix
                     var clean = word.TrimEnd('.', ',', '?', '!');
                     bool name = names.Contains(clean);
                     string text = name ? clean : word;
-                    int span = TextRenderer.MeasureText(text, Font, Size.Empty, Flags).Width + (name ? 2 * space : 0);
-                    int tail = name && clean.Length < word.Length ? TextRenderer.MeasureText(word[clean.Length..], Font, Size.Empty, Flags).Width : 0;
+                    int span = WordWidth(text) + (name ? 2 * space : 0);
+                    int tail = name && clean.Length < word.Length ? WordWidth(word[clean.Length..]) : 0;
                     if (x > 0 && x + span + tail > width) { x = 0; top += row; }
                     span = Math.Max(1, Math.Min(span, width - tail));
                     words.Add((text, new Rectangle(x, top, span, row), name));
@@ -537,7 +543,11 @@ internal partial class FrmMatrix
                         e.Graphics.FillRectangle(SystemBrushes.Window, box);
                         e.Graphics.DrawRectangle(border, box.Left, box.Top + 1, box.Width - 1, box.Height - 3);
                     }
-                    TextRenderer.DrawText(e.Graphics, text, Font, box,
+                    // GDI reserves the ellipsis width even for a measured word
+                    // when a tight layout is painted into a bitmap. Wrap here
+                    // once and clip only at the outer edge of the sentence.
+                    var bounds = name ? box : new Rectangle(box.X, box.Y, ClientSize.Width - box.X, box.Height);
+                    TextRenderer.DrawText(e.Graphics, text, Font, bounds,
                         name ? SystemColors.WindowText : ForeColor, name ? Flags | TextFormatFlags.HorizontalCenter : Flags);
                 }
             }

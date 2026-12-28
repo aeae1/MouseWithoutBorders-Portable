@@ -26,7 +26,8 @@ internal sealed class SetupDiscovery : IDisposable
     private readonly TcpListener invitations;
     private readonly CancellationTokenSource lifetime;
     private readonly CancellationToken stopped;
-    private readonly CancellationTokenRegistration close;
+    private readonly Task responding;
+    private readonly TaskCompletionSource closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Lan[] adapters;
     private readonly SetupOffer self;
     private int accepting, disposed;
@@ -71,8 +72,7 @@ internal sealed class SetupDiscovery : IDisposable
             lifetime = CancellationTokenSource.CreateLinkedTokenSource(ct);
             stopped = lifetime.Token;
             lifetime.CancelAfter(LifetimeMs);
-            close = stopped.Register(CloseSockets);
-            _ = RespondAsync();
+            responding = RespondAsync();
         }
         catch
         {
@@ -92,9 +92,12 @@ internal sealed class SetupDiscovery : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+        // Cancellation can run an I/O continuation inline. Always close both
+        // sockets here, even if that continuation was first to call Dispose.
         lifetime.Cancel();
-        close.Dispose();
+        CloseSockets();
         lifetime.Dispose();
+        closed.TrySetResult();
     }
 
     private async Task RespondAsync()
@@ -177,7 +180,14 @@ internal sealed class SetupDiscovery : IDisposable
         {
             throw new OperationCanceledException("Visibility ended.", ex, linked.Token);
         }
-        finally { Dispose(); }
+        finally
+        {
+            Dispose();
+            // A new offer can immediately reuse the discovery port. Wait for
+            // any concurrent disposal and outstanding UDP read to finish.
+            await closed.Task.ConfigureAwait(false);
+            await responding.ConfigureAwait(false);
+        }
     }
 
     internal static async Task<TcpClient> ConnectAsync(SetupOffer offer, CancellationToken ct)
@@ -263,7 +273,7 @@ internal sealed class SetupDiscovery : IDisposable
     private static bool IgnoreDatagram(SocketException ex) =>
         ex.SocketErrorCode is SocketError.MessageSize or SocketError.ConnectionReset or SocketError.ConnectionRefused;
 
-    private static Lan[] LocalNetworks()
+    internal static Lan[] LocalNetworks()
     {
         var found = new List<Lan>();
         foreach (NetworkInterface nic in NetworkInterface.GetAllNetworkInterfaces())

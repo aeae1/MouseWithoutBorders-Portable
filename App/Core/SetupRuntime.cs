@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
+using System.Net.NetworkInformation;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -83,7 +84,7 @@ internal sealed partial class SetupController
     {
         Encryption.MyKey = next.Key;
         Encryption.GeneratedKey = false;
-        Encryption.MagicNumber = Encryption.Get24BitHash(next.Key);
+        Encryption.MagicNumber = Encryption.Get24BitHash(Current.WireKey);
         MachineStuff.MachineMatrix = null;
     }
 
@@ -116,7 +117,8 @@ internal sealed partial class SetupController
                     if (Common.DesMachineID != Common.MachineID) MachineStuff.SwitchToMultipleMode(false, true);
                     RefreshMachines(Current.Book);
                     SocketStuff.InvalidKeyFound = SocketStuff.InvalidKeyFoundOnClientSocket = false;
-                    Common.ReopenSockets(true);
+                    if (WinAPI.IsMyDesktopActive() && Common.CurrentProcess.SessionId == NativeMethods.WTSGetActiveConsoleSessionId())
+                        Common.ReopenSockets(true);
                 }
                 catch (Exception error) { Logger.Log(error); }
             }));
@@ -128,9 +130,11 @@ internal sealed partial class SetupController
     {
         if (address.AddressFamily != AddressFamily.InterNetwork || IPAddress.IsLoopback(address) ||
             address.GetAddressBytes()[0] is 0 or >= 224) return false;
-        List<IPAddress> check = [address];
-        SocketStuff.FilterSubnets(check, "Machine Setup");
-        return check.Count == 1;
+        // The old subnet preference can be disabled. Group management is
+        // intentionally narrower, even if data sockets permit routed traffic.
+        try { return SetupDiscovery.LocalNetworks().Any(lan => lan.Accepts(address, lan.Index)); }
+        catch (Exception error) when (error is NetworkInformationException or SocketException or IOException or NotSupportedException)
+        { return false; }
     }
 
     private static async Task<TcpClient> DialAsync(DeskPeer peer, CancellationToken ct)

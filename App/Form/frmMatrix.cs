@@ -61,14 +61,17 @@ namespace MouseWithoutBorders
             Activated += (_, _) => toolTip.Active = true;
             labelExitMM.Text = "Exit the application, Ctrl+Alt+Shift+:";
             textBoxMachineName2IP.Text = Setting.Values.Name2IP;
-            FormClosing += (_, args) => { if (formShown && !SaveIpMappings()) args.Cancel = true; };
+            FormClosing += (_, args) =>
+            {
+                if (args.CloseReason == CloseReason.UserClosing && Setup?.Saving == true) args.Cancel = true;
+                else if (formShown && !SaveIpMappings()) args.Cancel = true;
+            };
         }
 
         private void ButtonCancel_Click(object sender, EventArgs e)
         {
-            buttonCancel.Enabled = false;
             Close();
-            Common.MatrixForm = null;
+            if (IsDisposed) Common.MatrixForm = null;
         }
 
         private async void ButtonOK_Click(object sender, EventArgs e)

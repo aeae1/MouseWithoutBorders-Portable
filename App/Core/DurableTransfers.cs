@@ -77,6 +77,7 @@ internal static partial class DurableTransfers
 
     internal static void AddOffer(int offer, string peer, string[] paths, CancellationToken requestToken = default)
     {
+        var target = SetupController.Current?.Book.Desk.ByName(peer)?.Device ?? Guid.Empty;
         using var preparation = BeginPreparation(offer, peer, true);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(preparation.Token, requestToken);
         var token = cancellation.Token;
@@ -100,6 +101,9 @@ internal static partial class DurableTransfers
                 CompactHistory();
                 if (stopping || journal.Jobs.Count(j => !j.Terminal) + added.Length > TransferFolders.MaxEntries || journal.Jobs.Count + added.Length > 8192)
                     throw new IOException("Transfer list capacity reached. Clear finished entries, or finish/cancel unfinished items first.");
+                foreach (var job in added) job.PeerDevice = target;
+                if (added.Any(j => !j.MatchesDevice(SetupController.Current?.Book)))
+                    throw new InvalidDataException("The destination PC changed. Start a new transfer.");
                 AppendQueue(added);
                 // Reject an oversize list before we create recoverable jobs.
                 declaration = EncodeDeclaration(offer, added, manifest.Groups);
@@ -757,7 +761,8 @@ internal static partial class DurableTransfers
                 var results = ApplyPeerActions(peer, message.Ids, message.Action, message.Error);
                 TransferWire.Write(output, new TransferMessage { Op = "Ok", Results = results }); return;
             }
-            lock (Sync) job = journal.Jobs.FirstOrDefault(j => j.Id == message.Id && SamePeer(j.Peer, peer));
+            lock (Sync) job = journal.Jobs.FirstOrDefault(j => j.Id == message.Id && SamePeer(j.Peer, peer)
+                && j.MatchesDevice(SetupController.Current?.Book));
             if (job == null)
             {
                 TransferReceipt receipt;

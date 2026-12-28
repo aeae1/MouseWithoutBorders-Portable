@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest/download/MouseWithoutBorders.exe"><strong>Download MouseWithoutBorders.exe for Windows x64</strong></a><br>
-  Version 1.3.0 · One EXE · .NET 10 included<br>
+  Version 1.4.0 · One EXE · .NET 10 included<br>
   <a href="#getting-started">Setup</a> ·
   <a href="#everyday-use">Everyday use</a> ·
   <a href="#updating">Updating</a> ·
@@ -21,7 +21,7 @@
 
 <p align="center">
   <a href="docs/images/machine-setup.png"><img src="docs/images/machine-setup.png" width="730" alt="Machine Setup with a desktop on the left and two connected PCs to its right"></a>
-  <br><sub>Drag the computer tiles to match the screens on your desk.</sub>
+  <br><sub>Earlier setup window (1.3.0). The new setup instructions are below.</sub>
 </p>
 
 Copy a link on your desktop, slide the pointer over to your laptop, and paste it. Drag a folder back the same way. Each PC keeps its own screen and apps.
@@ -61,9 +61,11 @@ The default install folder is `%LOCALAPPDATA%\Programs\Mouse Without Borders`. O
 ### Connect your PCs
 
 1. **Open Machine Setup.** On each PC, right-click the Mouse Without Borders icon near the Windows clock and choose **Settings**.
-2. **Share one security key.** On the first PC, click **New Key**, then **Show text**. Enter that same key on the other PCs, matching uppercase and lowercase. Keep it private.
-3. **Add the other computers.** On each PC, check an empty tile and enter the other PC’s Windows device name. Look at the tile marked **This computer** on that PC to find its name.
-4. **Match your desk.** Drag the tiles into the same order on each PC. If your laptop sits to the right of your desktop, put its tile on the right. Click **Apply** on each PC.
+2. **Make one PC visible.** Choose **Make this PC visible**. You have two minutes to find it from the other PC.
+3. **Pair from the other PC.** Click **Find PCs**, then **Compare numbers** beside the right computer. If all six digits match, click **Numbers match** on both screens. MWB shares the key automatically.
+4. **Match your desk.** Drag the tiles into position on either PC and click **Apply** once. Repeat the pairing step to add more PCs, up to four in total.
+
+Prefer to enter a name and key yourself? Expand **Manual setup** on the joining PC. [Keys, group changes and troubleshooting](docs/RELEASE_1.4.0.md#pair-computers)
 
 Once you see **Connected**, move the pointer through the shared edge. Move it back through the same edge to return.
 
@@ -113,7 +115,7 @@ Choose **Open** to view a finished file or **Open folder** to find it in Explore
 
 Click anywhere during the countdown to keep the window open, or choose **File Transfers** in Settings to bring it back. If you restart MWB with unfinished transfers, open that same window and choose **Resume** when you’re ready.
 
-With 1.3.0 on both PCs, MWB can send the next part of a file while the other PC checks and saves the previous one. It adjusts the speed while you use the remote mouse or keyboard. [How file transfers work](docs/RELEASE_1.3.0.md#transfer-speed)
+MWB can send the next part of a file while the other PC checks and saves the previous one. It adjusts the speed while you use the remote mouse or keyboard. [How file transfers work](docs/RELEASE_1.3.0.md#transfer-speed)
 
 **Pause** keeps the unfinished copy so you can resume. **Cancel** removes the unfinished copy and leaves completed files in place. If a drive is offline or another app has the file open, MWB shows **Cleanup pending** and retries.
 
@@ -143,7 +145,7 @@ Check **Settings → About → Check for updates** or visit [GitHub Releases](ht
 - For a **portable copy**, replace only `MouseWithoutBorders.exe` in its existing folder.
 - For an **installed copy**, run the new EXE from a different folder, choose **Install for me**, and select the existing installation folder.
 
-You can update one PC at a time. Update both PCs for [faster file transfers in both directions](docs/RELEASE_1.3.0.md#upgrading). [Where to find temporary copies from earlier versions](docs/RELEASE_1.2.5.md#old-clipboard-copies).
+**Update all PCs together.** Version 1.4.0 cannot connect to 1.3.0. [How to keep your group when upgrading](docs/RELEASE_1.4.0.md#upgrading). [Where to find temporary copies from earlier versions](docs/RELEASE_1.2.5.md#old-clipboard-copies).
 
 Leave each PC’s `MouseWithoutBorders.prefs.json` and recovery files in place. The preferences contain that PC’s identity and shared key.
 

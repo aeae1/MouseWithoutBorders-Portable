@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Drawing;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows.Forms;
 using Microsoft.PowerToys.Settings.UI.Library;
@@ -630,7 +631,11 @@ public sealed class Rc8SettingsTests
                 document.Properties.MachineMatrixString = ["LOCAL-PC", "LAPTOP", "STUDIO", ""];
                 Setting.Values = Settings(document); Common.MachineName = "LOCAL-PC";
                 Setting.Values.Username = "matrix-test";
-                using var form = new SettingsWindowWithoutNetworkTimer();
+                using var form = new SettingsWindowWithoutNetworkTimer
+                {
+                    StartPosition = FormStartPosition.Manual,
+                    Location = Screen.PrimaryScreen!.WorkingArea.Location,
+                };
                 if (scale != 100)
                 {
                     if (scaleGeometry) form.Scale(new SizeF(scale / 100f, scale / 100f));
@@ -647,6 +652,15 @@ public sealed class Rc8SettingsTests
                     form.DrawToBitmap(preview, new Rectangle(Point.Empty, preview.Size));
                     if (scale == 100 || scaleGeometry) preview.Save(Path.Combine(previewDir, $"matrix-{(twoRows ? 2 : 1)}-{scale}.png"));
                 }
+                // The B1 sheet can scroll. Focusing it can move the surface,
+                // so establish the viewport before computing screen points.
+                surface.Focus();
+                form.Setup.RevealLayout();
+                Application.DoEvents();
+                var viewport = surface.Parent!.Parent!;
+                var area = surface.RectangleToScreen(surface.ClientRectangle);
+                Assert.IsTrue(viewport.RectangleToScreen(viewport.ClientRectangle).Contains(area),
+                    $"The complete drag surface must be visible: {area} in {viewport.RectangleToScreen(viewport.ClientRectangle)}");
                 var initial = surface.Order;
                 var slots = surface.Slots;
                 if (scale == 100 || scaleGeometry)
@@ -677,14 +691,31 @@ public sealed class Rc8SettingsTests
                 Assert.IsTrue(surface.IsDragging, $"Drag did not start: surface {surface.Bounds}, slots {string.Join("; ", slots)}, names {string.Join("; ", initial.Select(m => m.NameEditor.Bounds))}");
                 Assert.AreSame(initial[0], surface.Order[3], "Two-row swaps must not require a timed wait");
                 Assert.IsTrue(initial.All(m => !m.NameEditor.Visible && !m.EnabledBox.Visible));
+                Assert.IsFalse(surface.Controls.OfType<Button>().Any(b => b.Visible));
+                void CaptureFrame(Bitmap frame)
+                {
+                    // CopyFromScreen reads the composited desktop. Wait for
+                    // that frame without invalidating or repainting it here.
+                    GdiFlush();
+                    DwmFlush();
+                    Assert.AreEqual(area, surface.RectangleToScreen(surface.ClientRectangle));
+                    using var g = Graphics.FromImage(frame);
+                    g.CopyFromScreen(area.Location, Point.Empty, frame.Size);
+                }
                 using var before = new Bitmap(surface.Width, surface.Height);
-                using (var g = Graphics.FromImage(before)) g.CopyFromScreen(surface.PointToScreen(Point.Empty), Point.Empty, before.Size);
+                CaptureFrame(before);
                 surface.Invalidate(true); surface.Update(); Application.DoEvents();
                 using var after = new Bitmap(surface.Width, surface.Height);
-                using (var g = Graphics.FromImage(after)) g.CopyFromScreen(surface.PointToScreen(Point.Empty), Point.Empty, after.Size);
+                CaptureFrame(after);
                 int changed = 0;
                 for (int y = 0; y < before.Height; y++) for (int x = 0; x < before.Width; x++)
                     if (before.GetPixel(x, y) != after.GetPixel(x, y)) changed++;
+                if (changed >= 100 && Environment.GetEnvironmentVariable("MWB_EXPLORER_SMOKE") == "github-hosted")
+                {
+                    string prefix = Path.Combine(previewDir, $"drag-{twoRows}-{scale}-{scaleGeometry}");
+                    before.Save(prefix + "-before.png");
+                    after.Save(prefix + "-after.png");
+                }
                 Assert.IsTrue(changed < 100, $"{changed} stale pixels remained during dragging");
                 Mouse("OnMouseUp", MouseButtons.Left, Center(slots[3]));
                 Assert.IsFalse(surface.IsDragging);
@@ -741,6 +772,9 @@ public sealed class Rc8SettingsTests
             }
         });
     }
+
+    [DllImport("gdi32.dll")] private static extern bool GdiFlush();
+    [DllImport("dwmapi.dll")] private static extern int DwmFlush();
 
     private sealed class SettingsWindowWithoutNetworkTimer : MouseWithoutBorders.FrmMatrix
     {

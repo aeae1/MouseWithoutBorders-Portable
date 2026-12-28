@@ -227,7 +227,7 @@ namespace MouseWithoutBorders.Class
                     Setting.Values.MyKey = Encryption.MyKey;
                 }
 
-                Encryption.MagicNumber = Encryption.Get24BitHash(Encryption.MyKey);
+                Encryption.MagicNumber = Encryption.Get24BitHash(SetupController.Current?.WireKey ?? Encryption.MyKey);
                 Package.PackageID = Setting.Values.PackageID;
 
                 TcpPort = bASE_PORT;

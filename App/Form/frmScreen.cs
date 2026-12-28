@@ -422,7 +422,7 @@ namespace MouseWithoutBorders
                             if (myDesktopNotActive)
                             {
                                 myDesktopNotActive = false;
-                                Encryption.MyKey = Setting.Values.MyKey;
+                                Encryption.MyKey = SetupController.Current?.Book.Key ?? Setting.Values.MyKey;
                             }
 
                             MachineStuff.UpdateMachinePoolStringSetting();
@@ -549,7 +549,7 @@ namespace MouseWithoutBorders
                     {
                         if (!Encryption.GeneratedKey)
                         {
-                            Encryption.MyKey = Setting.Values.MyKey;
+                            Encryption.MyKey = SetupController.Current?.Book.Key ?? Setting.Values.MyKey;
 
                             if (!Common.RunOnLogonDesktop && !Common.RunOnScrSaverDesktop)
                             {

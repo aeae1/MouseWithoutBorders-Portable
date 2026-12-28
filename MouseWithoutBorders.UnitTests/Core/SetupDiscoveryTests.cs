@@ -135,14 +135,16 @@ public sealed class SetupDiscoveryTests
     [TestMethod]
     public async Task HidingAndCancellationStopBothListenersAndReleaseTheirPorts()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-        foreach (bool hide in new[] { true, false })
+        // Alternate the two shutdown paths. A cancellation callback can
+        // finish the UDP read or TCP accept before its sibling has run.
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        for (int trial = 0; trial < 16; trial++)
         {
             using var stop = new CancellationTokenSource();
             using var visible = new SetupDiscovery("net", false, stop.Token, "", Local, 0);
             int port = visible.Port;
             var accept = visible.AcceptAsync(timeout.Token);
-            if (hide) visible.Dispose(); else stop.Cancel();
+            if (trial % 2 == 0) visible.Dispose(); else stop.Cancel();
             try
             {
                 using var unexpected = await accept.WaitAsync(timeout.Token);

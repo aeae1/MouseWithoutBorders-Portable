@@ -821,7 +821,8 @@ internal static partial class Clipboard
 
                     Logger.LogDebug($"{nameof(ShakeHand)}: Connection from {name}:{package.Src}");
 
-                    if (MachineStuff.MachinePool.ResolveID(name) == package.Src && Common.IsConnectedTo(package.Src))
+                    if ((SetupController.Current?.AllowsPeer(name) ?? true) &&
+                        MachineStuff.MachinePool.ResolveID(name) == package.Src && Common.IsConnectedTo(package.Src))
                     {
                         clientPushData = package.Type == PackageType.ClipboardPush;
                         postAction = package.PostAction;

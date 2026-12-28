@@ -37,6 +37,7 @@ internal partial class FrmMatrix
         private bool rendering, expanded, advertisedEdit, advertisedLeave, closed;
         private string error = "";
         private readonly Font headingFont, nameFont, numberFont;
+        private string[] previousNames = [];
 
         internal SetupPage(FrmMatrix owner)
         {
@@ -81,6 +82,11 @@ internal partial class FrmMatrix
                 if (rendering || !CanMove) return;
                 Draft.TwoRows = form.checkBoxTwoRow.Checked;
                 Draw();
+                RevealLayout();
+            };
+            form.tabControlSetting.SelectedIndexChanged += (_, _) =>
+            {
+                if (form.tabControlSetting.SelectedTab != form.tabPageMain) form.checkBoxShowKey.Checked = false;
             };
             form.textBoxMachineName2IP.TextChanged += (_, _) => { if (!closed && !rendering) UpdateApply(); };
             sheet.SizeChanged += (_, _) => { if (!rendering && !closed) Draw(); };
@@ -101,6 +107,18 @@ internal partial class FrmMatrix
             form.ClientSize = new Size(width, height);
             tab.ResumeLayout(true);
             Draw();
+        }
+
+        // The surface is nested in the sheet, and the viewport also has to
+        // leave room for the fixed footer. Scroll only as far as necessary.
+        internal void RevealLayout()
+        {
+            var matrix = form.matrixSurface;
+            int first = Math.Max(0, matrix.Bottom - viewport.ClientSize.Height);
+            int last = Math.Max(first, matrix.Top);
+            int current = -viewport.AutoScrollPosition.Y;
+            int desired = Math.Clamp(current, first, last);
+            if (desired != current) viewport.AutoScrollPosition = new Point(0, desired);
         }
 
         internal void Start()
@@ -145,6 +163,7 @@ internal partial class FrmMatrix
             }
             if (!before.Slots.SequenceEqual(next.Slots) || before.Key != next.Key)
             {
+                previousNames = before.Slots;
                 form.matrixSurface.FinishDrag(false);
                 form.matrixSurface.ClearSelection();
                 form.checkBoxShowKey.Checked = false;
@@ -152,6 +171,8 @@ internal partial class FrmMatrix
             }
             Draft.Refresh(next);
             Draw();
+            if (next.Notice != before.Notice && next.Notice.Length > 0 && !Draft.Editing)
+                viewport.AutoScrollPosition = Point.Empty;
         }
 
         internal void Reordered()
@@ -240,7 +261,7 @@ internal partial class FrmMatrix
             else if (Draft.KeyChanged || Draft.Joining) UndoKey();
             else if (expanded) ToggleManual();
             else if (View.ShowResults) controller?.Done();
-            else if (Draft.Editing) { Draft.Reset(View); Draw(); }
+            else if (Draft.Editing) ResetDraft();
             else return false;
             Poll();
             return true;
@@ -264,6 +285,7 @@ internal partial class FrmMatrix
             {
                 if (await controller.ApplyAsync(Draft.Edit(), View.Revision) && !closed)
                 {
+                    previousNames = View.Slots;
                     Draft.Reset(controller.Snapshot());
                     form.checkBoxShowKey.Checked = false;
                     expanded = false;

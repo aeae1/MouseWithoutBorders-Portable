@@ -18,7 +18,7 @@ internal sealed partial class SetupController
     private const byte Manual = 1, Members = 2;
     private sealed record Request(string Op, Guid From, Guid To, Guid Change,
         SetupHello Hello = null, DeskProposal Plan = null, long Serial = 0);
-    private sealed record Reply(string Status, SetupHello Hello = null, DeskProposal Plan = null);
+    private sealed record Reply(string Status, SetupHello Hello = null, DeskProposal Plan = null, Guid[] Active = null);
     private readonly SemaphoreSlim clients = new(6, 6);
     private TcpListener listener;
     private long serial;
@@ -113,7 +113,11 @@ internal sealed partial class SetupController
             switch (request.Op)
             {
                 case "status":
-                    await Send(channel, new(book.Desk.Change == request.Change ? "committed" : "unknown"), ct);
+                    var desk = book.Desk;
+                    var committed = desk.Generation == request.Change && desk.Secret == original.Desk.Secret &&
+                        desk.ById(sender.Device) != null;
+                    await Send(channel, committed ? new("committed", Active: desk.People.Select(p => p.Device).ToArray())
+                        : new("unknown"), ct);
                     return;
                 case "edit":
                 case "leaving":
@@ -128,7 +132,7 @@ internal sealed partial class SetupController
                     break;
                 case "remove":
                 case "depart":
-                    if (!await ReceiveDepartureAsync(original, sender, request, ct)) return;
+                    if (!await ReceiveDepartureAsync(original, sender, request.Change, request.Op == "remove", ct)) return;
                     break;
                 case "prepare":
                     bool accept;
@@ -148,7 +152,7 @@ internal sealed partial class SetupController
         finally { clients.Release(); }
     }
 
-    private async Task<bool> ReceiveDepartureAsync(SetupBook original, DeskPeer sender, Request request, CancellationToken ct)
+    internal async Task<bool> ReceiveDepartureAsync(SetupBook original, DeskPeer sender, Guid generation, bool removed, CancellationToken ct)
     {
         // Never invalidate a vote after sending "ready". The coordinator may
         // have committed a change which already omits this departing member.
@@ -163,8 +167,8 @@ internal sealed partial class SetupController
                     current.Desk.Secret != original.Desk.Secret) return false;
                 if (staged == null)
                 {
-                    if (current.Desk.Generation != request.Change) return false;
-                    if (request.Op == "remove")
+                    if (current.Desk.Generation != generation) return false;
+                    if (removed)
                     {
                         Save(current.Detached(false));
                         Note("Removed from the layout. You can reconnect with the saved key until it changes.");
@@ -264,11 +268,20 @@ internal sealed partial class SetupController
             var author = proposal.Desk.ById(proposal.Author);
             var request = new Request("status", before.Device, proposal.Author, proposal.Desk.Change);
             await using var channel = await ContactAsync(author, proposal.Desk.Secret, request, deadline.Token);
-            if ((await ReplyFrom(channel, deadline.Token)).Status != "committed") return;
+            var response = await ReplyFrom(channel, deadline.Token);
+            // Departures may have arrived while this PC could not write the
+            // final decision. Only subtract members from the prepared roster.
+            var active = response.Active;
+            if (response.Status != "committed" || active is not { Length: >= 2 and <= 4 } ||
+                !active.Contains(before.Device) || !active.Contains(proposal.Author) ||
+                active.Distinct().Count() != active.Length || active.Any(id => proposal.Desk.ById(id) == null)) return;
+            var desk = proposal.Desk;
+            foreach (var p in proposal.Desk.People)
+                if (!active.Contains(p.Device)) desk = desk.Without(p.Device);
             lock (gate)
             {
                 if (book != before) return;
-                Save(book.Commit(proposal));
+                Save(book.Commit(proposal with { Desk = desk }));
                 Note("Recovered the confirmed group settings.");
             }
         }

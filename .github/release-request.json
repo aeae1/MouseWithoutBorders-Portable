@@ -1,21 +1,21 @@
 {
-  "tag": "mwb-v1.3.0",
-  "title": "Mouse Without Borders Portable 1.3.0",
+  "tag": "mwb-v1.4.0",
+  "title": "Mouse Without Borders Portable 1.4.0",
   "prerelease": false,
-  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.3.0/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.3.0/MouseWithoutBorders.exe.sha256)\n\nLarge file transfers can keep more of their speed while you use the remote mouse or keyboard. Update both PCs to get the full benefit.",
+  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.0/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.0/MouseWithoutBorders.exe.sha256)\n\n**Update every PC together.** The new Machine Setup pairs up to four PCs and shares the layout automatically. Version 1.4.0 cannot connect to version 1.3.0.",
   "changes": [
-    "MWB can send the next part of a file while the receiving PC verifies and saves the previous part. Progress on the sender counts only confirmed data.",
-    "The sender raises its speed more quickly on a healthy link and still backs off when input starts to fall behind. No settings changes are needed.",
-    "Canceling from the other PC now shows **Canceled on the other PC**. Connection failures, locked files, missing drives and disk space problems have clearer messages.",
-    "If Windows blocks deletion of a canceled transfer’s partial file, MWB shows that cleanup is pending and retries. Completed files stay in place."
+    "Choose **Make this PC visible** on one computer and **Find PCs** on the other. Check the six digits and confirm on both screens. MWB transfers the key automatically.",
+    "Arrange the screens once and click **Apply**. Unpaired search results stay available so you can add the next PC.",
+    "Manual setup is still available. Generated keys now contain 12 mixed-case letters and digits. Custom keys get a quiet strength hint.",
+    "Leave a group independently, even during someone else’s edit. Removed PCs can reconnect with the retained key. Change the key when removing a PC to prevent that."
   ],
   "testing": [
-    "Two Windows PCs were used to check transfer speed during remote mouse use and cancellation from the other PC. Automated Windows tests cover interrupted copies, file integrity, older receivers and cleanup after a file lock.",
-    "Finish transfers and exit MWB from the tray. For portable use, replace only the EXE on each PC. Keep preferences and recovery files in place. Check **Settings → About** for **1.3.0**.",
-    "[Transfer behavior and upgrade instructions](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.3.0/docs/RELEASE_1.3.0.md)"
+    "Automated tests cover native settings, discovery, pairing, concurrent edits, offline removal, interrupted commits and recovery using up to four setup controllers. Physical multi-PC sleep and lock tests were not performed for this release.",
+    "Finish transfers and exit MWB on each PC. Back up each PC’s own preferences, replace the EXE and start the same version everywhere. Matching saved groups can reconnect.",
+    "[Setup and upgrade guide](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.4.0/docs/RELEASE_1.4.0.md)"
   ],
   "known_limitations": [
-    "Actual speed depends on the network and both PCs. Pointer movement may feel slightly delayed during heavy transfers. A Wi-Fi handoff can still interrupt copying.",
+    "Setup requires a trusted local private IPv4 network. Keep remaining PCs online when changing the group. An offline removed PC may need to leave its old group locally.",
     "The EXE is unsigned. Windows may show a SmartScreen warning. Protected UAC prompts and sign-in screens remain unavailable."
   ]
 }

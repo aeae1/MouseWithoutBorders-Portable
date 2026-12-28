@@ -26,6 +26,11 @@ internal sealed class TransferJob
     // Local history only. WireJob never imports this from a peer's manifest.
     [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
     public bool CanceledByPeer { get; set; }
+    // The display name alone does not identify a PC after replacement.
+    [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+    public Guid PeerDevice { get; set; }
+    internal bool MatchesDevice(SetupBook state) =>
+        state == null || (PeerDevice != Guid.Empty && state.Desk.ByName(Peer)?.Device == PeerDevice);
     public int Protocol { get; set; }
     public string Source { get; set; }
     public string Folder { get; set; }
