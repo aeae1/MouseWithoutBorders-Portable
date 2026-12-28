@@ -21,7 +21,7 @@
 
 <p align="center">
   <a href="docs/images/machine-setup.png"><img src="docs/images/machine-setup.png" width="730" alt="Machine Setup with a desktop on the left and two connected PCs to its right"></a>
-  <br><sub>Earlier setup window (1.3.0). The new setup instructions are below.</sub>
+  <br><sub>Pair your PCs and arrange the screens once. The layout updates across the group.</sub>
 </p>
 
 Copy a link on your desktop, slide the pointer over to your laptop, and paste it. Drag a folder back the same way. Each PC keeps its own screen and apps.
