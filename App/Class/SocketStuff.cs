@@ -222,7 +222,7 @@ namespace MouseWithoutBorders.Class
                 bool dummy1 = Setting.Values.MatrixOneRow; // Reading from reg to variable
                 dummy1 = Setting.Values.MatrixCircle;
 
-                if (Setting.Values.IsMyKeyRandom)
+                if (SetupController.Current == null && Setting.Values.IsMyKeyRandom)
                 {
                     Setting.Values.MyKey = Encryption.MyKey;
                 }
@@ -972,6 +972,9 @@ namespace MouseWithoutBorders.Class
 
                 var validatedAddresses = ParseIpMappings(machineName, Setting.Values.Name2IpPolicyList, Setting.Values.Name2IP);
                 // Keep mapped addresses out of the later DNS pass, even after filtering.
+                if (validatedAddresses.Count == 0 && IPAddress.TryParse(
+                    SetupController.Current?.Book.Desk.ByName(machineName)?.Address, out var hint))
+                    validatedAddresses.Add(hint);
                 var seen = validatedAddresses.ToHashSet();
                 if (validatedAddresses.Count > 0)
                 {
@@ -1116,7 +1119,7 @@ namespace MouseWithoutBorders.Class
             return partial == 0 || ((a[bits / 8] ^ b[bits / 8]) >> (8 - partial)) == 0;
         }
 
-        private static void FilterSubnets(List<IPAddress> addresses, string machineName)
+        internal static void FilterSubnets(List<IPAddress> addresses, string machineName)
         {
             if (!Setting.Values.SameSubNetOnly) return;
             try
@@ -1445,6 +1448,14 @@ namespace MouseWithoutBorders.Class
                                    package.Machine3 == d.Machine3 && package.Machine4 == d.Machine4)
                                 {
                                     string claimedMachineName = package.MachineName;
+                                    if (SetupController.Current is { } setup &&
+                                        (!setup.AllowsPeer(claimedMachineName) ||
+                                        (isClient && !SetupDesk.Names.Equals(currentTcp.MachineName, claimedMachineName))))
+                                    {
+                                        UpdateTcpSockets(currentTcp, SocketStatus.ForceClosed);
+                                        currentSocket.Close();
+                                        return;
+                                    }
 
                                     if (!remoteMachine.Equals(claimedMachineName, StringComparison.Ordinal))
                                     {
@@ -1866,7 +1877,7 @@ namespace MouseWithoutBorders.Class
         {
             if (status == SocketStatus.InvalidKey)
             {
-                InvalidKeyFound = true;
+                InvalidKeyFound = SetupController.Current == null;
                 Hub.ReportFailure(tcp.MachineName, ConnectionActivity.KeyMismatch);
             }
 

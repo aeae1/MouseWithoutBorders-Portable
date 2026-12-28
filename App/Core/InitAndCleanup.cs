@@ -115,11 +115,21 @@ internal static class InitAndCleanup
         Package.PackageSent = new PackageMonitor(0);
         Package.PackageReceived = new PackageMonitor(0);
         SetupMachineNameAndID();
+        SetupController.Initialize();
+        SystemEvents.SessionSwitch += (_, e) =>
+        {
+            if (e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.RemoteDisconnect
+                or SessionSwitchReason.ConsoleDisconnect) SetupController.Current?.EndInvitations();
+        };
         Encryption.InitEncryption();
         CreateHelperThreads();
 
         SystemEvents.DisplaySettingsChanged += new EventHandler(WinAPI.SystemEvents_DisplaySettingsChanged);
-        NetworkChange.NetworkAddressChanged += (_, _) => SocketStuff.ClearBadIPs();
+        NetworkChange.NetworkAddressChanged += (_, _) =>
+        {
+            SetupController.Current?.EndInvitations();
+            SocketStuff.ClearBadIPs();
+        };
         NetworkChange.NetworkAvailabilityChanged += new NetworkAvailabilityChangedEventHandler(NetworkChange_NetworkAvailabilityChanged);
         SystemEvents.PowerModeChanged += new PowerModeChangedEventHandler(SystemEvents_PowerModeChanged);
         PleaseReopenSocket = 9;
@@ -135,6 +145,7 @@ internal static class InitAndCleanup
             Logger.TelemetryLogTrace($"{nameof(SystemEvents_PowerModeChanged)}: {e.Mode}", SeverityLevel.Information);
             try
             {
+                SetupController.Current?.EndInvitations();
                 if (e.Mode == PowerModes.Suspend) DurableTransfers.Stop();
                 else DurableTransfers.ResumeService();
             }
@@ -183,6 +194,7 @@ internal static class InitAndCleanup
     {
         try
         {
+            SetupController.Current?.Dispose();
             Common.SendByeBye();
 
             // UnhookClipboard();

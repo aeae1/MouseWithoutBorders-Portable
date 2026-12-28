@@ -1,0 +1,169 @@
+// Licensed under the MIT license.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using MouseWithoutBorders.Class;
+
+namespace MouseWithoutBorders.Core;
+
+internal sealed partial class SetupController
+{
+    // The host owns one controller across settings windows. The clipboard helper
+    // and UI previews must never answer pairing or membership requests.
+    internal static void Initialize()
+    {
+        var settings = Setting.Values;
+        string name = Common.MachineName;
+        string key = settings.MyKey;
+        string message = "";
+        SetupBook state;
+        try
+        {
+            if (!SetupDesk.ValidKey(key)) throw new InvalidDataException();
+            state = SetupBook.Load(name, key, settings.MachineLayout, !settings.MatrixOneRow, settings.PortableSetup);
+            if (string.IsNullOrEmpty(settings.PortableSetup) || settings.MatrixOneRow == state.Desk.TwoRows
+                || !settings.MachineLayout.SequenceEqual(state.Desk.Slots()))
+                settings.SaveSetup(state);
+        }
+        catch (Exception error) when (error is InvalidDataException or JsonException or IOException or UnauthorizedAccessException)
+        {
+            // A renamed PC or copied portable directory cannot assume the original
+            // device's identity. Keep its saved group untouched until explicit setup.
+            state = SetupBook.Solo(name, Encryption.CreateRandomKey(), Guid.NewGuid());
+            message = "Couldn’t use the saved layout on this PC. Check the PC name and preferences folder, then pair again.";
+        }
+        var controller = new SetupController(state, settings.TcpPort, settings.SaveSetup, OnCommitted,
+            () => Common.Sk?.Hub.Active.Where(link => link.Alive).Select(link => link.ConnectedName).ToArray() ?? [],
+            DialAsync, OnAllowedNetwork);
+        Current = controller;
+        Activate(state);
+        RefreshMachines(state);
+        if (message.Length > 0) controller.Note(message, true);
+        var server = new TcpListener(IPAddress.Any, ControlPort(settings.TcpPort)) { ExclusiveAddressUse = true };
+        try { controller.Start(server); }
+        catch (SocketException)
+        {
+            server.Stop();
+            controller.Note($"Can’t listen on TCP port {ControlPort(settings.TcpPort)}. Close the conflicting program and restart MWB.", true);
+        }
+    }
+
+    // Keep this separate from both existing MWB listeners. Discovery only uses
+    // UDP on 15102, plus a short-lived invitation listener on a random TCP port.
+    internal static int ControlPort(int port) => port is 15101 or 15102 ? 15104 : 15102;
+    internal string WireKey
+    {
+        get
+        {
+            var snapshot = book;
+            return snapshot.Desk.Secret + "/" + snapshot.Key;
+        }
+    }
+
+    internal bool AllowsPeer(string name)
+    {
+        var snapshot = book;
+        return snapshot.Desk.ByName(name) is { } peer && peer.Device != snapshot.Device;
+    }
+
+    internal void EndInvitations()
+    {
+        Hide();
+        Done();
+        lock (gate) pairing?.Cancel();
+    }
+
+    private static void Activate(SetupBook next)
+    {
+        Encryption.MyKey = next.Key;
+        Encryption.GeneratedKey = false;
+        Encryption.MagicNumber = Encryption.Get24BitHash(next.Key);
+        MachineStuff.MachineMatrix = null;
+    }
+
+    private static void RefreshMachines(SetupBook state)
+    {
+        var pool = MachineStuff.MachinePool;
+        var saved = pool.ListAllMachines().Where(p => state.Desk.ByName(p.Name) != null).ToArray();
+        pool.Initialize(saved);
+        foreach (var member in state.Desk.People)
+            if (!pool.TryFindMachineByName(member.Name, out _)) pool.LearnMachine(member.Name);
+        _ = pool.TryUpdateMachineID(Common.MachineName, Common.MachineID, true);
+        MachineStuff.UpdateMachinePoolStringSetting();
+    }
+
+    private static void OnCommitted(SetupBook previous, SetupBook next)
+    {
+        // Invoked under the transaction lock. Never wait for the UI or an input
+        // thread here, including when several group commits arrive together.
+        Activate(next);
+        Setting.Values.Changed = true;
+        if (previous.Desk.Secret == next.Desk.Secret && previous.Key == next.Key &&
+            previous.Desk.People.Select(x => x.Device).ToHashSet().SetEquals(next.Desk.People.Select(x => x.Device))) return;
+        try
+        {
+            Common.MainForm?.BeginInvoke((Action)(() =>
+            {
+                try
+                {
+                    MachineStuff.ReleasePreviousInput(ID.ALL);
+                    if (Common.DesMachineID != Common.MachineID) MachineStuff.SwitchToMultipleMode(false, true);
+                    RefreshMachines(Current.Book);
+                    SocketStuff.InvalidKeyFound = SocketStuff.InvalidKeyFoundOnClientSocket = false;
+                    Common.ReopenSockets(true);
+                }
+                catch (Exception error) { Logger.Log(error); }
+            }));
+        }
+        catch (InvalidOperationException) { /* Startup or shutdown. Next start reads the committed group. */ }
+    }
+
+    private static bool OnAllowedNetwork(IPAddress address)
+    {
+        if (address.AddressFamily != AddressFamily.InterNetwork || IPAddress.IsLoopback(address) ||
+            address.GetAddressBytes()[0] is 0 or >= 224) return false;
+        List<IPAddress> check = [address];
+        SocketStuff.FilterSubnets(check, "Machine Setup");
+        return check.Count == 1;
+    }
+
+    private static async Task<TcpClient> DialAsync(DeskPeer peer, CancellationToken ct)
+    {
+        int port = ControlPort(Setting.Values.TcpPort);
+        var addresses = SocketStuff.ParseIpMappings(peer.Name, Setting.Values.Name2IpPolicyList, Setting.Values.Name2IP);
+        if (Common.GetConnectedClientSocketIPAddressFor(peer.Name) is { } active)
+            addresses.Add(active.IsIPv4MappedToIPv6 ? active.MapToIPv4() : active);
+        if (IPAddress.TryParse(peer.Address, out var last)) addresses.Add(last);
+        var attempted = new HashSet<IPAddress>();
+        for (int round = 0; round < 2; round++)
+        {
+            if (round == 1)
+                addresses.AddRange(await Dns.GetHostAddressesAsync(peer.Name, AddressFamily.InterNetwork, ct));
+            foreach (var address in addresses)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (!attempted.Add(address) || !OnAllowedNetwork(address)) continue;
+                var client = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true };
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeout.CancelAfter(1350);
+                try
+                {
+                    await client.ConnectAsync(address, port, timeout.Token);
+                    return client;
+                }
+                catch (Exception error) when (error is SocketException or OperationCanceledException)
+                {
+                    client.Dispose();
+                    ct.ThrowIfCancellationRequested();
+                }
+            }
+        }
+        throw new SocketException((int)SocketError.HostUnreachable);
+    }
+}

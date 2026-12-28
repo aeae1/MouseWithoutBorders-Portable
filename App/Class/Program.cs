@@ -285,6 +285,7 @@ namespace MouseWithoutBorders.Class
 
             public void ConnectToMachine(string pcName, string securityKey)
             {
+                if (SetupController.Current != null) throw new InvalidOperationException("Use Machine Setup to change this group.");
                 if (string.IsNullOrWhiteSpace(pcName) || !MachineStuff.ValidTileName(pcName))
                     throw new ArgumentException("Enter a computer name without commas or control characters.", nameof(pcName));
                 if (!Encryption.IsKeyValid(securityKey, out string error)) throw new ArgumentException(error, nameof(securityKey));
@@ -317,6 +318,7 @@ namespace MouseWithoutBorders.Class
 
             public void GenerateNewKey()
             {
+                if (SetupController.Current != null) throw new InvalidOperationException("Use Machine Setup to change this group.");
                 string newKey = Encryption.CreateRandomKey();
                 Setting.Values.SaveKeySynchronously(newKey);
                 bool wasPaused = Setting.Values.PauseInstantSaving;

@@ -402,6 +402,7 @@ public sealed class Rc8SettingsTests
                 Common.MachineName = "DESKTOP";
                 var document = new MouseWithoutBordersSettings();
                 document.Properties.DefaultReceivingFolder = @"C:\Users\Sam\Desktop\MouseWithoutBorders";
+                document.Properties.MachineMatrixString = ["DESKTOP", "LAPTOP", "STUDIO", ""];
                 Setting.Values = Settings(document);
                 Setting.Values.Username = "ui-test";
                 using var form = new SettingsWindowWithoutNetworkTimer();
@@ -478,19 +479,16 @@ public sealed class Rc8SettingsTests
                     Application.DoEvents();
                     var key = Descendants(setup).OfType<TextBox>().Single(t => t.Name == "textBoxEnc");
                     Assert.AreNotEqual('\0', key.PasswordChar);
-                    key.Text = "demo-key-123";
-                    key.Select(0, 0);
+                    Assert.IsFalse(key.Visible, "The key stays behind the disclosure.");
                     var tiles = Descendants(setup).OfType<FrmMatrix.MatrixSurface>().Single();
                     var remotes = tiles.Order.Where(m => !m.LocalHost).Take(2).ToArray();
                     foreach (var remote in remotes)
                     {
-                        remote.EnabledBox.Checked = true;
-                        remote.NameEditor.Text = remote == remotes[0] ? "LAPTOP" : "STUDIO";
                         remote.SetConnectionStatus(SocketStatus.Connected, SocketStatus.Connected);
                     }
                     tabs.Focus();
                     tiles.Refresh();
-                    Inspect(setup, key, "setup");
+                    Inspect(setup, Descendants(setup).Single(c => c.Name == "manualSetup"), "setup");
                     if (scalePercent == 100)
                     {
                         foreach (bool installing in new[] { false, true })
@@ -628,7 +626,9 @@ public sealed class Rc8SettingsTests
             string name = Common.MachineName;
             try
             {
-                Setting.Values = Settings(); Common.MachineName = "LOCAL-PC";
+                var document = new MouseWithoutBordersSettings();
+                document.Properties.MachineMatrixString = ["LOCAL-PC", "LAPTOP", "STUDIO", ""];
+                Setting.Values = Settings(document); Common.MachineName = "LOCAL-PC";
                 Setting.Values.Username = "matrix-test";
                 using var form = new SettingsWindowWithoutNetworkTimer();
                 if (scale != 100)
@@ -689,7 +689,7 @@ public sealed class Rc8SettingsTests
                 Mouse("OnMouseUp", MouseButtons.Left, Center(slots[3]));
                 Assert.IsFalse(surface.IsDragging);
                 Assert.AreSame(initial[0], surface.Order[3]);
-                Assert.IsTrue(initial.All(m => m.NameEditor.Visible && m.EnabledBox.Visible));
+                Assert.IsTrue(initial.All(m => m.NameEditor.Visible && m.NameEditor.ReadOnly && !m.EnabledBox.Visible));
                 var committed = surface.Order;
                 Mouse("OnMouseDown", MouseButtons.Left, Center(slots[3]));
                 Mouse("OnMouseMove", MouseButtons.Left, Center(slots[0]));
@@ -709,21 +709,27 @@ public sealed class Rc8SettingsTests
                 Mouse("OnMouseMove", MouseButtons.Left, Center(slots[0]));
                 Mouse("OnMouseUp", MouseButtons.Left, new Point(-20, -20));
                 CollectionAssert.AreEqual(committed, surface.Order);
-                Assert.IsTrue(initial.All(m => m.NameEditor.Visible && m.EnabledBox.Visible));
-                // A plain click does not start a drag or change ordering.
+                Assert.IsTrue(initial.All(m => m.NameEditor.Visible && m.NameEditor.ReadOnly && !m.EnabledBox.Visible));
+                // First click selects, second click swaps. Keyboard reordering
+                // then restores the same two positions.
                 Mouse("OnMouseDown", MouseButtons.Left, Center(slots[1]));
                 Mouse("OnMouseUp", MouseButtons.Left, Center(slots[1]));
                 CollectionAssert.AreEqual(committed, surface.Order);
                 Mouse("OnMouseDown", MouseButtons.Left, Center(slots[0]));
                 Mouse("OnMouseUp", MouseButtons.Left, Center(slots[0]));
+                Assert.AreSame(committed[0], surface.Order[1]);
+                Assert.AreSame(committed[1], surface.Order[0]);
                 typeof(MouseWithoutBorders.FrmMatrix.MatrixSurface).GetMethod("OnKeyDown", BindingFlags.Instance | BindingFlags.NonPublic)!
                     .Invoke(surface, new object[] { new KeyEventArgs(Keys.Control | Keys.Right) });
-                Assert.AreSame(committed[0], surface.Order[1], "Keyboard reordering must follow the visible slots");
-                // Native controls retain their original model bindings.
-                var remote = initial.First(m => !m.LocalHost);
-                remote.EnabledBox.Checked = true; remote.NameEditor.Text = "EDITED-PC";
-                Assert.IsTrue(remote.MachineEnabled); Assert.AreEqual("EDITED-PC", remote.MachineName);
-                Assert.IsTrue(remote.NameEditor.Enabled);
+                CollectionAssert.AreEqual(committed, surface.Order);
+                var action = surface.Controls.OfType<Button>().Single(c => c.Name == "tileAction1");
+                Assert.AreEqual("Remove", action.Text);
+                action.PerformClick();
+                Assert.AreEqual("Undo", action.Text);
+                Assert.IsTrue(form.Setup.Draft.Removed.Contains(committed[1].MachineName));
+                action.PerformClick();
+                Assert.AreEqual("Remove", action.Text);
+                Assert.AreEqual(0, form.Setup.Draft.Removed.Count);
                 foreach (var control in surface.Controls.Cast<Control>())
                     Assert.IsTrue(surface.ClientRectangle.Contains(control.Bounds), $"Clipped {control.Name}: {control.Bounds}");
             }

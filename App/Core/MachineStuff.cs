@@ -716,6 +716,8 @@ internal static class MachineStuff
         // There should be no duplicates in machine pool.
         string name = package.MachineName;
 
+        if (SetupController.Current is { } setup && !setup.AllowsPeer(name)) return string.Empty;
+
         // a few things happening here:
         // 1) find a matching machine (by name)
         // 2) update its ID and time
@@ -754,6 +756,8 @@ internal static class MachineStuff
             // DoSomethingInUIThread(UpdateMenu);
             MachineStuff.UpdateMachinePoolStringSetting();
         }
+
+        if (SetupController.Current != null) return name;
 
         // NOTE(yuyoyuppe): automatically active "bidirectional" control between the machines.
         string[] st = new string[MachineStuff.MAX_MACHINE];
@@ -907,7 +911,7 @@ internal static class MachineStuff
             {
                 if (mcMatrix == null)
                 {
-                    var saved = Setting.Values.MachineLayout;
+                    var saved = SetupController.Current?.Book.Desk.Slots() ?? Setting.Values.MachineLayout;
                     mcMatrix = Enumerable.Repeat(string.Empty, MAX_MACHINE).ToArray();
                     if (saved.Length <= MAX_MACHINE && saved.All(ValidTileName))
                     {
@@ -968,6 +972,7 @@ internal static class MachineStuff
 
     internal static void SendMachineMatrix()
     {
+        if (SetupController.Current != null) return;
         if (MachineMatrix == null)
         {
             return;
@@ -994,6 +999,7 @@ internal static class MachineStuff
 
     internal static void UpdateMachineMatrix(DATA package)
     {
+        if (SetupController.Current != null) return;
         uint i = (uint)package.Src;
         string matrixIncludedMachine = package.MachineName;
 

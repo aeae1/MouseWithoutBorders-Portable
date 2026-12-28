@@ -190,6 +190,9 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         public StringProperty SecurityKey { get; set; }
 
         [CmdConfigureIgnore]
+        public string PortableSetup { get; set; } = string.Empty;
+
+        [CmdConfigureIgnore]
         [JsonConverter(typeof(BoolPropertyJsonConverter))]
         public bool UseService { get; set; }
 

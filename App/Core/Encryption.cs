@@ -35,7 +35,7 @@ internal static class Encryption
     // allowed for trusted-LAN convenience; callers/UI should warn rather than block them.
     internal const int MinimumKeyLength = 4;
     internal const int GeneratedKeyLength = 12;
-    private const string GeneratedKeyAlphabet = "abcdefghjkmnpqrstuvwxyz23456789";
+    private const string GeneratedKeyAlphabet = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
     // Size (in bytes) of the random, per-connection PBKDF2 salt that is exchanged in the
     // clear at the start of every encrypted stream. A unique random salt prevents an
@@ -113,7 +113,7 @@ internal static class Encryption
     private static byte[] GenLegalKey(byte[] salt)
     {
         return Rfc2898DeriveBytes.Pbkdf2(
-            Encryption.MyKey,
+            SetupController.Current?.WireKey ?? Encryption.MyKey,
             salt,
             KeyDerivationIterations,
             HashAlgorithmName.SHA512,
@@ -223,10 +223,18 @@ internal static class Encryption
     internal static string CreateRandomKey()
     {
         Span<char> key = stackalloc char[GeneratedKeyLength];
-        for (int i = 0; i < key.Length; i++)
+        int classes;
+        do
         {
-            key[i] = GeneratedKeyAlphabet[RandomNumberGenerator.GetInt32(GeneratedKeyAlphabet.Length)];
+            classes = 0;
+            for (int i = 0; i < key.Length; i++)
+            {
+                char c = GeneratedKeyAlphabet[RandomNumberGenerator.GetInt32(GeneratedKeyAlphabet.Length)];
+                key[i] = c;
+                classes |= char.IsAsciiDigit(c) ? 1 : char.IsAsciiLetterUpper(c) ? 2 : 4;
+            }
         }
+        while (classes != 7);
 
         return new string(key);
     }

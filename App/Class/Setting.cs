@@ -99,6 +99,15 @@ namespace MouseWithoutBorders.Class
                 var previous = _properties;
                 _settings = settings;
                 _properties = settings.Properties;
+                // A settings watcher cannot impersonate a committed group change.
+                // While running, only the setup controller owns these four fields.
+                if (previous != null && SetupController.Current != null)
+                {
+                    _properties.SecurityKey.Value = previous.SecurityKey.Value;
+                    _properties.MachineMatrixString = previous.MachineMatrixString;
+                    _properties.MatrixOneRow = previous.MatrixOneRow;
+                    _properties.PortableSetup = previous.PortableSetup;
+                }
                 PublishInputFlags();
                 _lastDocument = document;
                 if (previous != null)
@@ -123,6 +132,33 @@ namespace MouseWithoutBorders.Class
             {
                 MachineStuff.MachineMatrix = null;
                 MachineStuff.SendMachineMatrix();
+            }
+        }
+
+        internal string PortableSetup
+        {
+            get { lock (_loadingSettingsLock) return _properties.PortableSetup; }
+        }
+
+        internal void SaveSetup(SetupBook book)
+        {
+            string metadata = JsonSerializer.Serialize(book);
+            lock (_loadingSettingsLock)
+            {
+                var before = (_properties.SecurityKey.Value, _properties.MachineMatrixString,
+                    _properties.MatrixOneRow, _properties.PortableSetup);
+                _properties.SecurityKey.Value = book.Key;
+                _properties.MachineMatrixString = book.Desk.Slots().ToList();
+                _properties.MatrixOneRow = !book.Desk.TwoRows;
+                _properties.PortableSetup = metadata;
+                try { SaveSettingsSynchronously(); }
+                catch
+                {
+                    (_properties.SecurityKey.Value, _properties.MachineMatrixString,
+                        _properties.MatrixOneRow, _properties.PortableSetup) = before;
+                    throw;
+                }
+                PublishInputFlags();
             }
         }
 

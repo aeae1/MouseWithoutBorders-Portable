@@ -87,10 +87,13 @@ public sealed class EncryptionTests
     [TestMethod]
     public void GeneratedKeyShouldBeShortFriendlyAndNonFormulaic()
     {
-        const string allowedCharacters = "abcdefghjkmnpqrstuvwxyz23456789";
+        const string allowedCharacters = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789";
         var key = Encryption.CreateRandomKey();
 
         Assert.AreEqual(12, key.Length);
+        Assert.IsTrue(System.Linq.Enumerable.Any(key, char.IsAsciiDigit));
+        Assert.IsTrue(System.Linq.Enumerable.Any(key, char.IsAsciiLetterUpper));
+        Assert.IsTrue(System.Linq.Enumerable.Any(key, char.IsAsciiLetterLower));
         Assert.AreEqual(Encryption.GeneratedKeyLength, key.Length);
         foreach (var character in key)
         {

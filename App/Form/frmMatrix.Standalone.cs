@@ -17,22 +17,15 @@ namespace MouseWithoutBorders;
 
 internal partial class FrmMatrix
 {
-    private const int WmSetRedraw = 0x000B;
-
     private CheckBox checkBoxEnableKeyboardShortcuts;
     private CheckBox checkBoxMouseEdgeSwitching;
-    private bool portableMachineTilesConfigured;
-    private bool layingOutMatrix;
+    internal SetupPage Setup { get; private set; }
 
     protected override void OnLoad(EventArgs e)
     {
         // Keep Settings in the normal window order even when a transfer opens from the tray.
         TopMost = false;
         base.OnLoad(e);
-
-        toolTip.SetToolTip(
-            textBoxEnc,
-            $"Use the same key on every machine. You can type your own key ({Core.Encryption.MinimumKeyLength}+ characters) or click New Key for an easy-to-type {Core.Encryption.GeneratedKeyLength}-character key. Short custom keys are less secure.");
 
         ConfigurePortableOtherOptions();
         ConfigurePortableShortcutControls();
@@ -89,125 +82,17 @@ internal partial class FrmMatrix
 
     private void ConfigurePortableMachineTiles()
     {
-        if (portableMachineTilesConfigured)
-        {
-            return;
-        }
+        if (Setup != null) return;
 
-        foreach (Machine machine in machines)
-        {
-            machine.ConfigurePortableArtwork();
-        }
-
-        portableMachineTilesConfigured = true;
-        AllowDrop = false; // Tile movement is local pointer capture, not an OLE drop target.
-        matrixSurface = new MatrixSurface(this);
-        groupBoxMachineMatrix.Controls.Add(matrixSurface);
+        foreach (Machine machine in machines) machine.ConfigurePortableArtwork();
+        AllowDrop = false;
         DoubleBuffered = true;
-        groupBoxMachineMatrix.SizeChanged += PortableMachineMatrix_SizeChanged;
         checkBoxTwoRow.CheckedChanged -= CheckBoxTwoRow_CheckedChanged;
-        checkBoxTwoRow.CheckedChanged += CheckBoxTwoRow_PortableCheckedChanged;
-        checkBoxTwoRow.LocationChanged += PortableMachineMatrix_SizeChanged;
-        LayoutPortableMachineTiles();
+        groupBoxKeySetup.Visible = groupBoxMachineMatrix.Visible = false;
+        matrixSurface = new MatrixSurface(this);
+        Setup = new SetupPage(this);
+        Setup.Initialize();
         RefreshMatrixConnections();
-    }
-
-    private void CheckBoxTwoRow_PortableCheckedChanged(object sender, EventArgs e)
-    {
-        matrixSurface?.FinishDrag(false);
-        // Changing row modes resizes the form and every machine tile. Prevent
-        // WinForms from painting those intermediate bounds one control at a time.
-        _ = NativeMethods.SendMessage(Handle, WmSetRedraw, IntPtr.Zero, IntPtr.Zero);
-
-        SuspendLayout();
-        tabPageMain.SuspendLayout();
-        groupBoxMachineMatrix.SuspendLayout();
-
-        try
-        {
-            matrixOneRow = !checkBoxTwoRow.Checked;
-            Height = matrixOneRow ? formOrgHeight : formOrgHeight + 60;
-            LayoutPortableMachineTiles();
-        }
-        finally
-        {
-            groupBoxMachineMatrix.ResumeLayout(performLayout: true);
-            tabPageMain.ResumeLayout(performLayout: true);
-            ResumeLayout(performLayout: true);
-
-            _ = NativeMethods.SendMessage(Handle, WmSetRedraw, new IntPtr(1), IntPtr.Zero);
-            Invalidate(invalidateChildren: true);
-            Update();
-        }
-    }
-
-    private void PortableMachineMatrix_SizeChanged(object sender, EventArgs e)
-    {
-        LayoutPortableMachineTiles();
-    }
-
-    private void LayoutPortableMachineTiles()
-    {
-        if (!portableMachineTilesConfigured || machines[0] == null || layingOutMatrix)
-        {
-            return;
-        }
-
-        layingOutMatrix = true;
-        try
-        {
-            matrixSurface?.FinishDrag(false);
-            int rows = matrixOneRow ? 1 : 2;
-            int columns = matrixOneRow ? 4 : 2;
-            int sidePadding = Math.Max(12, groupBoxMachineMatrix.Font.Height);
-            int rowGap = Math.Max(8, groupBoxMachineMatrix.Font.Height / 2);
-            int titleWidth = Math.Max(1, groupBoxMachineMatrix.ClientSize.Width - (sidePadding * 2));
-            int titleHeight = TextRenderer.MeasureText(
-                groupBoxMachineMatrix.Text,
-                groupBoxMachineMatrix.Font,
-                new Size(titleWidth, int.MaxValue),
-                TextFormatFlags.WordBreak | TextFormatFlags.NoPadding).Height;
-            int contentTop = titleHeight + rowGap;
-            int contentBottom = checkBoxTwoRow.Top - rowGap;
-            int availableHeight = Math.Max(1, contentBottom - contentTop);
-            int availableWidth = Math.Max(1, groupBoxMachineMatrix.ClientSize.Width - (sidePadding * 2));
-            int slotWidth = availableWidth / columns;
-            // New controls are created after the form has scaled. Derive tile
-            // width from the scaled matrix instead of their design-time width.
-            int tileWidth = Math.Max(1, availableWidth / 4 - rowGap);
-            foreach (var machine in machines) machine.Width = tileWidth;
-
-            // Keep room for both native editing controls and usable monitor artwork
-            // when text is larger without enlarging ordinary one-row windows.
-            int minimumTileHeight = machines[0].NameEditor.PreferredHeight + (groupBoxMachineMatrix.Font.Height * 4) + 4;
-            int requiredHeight = minimumTileHeight * rows + rowGap * (rows - 1);
-            if (availableHeight < requiredHeight)
-            {
-                Height += requiredHeight - availableHeight;
-                contentBottom = checkBoxTwoRow.Top - rowGap;
-                availableHeight = Math.Max(1, contentBottom - contentTop);
-            }
-            int maximumTileHeight = rows == 1
-                ? availableHeight
-                : Math.Max(1, (availableHeight - rowGap) / 2);
-            int tileHeight = Math.Min(machines[0].PreferredPortableHeight, maximumTileHeight);
-            int usedHeight = (tileHeight * rows) + (rowGap * (rows - 1));
-            int startTop = contentTop + Math.Max(0, (availableHeight - usedHeight) / 2);
-
-
-            for (int i = 0; i < machines.Length; i++)
-            {
-                int column = matrixOneRow ? i : i % 2;
-                int row = matrixOneRow ? 0 : i / 2;
-
-                machines[i].Height = tileHeight;
-                machines[i].Left = sidePadding + (column * slotWidth) + Math.Max(0, (slotWidth - tileWidth) / 2);
-                machines[i].Top = startTop + (row * (tileHeight + rowGap));
-                machines[i].Visible = matrixSurface == null;
-            }
-            matrixSurface?.Arrange(new Rectangle(2, contentTop, Math.Max(1, groupBoxMachineMatrix.ClientSize.Width - 4), availableHeight));
-        }
-        finally { layingOutMatrix = false; }
     }
 
     private void ConfigurePortableOtherOptions()

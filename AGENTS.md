@@ -36,8 +36,8 @@ This fork intentionally differs from upstream:
 - users may type their own shared key;
 - minimum manual key length is 4 characters;
 - generated keys are 12 characters;
-- generated alphabet is `abcdefghjkmnpqrstuvwxyz23456789`;
-- generated positions are independently selected with `RandomNumberGenerator`;
+- generated alphabet is `abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789`;
+- sample with `RandomNumberGenerator` until all three character classes are present;
 - do not restore the upstream forced lower/upper/digit/symbol position pattern;
 - UI should warn that short manually chosen keys are easier to guess, but should not block them solely for strength.
 

@@ -6,7 +6,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Windows.Forms;
-using System.Windows.Forms.VisualStyles;
+using System.Collections.Generic;
 using MouseWithoutBorders.Class;
 using MouseWithoutBorders.Core;
 
@@ -50,8 +50,7 @@ internal partial class FrmMatrix
         return mismatched;
     }
 
-    // The surface owns painting and pointer capture. Native name editors and
-    // checkboxes remain children for keyboard navigation and accessibility.
+    // Keep native controls for keyboard navigation while the surface handles pointer capture.
     internal sealed class MatrixSurface : Control
     {
         private readonly FrmMatrix owner;
@@ -61,6 +60,11 @@ internal partial class FrmMatrix
         private Point start, offset, pointer;
         private bool dragging, finishing;
         private int focusedSlot;
+        private int selected = -1;
+        private readonly Dictionary<Machine, Button> actions = new();
+        private SetupDraft Draft => owner.Setup.Draft;
+        private bool CanMove => owner.Setup.CanMove;
+        private bool Pending(Machine machine) => machine.LocalHost ? Draft.Leaving : Draft.Removed.Contains(machine.MachineName);
         internal bool IsDragging => dragging;
         internal Rectangle[] Slots => (Rectangle[])slots.Clone();
         internal Machine[] Order => (Machine[])order.Clone();
@@ -85,9 +89,20 @@ internal partial class FrmMatrix
             {
                 machine.NameEditor.Dock = DockStyle.None;
                 Controls.Add(machine.NameEditor);
-                Controls.Add(machine.EnabledBox);
+                machine.NameEditor.ReadOnly = true;
+                machine.NameEditor.TabStop = false;
+                machine.NameEditor.Font = Font;
+                var action = new Button
+                {
+                    FlatStyle = FlatStyle.Flat, UseVisualStyleBackColor = false,
+                    BackColor = BackColor, UseMnemonic = false, Cursor = Cursors.Hand,
+                };
+                action.FlatAppearance.BorderSize = 0;
+                action.Click += (_, _) => owner.Setup.TileAction(machine);
+                actions[machine] = action;
+                Controls.Add(action);
                 machine.NameEditor.AccessibleName = "Computer name";
-                machine.EnabledBox.AccessibleName = "Enable computer";
+
                 machine.NameEditor.TextChanged += (_, _) => Invalidate();
                 machine.EnabledBox.CheckedChanged += (_, _) => Invalidate();
             }
@@ -99,34 +114,51 @@ internal partial class FrmMatrix
 
         internal void Arrange(Rectangle bounds)
         {
+            if (held != null && Bounds == bounds && CanMove) return;
             FinishDrag(false);
             Bounds = bounds;
             order = (Machine[])owner.machines.Clone();
-            slots = order.Select(m => new Rectangle(m.Left - Left, m.Top - Top, m.Width, m.Height)).ToArray();
+            int columns = owner.matrixOneRow ? 4 : 2;
+            int gap = Math.Max(4, Font.Height / 2);
+            int width = Width / columns, height = owner.matrixOneRow ? Height : (Height - gap) / 2;
+            int tileWidth = Math.Max(1, Width / 4 - gap);
+            slots = new Rectangle[order.Length];
+            for (int i = 0; i < order.Length; i++)
+            {
+                slots[i] = new Rectangle(i % columns * width + (width - tileWidth) / 2,
+                    i / columns * (height + gap), tileWidth, height);
+            }
+            if (!CanMove) selected = -1;
             PlaceEditors();
             Invalidate();
         }
 
+        private int ActionHeight => Draft.Multiple || Draft.Leaving ? Font.Height * 2 : 0;
         private Rectangle NameBounds(Rectangle tile, Machine machine) => new(tile.Left,
-            tile.Bottom - Font.Height - machine.NameEditor.PreferredHeight - 4,
+            tile.Bottom - ActionHeight - Font.Height - machine.NameEditor.PreferredHeight - 4,
             tile.Width, machine.NameEditor.PreferredHeight);
-        private Rectangle CheckBounds(Rectangle tile, Machine machine)
-        {
-            var name = NameBounds(tile, machine);
-            return new Rectangle(tile.Right - machine.EnabledBox.Width, name.Top - machine.EnabledBox.Height - 2,
-                machine.EnabledBox.Width, machine.EnabledBox.Height);
-        }
 
         private void PlaceEditors()
         {
             for (int i = 0; i < slots.Length; i++)
             {
                 var m = order[i];
+                var action = actions[m];
+                bool pending = Pending(m);
                 m.NameEditor.Bounds = NameBounds(slots[i], m);
-                m.EnabledBox.Location = CheckBounds(slots[i], m).Location;
                 m.NameEditor.TabIndex = i * 2;
-                m.EnabledBox.TabIndex = i * 2 + 1;
-                m.NameEditor.Visible = m.EnabledBox.Visible = !dragging;
+                m.NameEditor.Visible = !dragging;
+                m.NameEditor.BackColor = SystemInformation.HighContrast ? SystemColors.Control :
+                    pending ? Color.FromArgb(255, 242, 225) : m.LocalHost ? Color.FromArgb(230, 246, 237) : SystemColors.Control;
+                action.Bounds = new Rectangle(slots[i].Left, slots[i].Bottom - ActionHeight, slots[i].Width, ActionHeight);
+                action.TabIndex = i * 2 + 1;
+                action.Name = "tileAction" + i;
+                action.Text = pending ? "Undo" : m.LocalHost ? "Leave group" : "Remove";
+                action.AccessibleName = action.Text + " " + m.MachineName;
+                action.ForeColor = SystemInformation.HighContrast ? SystemColors.ControlText :
+                    pending ? Color.FromArgb(0, 86, 135) : Color.FromArgb(137, 53, 39);
+                action.Enabled = CanMove || (m.LocalHost && Draft.Leaving && !owner.Setup.Saving);
+                action.Visible = !dragging && m.MachineEnabled && ActionHeight > 0;
             }
         }
 
@@ -143,6 +175,12 @@ internal partial class FrmMatrix
                     continue;
                 }
                 DrawTile(e.Graphics, order[i], slots[i], dragging);
+                if (i == selected && !dragging)
+                {
+                    using var selectedPen = new Pen(SystemColors.Highlight, 2);
+                    var outline = slots[i]; outline.Inflate(-1, -1);
+                    e.Graphics.DrawRectangle(selectedPen, outline);
+                }
             }
             if (dragging)
             {
@@ -160,17 +198,20 @@ internal partial class FrmMatrix
         {
             var name = NameBounds(tile, m);
             var artBox = new Rectangle(tile.Left, tile.Top, tile.Width, Math.Max(1, name.Top - tile.Top - 2));
-            if (m.Artwork != null)
+            var artwork = Pending(m) ? Properties.Images.MachineDisabled : m.Artwork;
+            if (artwork != null)
             {
-                float scale = Math.Min((float)artBox.Width / m.Artwork.Width, (float)artBox.Height / m.Artwork.Height);
-                int width = Math.Max(1, (int)(m.Artwork.Width * scale));
-                int height = Math.Max(1, (int)(m.Artwork.Height * scale));
+                float scale = Math.Min((float)artBox.Width / artwork.Width, (float)artBox.Height / artwork.Height);
+                int width = Math.Max(1, (int)(artwork.Width * scale));
+                int height = Math.Max(1, (int)(artwork.Height * scale));
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.DrawImage(m.Artwork, new Rectangle(artBox.Left + (artBox.Width - width) / 2,
+                g.DrawImage(artwork, new Rectangle(artBox.Left + (artBox.Width - width) / 2,
                     artBox.Top + (artBox.Height - height) / 2, width, height));
             }
-            TextRenderer.DrawText(g, m.DisplayStatus, Font,
-                new Rectangle(tile.Left, name.Bottom + 2, tile.Width, Font.Height + 2), m.DisplayStatusColor,
+            string status = !Pending(m) ? m.DisplayStatus :
+                !m.LocalHost ? "Pending removal" : Draft.Multiple ? "Leaving group" : "Reset pending";
+            TextRenderer.DrawText(g, status, Font,
+                new Rectangle(tile.Left, name.Bottom + 2, tile.Width, Font.Height + 2), SystemInformation.HighContrast ? SystemColors.ControlText : Pending(m) ? Color.SaddleBrown : m.DisplayStatusColor,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             if (!drawEditors) return;
             using var brush = new SolidBrush(m.NameEditor.Enabled ? SystemColors.Window : SystemColors.Control);
@@ -179,16 +220,33 @@ internal partial class FrmMatrix
             TextRenderer.DrawText(g, m.MachineName, m.NameEditor.Font, name,
                 m.NameEditor.Enabled ? SystemColors.WindowText : SystemColors.GrayText,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            var state = m.EnabledBox.Enabled
-                ? (m.MachineEnabled ? CheckBoxState.CheckedNormal : CheckBoxState.UncheckedNormal)
-                : (m.MachineEnabled ? CheckBoxState.CheckedDisabled : CheckBoxState.UncheckedDisabled);
-            CheckBoxRenderer.DrawCheckBox(g, CheckBounds(tile, m).Location, state);
+        }
+
+        internal bool ClearSelection()
+        {
+            if (selected < 0) return false;
+            selected = -1;
+            Invalidate();
+            return true;
+        }
+
+        private void SelectOrSwap(int slot)
+        {
+            if (!CanMove) return;
+            if (selected < 0) { selected = slot; Invalidate(); return; }
+            int from = selected;
+            ClearSelection();
+            if (from == slot) return;
+            (order[from], order[slot]) = (order[slot], order[from]);
+            CommitOrder();
+            owner.Setup.Reordered();
         }
 
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
-            if (e.Button == MouseButtons.Right) { FinishDrag(false); return; }
+            if (e.Button == MouseButtons.Right) { ClearSelection(); FinishDrag(false); return; }
+            if (!CanMove) return;
             if (e.Button != MouseButtons.Left || held != null) return;
             for (int i = 0; i < slots.Length; i++)
             {
@@ -209,7 +267,7 @@ internal partial class FrmMatrix
             var threshold = new Rectangle(start.X - SystemInformation.DragSize.Width / 2,
                 start.Y - SystemInformation.DragSize.Height / 2, SystemInformation.DragSize.Width, SystemInformation.DragSize.Height);
             if (!dragging && threshold.Contains(pointer)) return;
-            if (!dragging) { dragging = true; PlaceEditors(); }
+            if (!dragging) { selected = -1; dragging = true; PlaceEditors(); }
             // A target must be entered decisively, avoiding flip-flop at its boundary.
             for (int i = 0; i < slots.Length; i++)
             {
@@ -228,7 +286,10 @@ internal partial class FrmMatrix
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
-            if (e.Button == MouseButtons.Left) FinishDrag(ClientRectangle.Contains(e.Location));
+            if (e.Button != MouseButtons.Left || held == null) return;
+            bool click = !dragging && slots[focusedSlot].Contains(e.Location);
+            FinishDrag(ClientRectangle.Contains(e.Location));
+            if (click) SelectOrSwap(focusedSlot);
         }
         protected override void OnMouseCaptureChanged(EventArgs e)
         {
@@ -245,7 +306,8 @@ internal partial class FrmMatrix
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
-            if (held != null || slots.Length == 0) return;
+            if (held != null || slots.Length == 0 || !CanMove) return;
+            if (e.KeyCode == Keys.Space) { SelectOrSwap(focusedSlot); e.Handled = true; return; }
             int columns = owner.matrixOneRow ? 4 : 2;
             int next = e.KeyCode switch { Keys.Left => focusedSlot % columns > 0 ? focusedSlot - 1 : focusedSlot,
                 Keys.Right => focusedSlot % columns < columns - 1 ? focusedSlot + 1 : focusedSlot,
@@ -254,7 +316,7 @@ internal partial class FrmMatrix
             if (e.Control && next != focusedSlot)
             {
                 (order[focusedSlot], order[next]) = (order[next], order[focusedSlot]);
-                CommitOrder(); PlaceEditors();
+                selected = -1; CommitOrder(); owner.Setup.Reordered();
             }
             focusedSlot = next; Invalidate();
             e.Handled = e.KeyCode is Keys.Left or Keys.Right or Keys.Up or Keys.Down;
@@ -262,16 +324,16 @@ internal partial class FrmMatrix
         private void CommitOrder()
         {
             Array.Copy(order, owner.machines, order.Length);
-            for (int i = 0; i < order.Length; i++)
-                order[i].Location = new Point(slots[i].Left + Left, slots[i].Top + Top);
         }
+
         internal void FinishDrag(bool commit)
         {
             if (held == null || finishing) return;
+            bool moved = commit && dragging && CanMove;
             finishing = true;
             try
             {
-                if (commit && dragging) CommitOrder();
+                if (moved) CommitOrder();
                 else
                 {
                     order = (Machine[])owner.machines.Clone();
@@ -281,6 +343,7 @@ internal partial class FrmMatrix
                 PlaceEditors(); Invalidate();
             }
             finally { finishing = false; }
+            if (moved) owner.Setup.Reordered();
         }
         protected override void OnVisibleChanged(EventArgs e)
         {

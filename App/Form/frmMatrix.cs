@@ -3,12 +3,10 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Drawing;
 using System.Globalization;
-using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
 using Microsoft.PowerToys.Telemetry;
@@ -53,8 +51,6 @@ namespace MouseWithoutBorders
         {
             InitializeComponent();
 
-            textBoxEnc.Font = new System.Drawing.Font(Control.DefaultFont.Name, 12F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, 0);
-
             Text = Application.ProductName + " " + Application.ProductVersion + " - Settings";
             toolTip.ToolTipTitle = Application.ProductName;
             Deactivate += (_, _) =>
@@ -75,101 +71,9 @@ namespace MouseWithoutBorders
             Common.MatrixForm = null;
         }
 
-        private void ButtonOK_Click(object sender, EventArgs e)
+        private async void ButtonOK_Click(object sender, EventArgs e)
         {
-            buttonOK.Enabled = false;
-
-            if (!ValidateMachineNames() || !SaveIpMappings())
-            {
-                buttonOK.Enabled = true;
-                return;
-            }
-
-            if (!UpdateKey(Regex.Replace(textBoxEnc.Text, @"\s+", string.Empty)))
-            {
-                buttonOK.Enabled = true;
-                return;
-            }
-
-            string[] st = new string[MachineStuff.MAX_MACHINE];
-            for (int i = 0; i < MachineStuff.MAX_MACHINE; i++)
-            {
-                if (machines[i].MachineEnabled)
-                {
-                    st[i] = machines[i].MachineName.Trim();
-                }
-                else
-                {
-                    st[i] = string.Empty;
-                }
-            }
-
-            MachineStuff.MachineMatrix = st;
-            Setting.Values.MatrixOneRow = matrixOneRow = !checkBoxTwoRow.Checked;
-
-            if (Process.GetCurrentProcess().SessionId != NativeMethods.WTSGetActiveConsoleSessionId())
-            {
-                Program.StartService();
-                Common.ShowToolTip("New settings applied on the physical console session!", 3000, ToolTipIcon.Warning, false);
-            }
-            else
-            {
-                SocketStuff.InvalidKeyFound = false;
-                showInvalidKeyMessage = false;
-                InitAndCleanup.ReopenSocketDueToReadError = true;
-                Common.ReopenSockets(true);
-
-                for (int i = 0; i < 10; i++)
-                {
-                    if (Common.AtLeastOneSocketConnected())
-                    {
-                        Common.MMSleep(0.5);
-                        break;
-                    }
-
-                    Common.MMSleep(0.2);
-                }
-
-                MachineStuff.SendMachineMatrix();
-            }
-
-            buttonOK.Enabled = true;
-        }
-
-        private bool ValidateMachineNames()
-        {
-            var configuredNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (Machine machine in machines)
-            {
-                if (!machine.MachineEnabled)
-                {
-                    continue;
-                }
-
-                string machineName = machine.MachineName.Trim();
-                if (string.IsNullOrEmpty(machineName))
-                {
-                    ShowMachineNameError(machine, "Enter a computer name or clear its checkbox before applying the layout.");
-                    return false;
-                }
-
-                if (!MachineStuff.ValidTileName(machineName))
-                {
-                    ShowMachineNameError(machine, "Computer names cannot contain commas or control characters. Enter the Windows device name.");
-                    return false;
-                }
-
-                if (!configuredNames.Add(machineName))
-                {
-                    string message = machineName.Equals(Common.MachineName, StringComparison.OrdinalIgnoreCase)
-                        ? "This computer can appear only once in the layout."
-                        : $"The computer name '{machineName}' appears more than once.";
-                    ShowMachineNameError(machine, message);
-                    return false;
-                }
-            }
-
-            return true;
+            if (Setup != null && SaveIpMappings()) await Setup.ApplyAsync();
         }
 
         private bool SaveIpMappings()
@@ -190,22 +94,10 @@ namespace MouseWithoutBorders
             }
         }
 
-        private void ShowMachineNameError(Machine machine, string message)
-        {
-            buttonOK.Enabled = true;
-            _ = MessageBox.Show(
-                this,
-                message,
-                "Check computer names",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Information);
-            machine.FocusNameEditor();
-        }
-
         internal void UpdateKeyTextBox()
         {
-            _ = Helper.GetUserName();
-            textBoxEnc.Text = Encryption.MyKey;
+            if (Setup != null) Setup.Poll();
+            else textBoxEnc.Text = Setting.Values.MyKey;
         }
 
         private void InitAll()
@@ -307,9 +199,10 @@ namespace MouseWithoutBorders
             if (wasFirstRun || Setting.Values.IsMyKeyRandom)
             {
                 Setting.Values.IsMyKeyRandom = false;
-                checkBoxShowKey.Checked = true;
+                checkBoxShowKey.Checked = false;
             }
 
+            Setup?.Start();
             if (helperTimer == null)
             {
                 helperTimer = new Timer();
@@ -332,6 +225,7 @@ namespace MouseWithoutBorders
             }
              * */
 
+            Setup?.Close();
             if (helperTimer != null)
             {
                 helperTimer.Stop();
@@ -411,37 +305,6 @@ namespace MouseWithoutBorders
             }
         }
 
-        private void AddNewMachine()
-        {
-            string newMachine;
-            Machine unUsedMachine;
-
-            foreach (MachineInf inf in MachineStuff.MachinePool.ListAllMachines())
-            {
-                bool found = false;
-                unUsedMachine = null;
-                newMachine = inf.Name.Trim();
-                foreach (Machine m in machines)
-                {
-                    if (m.MachineName.Equals(
-                        newMachine,
-                        StringComparison.OrdinalIgnoreCase))
-                    {
-                        found = true;
-                    }
-                    else if (unUsedMachine == null && string.IsNullOrEmpty(m.MachineName.Trim()))
-                    {
-                        unUsedMachine = m;
-                    }
-                }
-
-                if (!found && unUsedMachine != null)
-                {
-                    unUsedMachine.MachineName = newMachine;
-                }
-            }
-        }
-
         private int helperTimerCounter;
         private bool showInvalidKeyMessage;
 
@@ -452,7 +315,7 @@ namespace MouseWithoutBorders
             if (Setting.Values.Changed)
             {
                 Setting.Values.Changed = false;
-                matrixOneRow = Setting.Values.MatrixOneRow;
+                if (Setup == null) matrixOneRow = Setting.Values.MatrixOneRow;
                 LoadSettingsToUI();
 
                 /*
@@ -490,10 +353,10 @@ namespace MouseWithoutBorders
                     Common.SendHello();
                 }
 
-                AddNewMachine();
             }
 
 #if PORTABLE_SINGLE_FILE
+            Setup?.Poll();
             keyNotMatchedMachines = RefreshMatrixConnections();
 #else
             // NOTE(@yuyoyuppe): this option is deprecated
@@ -576,42 +439,6 @@ namespace MouseWithoutBorders
             }
 
             PaintMyLogo();
-        }
-
-        private void ShowKeyErrorMsg(string msg)
-        {
-            MessageBox.Show(this, msg, "Check the security key", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            _ = textBoxEnc.Focus();
-            textBoxEnc.SelectAll();
-        }
-
-        private bool UpdateKey(string newKey)
-        {
-            if (!Encryption.IsKeyValid(newKey, out string rv))
-            {
-                ShowKeyErrorMsg(rv);
-                return false;
-            }
-
-            if (!newKey.Equals(Encryption.MyKey, StringComparison.Ordinal))
-            {
-                try
-                {
-                    Setting.Values.SaveKeySynchronously(newKey);
-                }
-                catch (Exception ex) when (ex is System.IO.IOException or System.IO.InvalidDataException or UnauthorizedAccessException)
-                {
-                    _ = MessageBox.Show(this,
-                        "The new key could not be saved. The previous key remains active.\r\n\r\n" + ex.Message,
-                        "Preferences could not be saved", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    return false;
-                }
-                Encryption.MyKey = newKey;
-                Encryption.GeneratedKey = false;
-            }
-
-            Encryption.MagicNumber = Encryption.Get24BitHash(Encryption.MyKey);
-            return true;
         }
 
         private readonly Machine[] machines = new Machine[MachineStuff.MAX_MACHINE];
@@ -802,14 +629,16 @@ namespace MouseWithoutBorders
         private void LoadSettingsToUI()
         {
 #if PORTABLE_SINGLE_FILE
-            matrixSurface?.FinishDrag(false);
+            if (Setup == null) matrixSurface?.FinishDrag(false);
 #endif
             checkBoxCircle.Checked = Setting.Values.MatrixCircle;
-            checkBoxTwoRow.Checked = !matrixOneRow;
+            if (Setup == null) checkBoxTwoRow.Checked = !matrixOneRow;
             checkBoxBlockMouseAtCorners.Checked = Setting.Values.BlockMouseAtCorners;
             checkBoxDrawMouse.Checked = Setting.Values.DrawMouse;
             checkBoxReverseLookup.Checked = Setting.Values.ReverseLookup;
             checkBoxSameSubNet.Checked = Setting.Values.SameSubNetOnly;
+
+            if (Setup != null) return;
 
             // NOTE(@yuyoyuppe): this option is deprecated
             // checkBoxVKMap.Checked = Setting.Values.UseVKMap;
@@ -1185,18 +1014,7 @@ namespace MouseWithoutBorders
 
         private void ButtonNewKey_Click(object sender, EventArgs e)
         {
-            if (!ValidateMachineNames() || !SaveIpMappings()) return;
-            string message = "Do you really want to generate a new key?\r\n" +
-                "(You would need to enter this key in all other machines to re-establish the connections)";
-
-            if (MessageBox.Show(this, message, Application.ProductName, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
-            {
-                if (!UpdateKey(Encryption.CreateRandomKey())) return;
-                textBoxEnc.Text = Encryption.MyKey;
-                checkBoxShowKey.Checked = true;
-                Encryption.GeneratedKey = true;
-                ButtonOK_Click(null, null);
-            }
+            Setup?.Generate();
         }
 
         private void CheckBoxSendLog_CheckedChanged(object sender, EventArgs e)
@@ -1206,7 +1024,7 @@ namespace MouseWithoutBorders
 
         private void FrmMatrix_Resize(object sender, EventArgs e)
         {
-            if (WindowState != FormWindowState.Minimized)
+            if (Setup == null && WindowState != FormWindowState.Minimized)
             {
                 groupBoxMachineMatrix.Top = groupBoxKeySetup.Top + groupBoxKeySetup.Height + 10;
                 groupBoxMachineMatrix.Height = ClientSize.Height - groupBoxKeySetup.Height - (int)(buttonOK.Height * 3.5);

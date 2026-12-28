@@ -217,6 +217,11 @@ internal static class Receiver
             case PackageType.Heartbeat_ex:
                 Package.PackageReceived.Heartbeat++;
 
+                if (SetupController.Current != null)
+                {
+                    _ = MachineStuff.AddToMachinePool(package);
+                    break;
+                }
                 Encryption.GeneratedKey = Encryption.GeneratedKey || package.Type == PackageType.Heartbeat_ex;
 
                 if (Encryption.GeneratedKey)
@@ -236,6 +241,7 @@ internal static class Receiver
                 break;
 
             case PackageType.Heartbeat_ex_l2:
+                if (SetupController.Current != null) break;
                 Encryption.GeneratedKey = true;
                 Setting.Values.MyKey = Encryption.MyKey;
                 Common.SendPackage(ID.ALL, PackageType.Heartbeat_ex_l3);
@@ -243,6 +249,7 @@ internal static class Receiver
                 break;
 
             case PackageType.Heartbeat_ex_l3:
+                if (SetupController.Current != null) break;
                 Encryption.GeneratedKey = true;
                 Setting.Values.MyKey = Encryption.MyKey;
 
