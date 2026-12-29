@@ -1,5 +1,6 @@
 // Licensed under the MIT license.
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Windows.Forms;
@@ -40,8 +41,9 @@ public sealed class BottomCursorVisualTests
 
         int Visible(Point anchor) => changed.Count(p => bounds.Contains(anchor.X + p.X, anchor.Y + p.Y));
         int before = Visible(top), after = Visible(bottom);
+        int side = Visible(new Point(bounds.Right - 1, bounds.Height / 2));
         string measurement = $"Primary {bounds}, arrow {bitmap.Size}, hotspot {hot}, opaque-background changed pixels {changed.Count}" +
-            $"\n1.4.3 top {top} visible pixels {before}\nBottom {bottom} visible pixels {after}\n";
+            $"\n1.4.3 top {top} visible pixels {before}\nBottom {bottom} visible pixels {after}\nRight edge visible pixels {side}\n";
         Console.WriteLine(measurement);
         if (Environment.GetEnvironmentVariable("RUNNER_TEMP") is string temp)
             File.WriteAllText(Path.Combine(temp, "mwb-settings-stage-cursor-pixels.txt"), measurement);
@@ -55,6 +57,9 @@ public sealed class BottomCursorVisualTests
             Assert.AreEqual(changed.Count(p => p.Y <= 0), after, measurement);
     }
 
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern IntPtr WindowFromPoint(Point point);
+
     [STATestMethod]
     public void BottomRowCoverBlanksAndReleasesWithoutPointerMotion()
     {
@@ -63,25 +68,78 @@ public sealed class BottomCursorVisualTests
             Process.GetCurrentProcess().SessionId != NativeMethods.WTSGetActiveConsoleSessionId())
             Assert.Inconclusive("Requires the disposable Windows runner's active console.");
 
+        // Cursor.Current is specific to the calling input queue. Check the
+        // desktop cursor and window actually under the pointer as well.
+        static IntPtr DesktopCursor()
+        {
+            var info = new NativeMethods.CURSORINFO { cbSize = Marshal.SizeOf<NativeMethods.CURSORINFO>() };
+            Assert.IsTrue(NativeMethods.GetCursorInfo(ref info));
+            return info.hCursor;
+        }
+
         var bounds = Screen.PrimaryScreen!.Bounds;
-        var point = new Point(bounds.Left + bounds.Width / 2, bounds.Bottom - 1);
         var previous = Cursor.Position;
+        var results = new List<string>();
+        var failures = new List<string>();
         try
         {
             using var dot = new FormDot();
+            // The real helper creates this handle at startup and asks for
+            // activation on a handoff (Program.Run, FormHelper.SetForeGround).
+            var window = dot.Handle;
             var blank = dot.Cursor.Handle;
-            Cursor.Position = point;
-            Application.DoEvents();
-            dot.ShowAt(point);
-            Application.DoEvents();
-            Assert.AreEqual(point, Cursor.Position);
-            Assert.IsTrue(dot.Bounds.Contains(point));
-            Assert.AreEqual(blank, Cursor.Current?.Handle ?? IntPtr.Zero);
-            dot.Hide();
-            Application.DoEvents();
-            Assert.AreEqual(point, Cursor.Position);
-            Assert.AreNotEqual(blank, Cursor.Current?.Handle ?? IntPtr.Zero);
+            foreach (var point in new[] { new Point(bounds.Width / 2, 4),
+                new Point(bounds.Right - 1, bounds.Height / 2), new Point(bounds.Width / 2, bounds.Bottom - 1) })
+            {
+                bool bottom = point.Y == bounds.Bottom - 1;
+                int repeats = bottom ? 16 : 4;
+                for (int i = 0; i < repeats; ++i)
+                {
+                    Cursor.Position = new Point(bounds.Width / 3, bounds.Height / 2);
+                    Application.DoEvents();
+                    Cursor.Position = point;
+                    if ((i & 1) == 0) Application.DoEvents();
+                    var timer = Stopwatch.StartNew();
+                    dot.ShowAt(point);
+                    if (NativeMethods.GetForegroundWindow() != window)
+                    {
+                        dot.Activate();
+                        NativeMethods.SetForegroundWindow(window);
+                    }
+                    Application.DoEvents();
+                    bool own = WindowFromPoint(point) == window;
+                    bool immediate = DesktopCursor() == blank;
+                    bool ready = SpinWait.SpinUntil(() =>
+                    {
+                        Application.DoEvents();
+                        return WindowFromPoint(point) == window && DesktopCursor() == blank;
+                    }, 200);
+                    long elapsed = timer.ElapsedMilliseconds;
+                    System.Threading.Thread.Sleep(20);
+                    Application.DoEvents();
+                    bool held = DesktopCursor() == blank && WindowFromPoint(point) == window;
+                    var line = $"{point} test={i} initiallyOwned={own} immediate={immediate} ready={ready} ms={elapsed} held={held} active={NativeMethods.GetForegroundWindow() == window} current={Cursor.Current?.Handle == blank}";
+                    Assert.AreEqual(point, Cursor.Position);
+                    Assert.IsTrue(dot.Bounds.Contains(point));
+                    dot.Hide();
+                    bool released = SpinWait.SpinUntil(() =>
+                    {
+                        Application.DoEvents();
+                        return DesktopCursor() != blank && WindowFromPoint(point) != window;
+                    }, 200);
+                    line += $" released={released}";
+                    results.Add(line);
+                    if (bottom && (!ready || !held || !released)) failures.Add(line);
+                    Assert.AreEqual(point, Cursor.Position);
+                }
+            }
+            Assert.AreEqual(0, failures.Count, string.Join(Environment.NewLine, failures));
         }
-        finally { Cursor.Position = previous; }
+        finally
+        {
+            Cursor.Position = previous;
+            if (Environment.GetEnvironmentVariable("RUNNER_TEMP") is string temp)
+                File.WriteAllLines(Path.Combine(temp, "mwb-settings-stage-cursor-cover.txt"), results);
+        }
     }
 }
