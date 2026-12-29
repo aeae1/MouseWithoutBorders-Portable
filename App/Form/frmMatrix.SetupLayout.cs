@@ -21,11 +21,13 @@ internal partial class FrmMatrix
         private static Color Link => SystemInformation.HighContrast ? SystemColors.HotTrack : Color.FromArgb(0, 87, 135);
         private readonly Dictionary<string, Control> elements = new();
         private readonly HashSet<Control> used = new();
+        private readonly HashSet<Control> groupResults = new();
         private readonly Dictionary<Label, (string Prefix, long Until)> clocks = new();
         private int line, gap, left, right;
         private int Width => right - left;
         private int Row => Math.Max(form.textBoxEnc.PreferredHeight + 1, line + gap * 2);
         private bool Full => View.Slots.All(n => n.Length != 0);
+        private bool CanMerge => View.Slots.Count(n => n.Length != 0) == 2;
         private bool Ready => !Saving && Draft.CanEdit && !Draft.Dirty;
         private int Measure(string text, Font font = null) => TextRenderer.MeasureText(text, font ?? sheet.Font).Width;
 
@@ -147,6 +149,7 @@ internal partial class FrmMatrix
             {
                 PublishIntent();
                 used.Clear();
+                groupResults.Clear();
                 clocks.Clear();
                 line = sheet.Font.Height;
                 gap = Math.Max(3, line / 3);
@@ -239,7 +242,7 @@ internal partial class FrmMatrix
             string help = View.VisibleUntil > 0 ? "Hide this PC to edit its key." :
                 !canEdit ? "The key is read-only during setup." :
                 Draft.Multiple ? "Type or generate a key. Click Apply to save it for the group." :
-                "Optional. Enter the other PC’s name and key to join.";
+                "Use the other PC’s name and key to join an open slot.";
             int label = Measure("Other PC") + gap;
             int fieldY = Draft.Multiple ? keyY : keyY - Row - gap / 2;
             Caption("keyHelp", help, x, top, span, fieldY - top, color: Muted);
@@ -363,19 +366,32 @@ internal partial class FrmMatrix
                 return;
             }
             int pitch = (work.Bottom - top - gap) / perPage;
-            int action = Math.Max(ActionWidth("Reconnect"), Measure("Another group") + gap);
+            int action = Math.Max(ActionWidth("Reconnect"), Measure("4-PC limit") + gap);
             int clock = Measure("Visible for 2:00") + gap;
             int index = resultPage * perPage;
             for (int i = 0; i < perPage && i + index < View.Results.Length; i++)
             {
                 var item = View.Results[index + i];
                 string id = "result" + i;
-                Caption(id + "Name", item.Name, x, top, end - action - clock - x - gap * 2, Row, headingFont);
+                int nameEnd = end - action - clock - gap * 2;
+                if (item.OtherGroup && CanMerge)
+                {
+                    // Distinguish a whole-group connection from pairing a single visible PC.
+                    int tag = Measure("Group") + gap;
+                    nameEnd -= tag;
+                    groupResults.Add(Caption(id + "Group", "Group", nameEnd, top, tag, Row, color: Muted));
+                }
+                Caption(id + "Name", item.Name, x, top, nameEnd - x, Row, headingFont);
                 Clock(id + "Time", "Visible for ", item.ExpiresAt, end - action - gap - clock, top + (Row - line - 4) / 2, clock);
-                if (item.OtherGroup)
-                    Caption(id + "Group", "Another group", end - action, top, action, Row, color: Red, alignment: ContentAlignment.MiddleCenter);
-                else Command(id + "Choose", item.Reconnect ? "Reconnect" : "Connect",
-                    () => controller?.Pair(item.Token), Ready && !Full && !View.Searching, end - action, top, action, Green);
+                if (item.OtherGroup && !CanMerge)
+                    groupResults.Add(Caption(id + "Group", "4-PC limit", end - action, top, action, Row,
+                        color: Red, alignment: ContentAlignment.MiddleCenter));
+                else
+                {
+                    Command(id + "Choose", item.Reconnect && !item.OtherGroup ? "Reconnect" : "Connect",
+                        () => controller?.Pair(item.Token), Ready && !Full && !View.Searching, end - action, top, action, Green);
+                    if (item.OtherGroup) groupResults.Add(elements[id + "Choose"]);
+                }
                 top += pitch;
             }
         }
@@ -443,7 +459,7 @@ internal partial class FrmMatrix
                     end -= width + gap;
                     string names = string.Join(", ", Draft.Removed);
                     if (Measure(names) > (end - x) / 2) names = Draft.Removed.Count + (Draft.Removed.Count == 1 ? " PC" : " PCs");
-                    string extra = !Draft.Rotate ? "PCs with the key can reconnect." :
+                    string extra = !Draft.Rotate ? "The key lets them rejoin an open slot." :
                         Draft.Problem.Length > 0 ? "Check the key field." : "The old key will stop working.";
                     Message("pending", View.Warning && View.Notice.Length > 0 ?
                         View.Notice : $"Apply to remove {names}. {extra}", true);
@@ -458,8 +474,10 @@ internal partial class FrmMatrix
             }
             else if (View.VisibleUntil > 0)
                 Message("visibleHelp", $"On the other PC, click Find PCs. Choose {View.Name} and click Connect.", false, true);
-            else if (View.ShowResults && View.Results.Any(item => item.OtherGroup))
-                Message("groupHelp", "To move a PC from another group, choose Leave group on that PC, click Apply, then make it visible again.", true);
+            else if (View.ShowResults && groupResults.Count > 0)
+                Message("groupHelp", CanMerge ? "Two groups of two can join with the same saved key. Click Connect to combine both layouts." :
+                    Full ? "4-PC limit. Remove one here first. On the PC you want to move, choose Leave group and click Apply." :
+                    "4-PC limit. To move one PC, choose Leave group on it, click Apply, then make it visible again.", !CanMerge);
             else if (View.ShowResults)
                 Message("searchHelp", Full ? "To add another PC, remove one from the layout and click Apply first." :
                     View.Results.Length > 0 ? "Choose one computer at a time. Other visible PCs will stay in the results." :
@@ -471,7 +489,7 @@ internal partial class FrmMatrix
                     $"Use your saved key to reconnect to {View.ReconnectTo}.", View.KeyExpired);
             }
             else if (!Draft.Multiple && !View.HasPaired)
-                Message("addHelp", "Make one PC visible for two minutes, then click Find PCs on the other.");
+                Message("addHelp", "Make one PC visible for two minutes. Click Find PCs only on the other PC.");
             else
             {
                 // Keep room for future feedback without moving the tiles or footer.

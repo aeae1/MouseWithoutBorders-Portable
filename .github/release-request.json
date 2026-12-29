@@ -1,22 +1,22 @@
 {
-  "tag": "mwb-v1.4.1-rc.1",
-  "title": "Mouse Without Borders Portable 1.4.1-rc.1 · Compact Machine Setup",
-  "prerelease": true,
-  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.1-rc.1/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.1-rc.1/MouseWithoutBorders.exe.sha256)\n\n**Use this build on every PC.** It changes how computers authenticate and cannot exchange input with 1.4.0. Finish transfers, exit MWB, and back up each computer’s own MouseWithoutBorders.prefs.json before replacing the EXE.",
+  "tag": "mwb-v1.4.1",
+  "title": "Mouse Without Borders Portable 1.4.1",
+  "prerelease": false,
+  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.1/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.1/MouseWithoutBorders.exe.sha256)\n\n**Update every PC together**, especially if you tried the compact setup preview. Finish transfers, exit MWB and back up each PC’s own MouseWithoutBorders.prefs.json. Replace the EXE and leave that PC’s preferences in place.",
   "changes": [
-    "Compact Machine Setup puts this PC’s name and connection buttons beside the masked key. Find PCs and the number check use that same space. Four tiles, status and Apply stay in view.",
-    "Click Connect and check all six digits on both screens. Only the PC you make visible can appear as a new search result. Hover over controls for help.",
-    "A matching key allows access even from a PC outside your layout. Layouts remain separate. Use different random keys for groups that should stay private.",
-    "Remove keeps the current key by default. Check Also change key before Apply to replace it on the remaining PCs. A PC with the replacement key can connect again."
+    "MWB hides the local pointer at the screen edge before moving it to the parking spot. Returning quickly cancels a pending move.",
+    "Compact Machine Setup keeps the PC name, connection controls, key and four tiles in view. Hover over controls for help. Pairing notices clear after five seconds and first-time guidance retires after pairing.",
+    "Make one PC visible and click Find PCs, then Connect on the other. Two groups of two with the same saved key can combine into one layout. Keep all four PCs online. The group you contact keeps its positions.",
+    "Offline PCs count toward the four slots. A fifth PC cannot join or start sharing input, clipboard data or files. Remove a PC to make room.",
+    "Remove frees a slot. To revoke the old key too, check Also change key before Apply. Keep the remaining computers online while saving."
   ],
   "testing": [
-    "Try one and two rows at your usual Windows display scale, including search, pairing, removal and Undo.",
-    "Test reconnecting with the old key after a normal removal, then test removing with Also change key. Keep the remaining PCs online.",
-    "To roll back, close MWB on every PC and restore 1.4.0 and each PC’s own saved preferences."
+    "Windows x64 checks cover cursor visibility before moving, rapid returns, pairing, group merges, rejected fifth PCs and stale connections.",
+    "For a physical handoff check, move back and forth across the edge in both directions, then try a keyboard switch and a file drag."
   ],
   "known_limitations": [
-    "Use on a trusted private network. The shared key grants access to input and shared data. Use a different key for each independent group.",
-    "The pointer handoff change is being tested separately. This candidate retains the existing cursor behavior.",
-    "The EXE is unsigned. Windows may display a SmartScreen warning. Protected UAC prompts and sign-in screens remain unsupported."
+    "Use MWB on a trusted private network. Anyone with the key can request to join an available slot. Use separate random keys for independent groups.",
+    "Windows desktop tests cannot verify the absence of a one-frame flash on every display and graphics driver.",
+    "The EXE is unsigned. Windows may show a SmartScreen warning. Protected UAC prompts and sign-in screens remain unsupported."
   ]
 }

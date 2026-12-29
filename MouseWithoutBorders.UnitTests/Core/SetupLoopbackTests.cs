@@ -16,7 +16,7 @@ public sealed class SetupLoopbackTests
 {
     internal sealed class Network : IDisposable
     {
-        private static readonly string[] Names = ["lenovo", "net", "laptop", "studio"];
+        private static readonly string[] Names = ["lenovo", "net", "laptop", "studio", "fifth", "sixth"];
         private readonly Dictionary<string, IPEndPoint> addresses = new(StringComparer.OrdinalIgnoreCase);
         private readonly ConcurrentDictionary<int, SetupBook> saved = new();
         private readonly List<SetupController> nodes = new();

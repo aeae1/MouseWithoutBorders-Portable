@@ -30,16 +30,6 @@ namespace MouseWithoutBorders
 
         internal static FormHelper FormHelper;
 
-        private static FormDot dotForm;
-
-        internal static FormDot DotForm
-        {
-            get
-            {
-                return dotForm != null && !dotForm.IsDisposed ? dotForm : (dotForm = new FormDot());
-            }
-        }
-
         /// <summary>
         /// The main entry point for the application.
         /// </summary>
@@ -104,10 +94,15 @@ namespace MouseWithoutBorders
             Application.SetHighDpiMode(HighDpiMode.SystemAware);
             Application.SetCompatibleTextRenderingDefault(false);
 
-            dotForm = new FormDot();
-            Application.Run(FormHelper = new FormHelper());
-
-            etwTrace?.Dispose();
+            try
+            {
+                FormHelper = new FormHelper();
+                Application.Run(FormHelper);
+            }
+            finally
+            {
+                etwTrace?.Dispose();
+            }
         }
     }
 }

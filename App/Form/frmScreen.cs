@@ -969,6 +969,8 @@ namespace MouseWithoutBorders
             Common.SendPackage(des, PackageType.CaptureScreenCommand);
         }
 
+        internal CursorParking Parking { get; private set; }
+
         private void FrmScreen_Shown(object sender, EventArgs e)
         {
             MachineStuff.AssertOneInstancePerDesktopSession();
@@ -977,6 +979,8 @@ namespace MouseWithoutBorders
             Hide();
             if (!Common.RunOnLogonDesktop && !Common.RunOnScrSaverDesktop)
             {
+                Parking = new CursorParking();
+                Disposed += (_, _) => Parking.Dispose();
                 try { DurableTransfers.Initialize(); }
                 catch (Exception error) { Logger.Log(error); TransferDialogs.Alert("Transfer recovery could not be loaded: " + error.Message, Application.ProductName); }
             }

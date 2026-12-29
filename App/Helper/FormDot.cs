@@ -4,56 +4,100 @@
 
 using System;
 using System.Drawing;
-using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+using MouseCursor = System.Windows.Forms.Cursor;
 using System.Windows.Forms;
-
-#if PORTABLE_SINGLE_FILE
-using static MouseWithoutBorders.HelperHost.NativeMethods;
-using NativeMethods = MouseWithoutBorders.HelperHost.NativeMethods;
-using Program = MouseWithoutBorders.HelperHost.Program;
-#else
-using static MouseWithoutBorders.NativeMethods;
-#endif
 
 namespace MouseWithoutBorders
 {
     internal sealed partial class FormDot : System.Windows.Forms.Form
     {
-        private int left;
-        private int top;
+        private MouseCursor blank;
+
+        [DllImport("user32.dll", ExactSpelling = true)]
+        private static extern IntPtr CreateCursor(IntPtr instance, int x, int y, int width, int height, byte[] andMask, byte[] xorMask);
+
+        [DllImport("user32.dll", ExactSpelling = true)]
+        private static extern bool DestroyCursor(IntPtr cursor);
+
+        [DllImport("user32.dll", ExactSpelling = true)]
+        private static extern IntPtr WindowFromPoint(Point point);
+
+        internal bool Passive { get; init; }
+
+        protected override bool ShowWithoutActivation => Passive;
 
         internal FormDot()
         {
             InitializeComponent();
-            Cursor = CreateDotCursor();
+
+            // A monochrome AND bit of 1 and XOR bit of 0 preserve every
+            // background pixel. Cursor bitmap scan lines are WORD-aligned.
+            Size size = SystemInformation.CursorSize;
+            int bytes = ((size.Width + 15) / 16) * 2 * size.Height;
+            byte[] mask = new byte[bytes];
+            Array.Fill(mask, (byte)0xff);
+            IntPtr handle = CreateCursor(Class.NativeMethods.GetModuleHandle(null), 0, 0, size.Width, size.Height, mask, new byte[bytes]);
+            if (handle != IntPtr.Zero)
+            {
+                blank = new MouseCursor(handle);
+                Cursor = blank;
+            }
         }
 
-        public void SetPosition(int left, int top)
+        internal void SetPosition(Point center)
         {
-            this.left = left - 2;
-            this.top = top - 2;
+            // Position before the first Show and on repeated handoffs, even
+            // when the form is already visible and Shown will not fire again.
+            SetBounds(center.X - 2, center.Y - 2, 4, 4);
         }
 
-        private Cursor CreateCursor(Bitmap bmp, int xHotSpot, int yHotSpot)
+        internal void ShowAt(Point center)
         {
-            IconInfo tmp = default;
-            tmp.xHotspot = xHotSpot;
-            tmp.yHotspot = yHotSpot;
-            tmp.fIcon = false;
-            tmp.hbmColor = bmp.GetHbitmap();
-            tmp.hbmMask = bmp.GetHbitmap();
-            return new Cursor(NativeMethods.CreateIconIndirect(ref tmp));
+            SetPosition(center);
+            TopMost = true;
+            Show();
+
+            // The pointer may already be stationary here. Don't wait for the
+            // next WM_SETCURSOR, or change the pointer over another window.
+            _ = TryBlank();
         }
 
-        private Cursor CreateDotCursor()
+        internal bool Covers(Point p) => blank != null && Visible && WindowFromPoint(p) == Handle;
+
+        internal bool TryBlank()
         {
-            Bitmap bitmap = new(32, 32, PixelFormat.Format24bppRgb);
-            bitmap.MakeTransparent(Color.Black);
-            Graphics g = Graphics.FromImage(bitmap);
-            g.DrawLine(Pens.Gray, 0, 0, 1, 1);
-            Cursor c = CreateCursor(bitmap, 0, 0);
-            bitmap.Dispose();
-            return c;
+            if (!Covers(MouseCursor.Position)) return false;
+            MouseCursor.Current = blank;
+            return MouseCursor.Current?.Handle == blank.Handle;
+        }
+
+        internal bool HasBlankCursor => blank != null && MouseCursor.Current?.Handle == blank.Handle;
+
+        private void RestoreCursor()
+        {
+            if (HasBlankCursor)
+            {
+                MouseCursor.Current = Cursors.Default;
+            }
+        }
+
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            if (!Visible) RestoreCursor();
+            base.OnVisibleChanged(e);
+        }
+
+        private void DisposeCursor()
+        {
+            if (blank == null) return;
+            RestoreCursor();
+            Cursor = null;
+            // Cursor(IntPtr) wraps the handle without taking ownership.
+            IntPtr handle = blank.Handle;
+            blank.Dispose();
+            blank = null;
+            _ = DestroyCursor(handle);
         }
 
         private void FormDot_FormClosing(object sender, FormClosingEventArgs e)
@@ -62,30 +106,6 @@ namespace MouseWithoutBorders
             {
                 e.Cancel = true;
             }
-        }
-
-        private void FormDot_Shown(object sender, EventArgs e)
-        {
-            MoveMe();
-        }
-
-        private void MoveMe()
-        {
-            Left = left;
-            Top = top;
-            Width = 4;
-            Height = 4;
-        }
-
-        private void FormDot_Click(object sender, EventArgs e)
-        {
-            IntPtr foreGroundWindow = NativeMethods.GetForegroundWindow();
-            Program.FormHelper.SendLog($"{nameof(FormDot_Click)}.Foreground window ({foreGroundWindow}) is " + (foreGroundWindow == Handle ? string.Empty : "not ") + $"the dot form: {Program.DotForm.Handle}.");
-        }
-
-        private void FormDot_VisibleChanged(object sender, EventArgs e)
-        {
-            MoveMe();
         }
     }
 }

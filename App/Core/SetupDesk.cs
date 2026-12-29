@@ -148,11 +148,12 @@ internal sealed record SetupHello(Guid Offer, Guid Device, string Name, Guid Gro
         new(offer, b.Device, b.Name, b.Desk.Id, b.Desk.People.Length, b.Chosen, b.Retained,
             b.Previous?.Group ?? Guid.Empty, b.Previous?.Slot ?? -1, port);
 
-    internal bool Compatible(SetupHello peer) =>
+    internal bool Compatible(SetupHello peer, bool merging = false) =>
         peer != null && peer.Offer == Offer && peer.TcpPort == TcpPort && peer.Device != Guid.Empty
         && peer.Device != Device && SetupDesk.ValidName(peer.Name) && !SetupDesk.Names.Equals(peer.Name, Name)
         && peer.Count is >= 1 and <= 4 && peer.OldSlot is >= -1 and < 4 && Count + peer.Count <= 4
-        && (peer.Count == 1 || Count == 1) && (peer.Count == 1 || peer.Group != Guid.Empty)
+        && (merging ? Count == 2 && peer.Count == 2 && Group != peer.Group : peer.Count == 1 || Count == 1)
+        && (peer.Count == 1 || peer.Group != Guid.Empty)
         && (!peer.Retained || (peer.Group == Guid.Empty && peer.Count == 1)) && peer.Chosen >= 0;
 
     internal static SetupHello Owner(SetupHello host, SetupHello finder)

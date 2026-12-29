@@ -17,7 +17,8 @@ internal sealed partial class SetupController
     // group access. A password holder may ask to join, not send group edits.
     private const byte Manual = 1, Members = 2;
     private sealed record Request(string Op, Guid From, Guid To, Guid Change,
-        SetupHello Hello = null, DeskProposal Plan = null, long Serial = 0, bool KeyChanged = false);
+        SetupHello Hello = null, DeskProposal Plan = null, long Serial = 0, bool KeyChanged = false,
+        DeskPeer[] Roster = null, Guid Invitation = default);
     private sealed record Reply(string Status, SetupHello Hello = null, DeskProposal Plan = null, Guid[] Active = null);
     private readonly SemaphoreSlim clients = new(6, 6);
     private TcpListener listener;
@@ -25,6 +26,8 @@ internal sealed partial class SetupController
     private readonly Dictionary<Guid, long> lastSignals = new();
     private TaskCompletionSource staged;
     private const string Blocked = "Finish or undo the other PC’s setup changes and try again.";
+    private const string Capacity = "A layout holds four PCs. Remove a PC and click Apply first.";
+    private const string MergeKey = "Both groups need the same saved key. To move only one PC, choose Leave group on it first.";
     private const string Conflict = "The group changed. Check the layout and try again.";
 
     internal void Start(TcpListener server)
@@ -82,32 +85,52 @@ internal sealed partial class SetupController
             var request = Decode<Request>(await channel.ReceiveAsync(ct));
             if (kind[0] == Manual)
             {
-                if (request.Op != "join" || request.Hello?.Device != request.From ||
+                bool merging = request.Op == "merge";
+                if ((!merging && request.Op != "join") || request.Hello?.Device != request.From ||
                     !SetupDesk.Names.Equals(await channel.ReceiveAsync(ct), original.Name)) return;
                 var local = SetupHello.For(original, Guid.Empty, dataPort);
                 var peer = request.Hello;
                 // An explicit name and key can start a new layout even when
-                // either side kept a key after leaving. Only a saved Reconnect
-                // request is bound to the original device and group.
+                // either side kept a key after leaving. A saved Reconnect is
+                // bound to the original device and group. A discovered merge
+                // must match the group and the current visibility window.
                 if ((request.To != Guid.Empty && request.To != original.Device) ||
                     (request.Change != Guid.Empty && request.Change != local.Group))
                 {
                     await Send(channel, new("moved"), ct);
                     return;
                 }
-                if (!local.Compatible(peer) || peer.Count != 1 ||
+                if (peer.Count is >= 1 and <= 4 && local.Count + peer.Count > 4)
+                {
+                    await Send(channel, new("full"), ct);
+                    return;
+                }
+                if (!local.Compatible(peer, merging) || (!merging && peer.Count != 1) ||
                     original.Desk.ByName(peer.Name) != null || original.Desk.ById(peer.Device) != null)
                 {
                     await Send(channel, new("invalid"), ct);
                     return;
                 }
-                bool ok;
-                lock (gate) ok = original == book && !leaving && !editing && !original.Others.Any(x => Held(x, false)) && Begin();
-                if (!ok) { await Send(channel, new("busy"), ct); return; }
+                var combined = merging ? Merge(original, peer, request.Roster, socket) : null;
+                if (merging && combined == null) { await Send(channel, new("invalid"), ct); return; }
+                bool expired, ok;
+                lock (gate)
+                {
+                    expired = request.Invitation != Guid.Empty &&
+                        (visible?.Token != request.Invitation || visible.ExpiresAt <= Environment.TickCount64);
+                    ok = !expired && original == book && !leaving && !editing && original.Pending == null &&
+                        !original.Others.Any(x => Held(x, false)) && Begin();
+                }
+                if (!ok) { await Send(channel, new(expired ? "expired" : "busy"), ct); return; }
                 try
                 {
                     await Send(channel, new("hello", local), ct);
-                    await AdmitAsync(socket, channel, original, local, peer, true, ct);
+                    if (merging)
+                    {
+                        Hide();
+                        await PublishAsync(original, combined, channel, ct, mergePartner: peer.Device);
+                    }
+                    else await AdmitAsync(socket, channel, original, local, peer, true, ct);
                 }
                 finally { End(); }
                 return;
@@ -140,6 +163,20 @@ internal sealed partial class SetupController
                 case "depart":
                     if (!await ReceiveDepartureAsync(original, sender, request.Change, request.Op == "remove", ct, request.KeyChanged)) return;
                     break;
+                case "mergeVote":
+                    // A separate opcode prevents older builds voting on an
+                    // unfamiliar change of group or silently dropping a PC.
+                    bool vote;
+                    lock (gate) vote = original == book && original.Desk.Generation == request.Change &&
+                        !editing && !leaving && ValidMerge(original, request.Plan, sender.Device) && Begin();
+                    if (!vote) { await Send(channel, new("busy"), ct); return; }
+                    try
+                    {
+                        await StageAsync(channel, original, request.Plan, request.Plan.Author,
+                            request.Plan.Author != sender.Device, ct);
+                    }
+                    finally { End(); }
+                    return;
                 case "prepare":
                     bool accept;
                     // A peer may have missed a departure while offline. A prepare still
@@ -320,10 +357,18 @@ internal sealed partial class SetupController
         });
     }
 
-    private async Task JoinKnownAsync(SetupBook before, DeskPeer target, string key, bool returning, CancellationToken token)
+    private async Task JoinKnownAsync(SetupBook before, DeskPeer target, string key, bool returning, CancellationToken token,
+        SetupOffer offer = null)
     {
-        if (before.Grouped || !SetupDesk.ValidKey(key) || !SetupDesk.ValidName(target.Name) ||
-            SetupDesk.Names.Equals(before.Name, target.Name)) throw new SetupError("Check the PC name and key.");
+        bool merging = before.Grouped;
+        if (before.Desk.People.Length == 4) throw new SetupError(Capacity);
+        if (merging && key != before.Key) throw new SetupError(MergeKey);
+        if (merging && before.Pending != null) throw new SetupError(Blocked);
+        if (!SetupDesk.ValidKey(key) || !SetupDesk.ValidName(target.Name) ||
+            before.Desk.ByName(target.Name) != null) throw new SetupError("Check the PC name and key.");
+        var group = returning ? before.Previous.Group : Guid.Empty;
+        if (offer != null && (offer.Token == Guid.Empty || !Guid.TryParseExact(offer.GroupId, "N", out group) || group == Guid.Empty))
+            throw new SetupError("The other group changed. Find PCs again.");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(20));
         var ct = deadline.Token;
@@ -334,23 +379,26 @@ internal sealed partial class SetupController
         try
         {
             await using var channel = await PairChannel.OpenKnownAsync(stream, false, key, ct);
-            var request = new Request("join", before.Device, target.Device,
-                returning ? before.Previous.Group : Guid.Empty, local);
+            var request = new Request(merging ? "merge" : "join", before.Device, target.Device, group, local,
+                Roster: merging ? before.Desk.People : null, Invitation: offer?.Token ?? Guid.Empty);
             await channel.SendAsync(Encode(request), ct);
             await channel.SendAsync(target.Name, ct);
             var response = await ReplyFrom(channel, ct);
             var peer = response.Hello;
+            if (response.Status == "full") throw new SetupError(Capacity);
             if (response.Status == "busy") throw new SetupError(Blocked);
+            if (response.Status == "expired") throw new SetupError("Make the other PC visible again, then click Find PCs.");
             if (returning && response.Status == "moved") throw new ContactMoved();
-            if (response.Status != "hello" || !local.Compatible(peer) || !SetupDesk.Names.Equals(peer.Name, target.Name)
-                || (returning && (before.Previous.Group != peer.Group || target.Device != peer.Device)))
+            if (response.Status != "hello" || !local.Compatible(peer, merging) || !SetupDesk.Names.Equals(peer.Name, target.Name)
+                || (group != Guid.Empty && group != peer.Group) || (returning && target.Device != peer.Device))
                 throw new SetupError(returning ? "Check the original group and available slots, or enter a PC name and key to join manually." :
-                    "Check for a duplicate PC name or a full layout. Leave the current group on the joining PC first.");
+                    "Check for duplicate PC names or a changed group. Find PCs again.");
             await ReceivePlanAsync(channel, before, peer, true, ct, key);
         }
         catch (AuthenticationException)
         {
             lock (gate) if (returning && before == book) expiredKey = true;
+            if (merging) throw new SetupError(MergeKey);
             throw new SetupError(returning ? "The saved key no longer matches. Pair again or enter the new key." :
                 "The keys don’t match. Check the key on " + target.Name + ".");
         }

@@ -9,7 +9,7 @@ namespace MouseWithoutBorders.UnitTests.Core;
 public sealed class SetupKeyAccessTests
 {
     [TestMethod]
-    public async Task TwoRemovedPCsCanReuseTheirKeyWithoutMergingLayouts()
+    public async Task SameKeyGroupsStayIsolatedUntilExplicitConnection()
     {
         using var pcs = new SetupLoopbackTests.Network(4);
         await pcs.Join(1);
@@ -30,11 +30,10 @@ public sealed class SetupKeyAccessTests
         pcs.Check(key, second, false, 2, 3);
         Assert.AreNotEqual(pcs[0].Book.Desk.Id, pcs[2].Book.Desk.Id);
         Assert.AreNotEqual(pcs[0].Book.Desk.Secret, pcs[2].Book.Desk.Secret);
-        Assert.AreEqual(pcs[0].WireKey, pcs[2].WireKey);
-        Assert.IsTrue(pcs[0].AllowsPeer("studio") && pcs[3].AllowsPeer("lenovo"));
+        Assert.AreNotEqual(pcs[0].WireKey, pcs[2].WireKey);
+        Assert.IsFalse(pcs[0].AllowsPeer("studio") || pcs[3].AllowsPeer("lenovo"));
 
-        // Matching data credentials do not propagate group edits.
-        await pcs.Join(2, 0, success: false);
+        // A matching saved key alone does not share edits.
         await pcs.Apply(1, new(retained, true));
         pcs.Check(key, second, false, 2, 3);
         await pcs.Apply(2, new(second, true, "OnlyThisDesk52"));

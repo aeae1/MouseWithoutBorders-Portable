@@ -29,9 +29,9 @@ internal partial class FrmMatrix
             Tip(other, other.ReadOnly ? readOnly :
                 "Enter the other PC’s Windows name and its current key, then click Apply. Leave the name blank to set a key on this PC.");
             Tip(form.textBoxEnc, form.textBoxEnc.ReadOnly ? readOnly : Draft.Joining ?
-                "Use the key already saved on the other PC, including capital letters. Spaces are ignored." : Draft.Rotate ?
+                "Enter the other PC’s saved key exactly. Spaces are ignored. Joining requires an open slot." : Draft.Rotate ?
                 "Only the remaining PCs will get this key. You can type a different one before clicking Apply." :
-                "Use 4 to 22 characters. Uppercase and lowercase differ. Anyone with this key can connect, even outside your layout.");
+                "Use 4 to 22 case-sensitive characters. Anyone with the key can join an open slot. Only PCs in the layout have access.");
             Tip(form.checkBoxShowKey, "Show or mask the key in this window. Keep it private when sharing your screen.");
             Tip(form.buttonNewKey, form.buttonNewKey.Enabled ?
                 "Generate 12 random uppercase letters, lowercase letters and digits. The current key stays active until Apply." :
@@ -46,7 +46,7 @@ internal partial class FrmMatrix
                 (Draft.ResetKey ? "Leave and replace this PC’s key. Other PCs keep their keys." : "Leave this group and keep the saved key.") :
                 Draft.Joining ? "Connect to the named PC with its saved key." :
                 Draft.Rotate ? "Remove the selected PCs and update the key only on the PCs you keep." :
-                Draft.Removed.Count > 0 ? "Remove the selected PCs. Anyone with the key can reconnect." :
+                Draft.Removed.Count > 0 ? "Remove the selected PCs. They can reconnect with the saved key if a slot is open." :
                 "Save the pending changes. Group changes are shared with the remaining PCs." :
                 Draft.Problem.Length > 0 ? Draft.Problem : wait.Length > 0 ? wait : "There are no pending changes to save.");
             Tip(form.buttonCancel, "Close settings and discard unapplied changes. Existing connections stay active.");
@@ -60,10 +60,14 @@ internal partial class FrmMatrix
                     "visibility" => "When the timer ends, this PC stops appearing in new searches. Existing connections stay active.",
                     "visibilityAction" when View.VisibleUntil > 0 => "End visibility now. PCs already connected stay connected.",
                     "visibilityAction" when Full => "All four slots are taken. Remove a PC and click Apply to free a slot.",
+                    "visibilityAction" when CanMerge => "Let nearby PCs find this PC for two minutes. Two groups of two can connect with the same saved key.",
                     "visibilityAction" => "Let nearby PCs on this network find this PC for two minutes. Check the six digits before accepting a new connection.",
                     "find" when View.Searching => "Looking for PCs made visible on this network.",
+                    "find" when Full => "You can search, but all four slots are taken. Remove a PC and click Apply before connecting.",
+                    "find" when CanMerge => "Make the other PC visible, then search here only. Two groups of two can join with the same saved key.",
                     "find" => "Make the other PC visible, then search here. You only need to search from one PC.",
-                    "manualSetup" => "Use the saved key for manual setup, or use Find PCs to connect by checking six digits.",
+                    "manualSetup" => Draft.Multiple ? "Apply saves this key for the group. Only PCs in the layout can share control, up to four total." :
+                        "Enter the other PC’s name and saved key to join an open slot, or use Find PCs to compare six digits.",
                     "undoKey" => "Restore the saved key and clear the manual connection request. Keep pending layout changes and removals.",
                     "done" => "Close these results and return to the key settings.",
                     "previousResults" => "Show the previous visible PCs without starting a new search.",
@@ -76,11 +80,14 @@ internal partial class FrmMatrix
                     "undoLeave" => "Cancel the pending leave or local key reset.",
                     "undoChanges" => "Discard the pending layout, removal and key changes on this PC.",
                     "layoutTitle" or "layoutHelp" => "Drag tiles or select two to swap. You can also use Ctrl and the arrow keys to move a selected tile.",
+                    _ when groupResults.Contains(c) => CanMerge ?
+                        "Join two groups of two using the same saved key. All four PCs must be online. To move just one, choose Leave group on it and click Apply first." :
+                        "Joining both groups would exceed four PCs. To move one PC, choose Leave group on it, click Apply, then make it visible again.",
+                    _ when id.EndsWith("Choose", StringComparison.Ordinal) && Full => "All four slots are taken. Remove a PC and click Apply first.",
                     _ when id.EndsWith("Choose", StringComparison.Ordinal) => c.Text == "Reconnect" ?
-                        "Rejoin the original group using the saved key." :
+                        "Rejoin the original group with the saved key if a slot is open." :
                         "Check the six digits on both screens. Both PCs must confirm before they share a key.",
                     _ when id.EndsWith("Dismiss", StringComparison.Ordinal) || c.Text == "×" => "Dismiss this message without changing your settings.",
-                    _ when id.EndsWith("Group", StringComparison.Ordinal) => "On that PC, choose Leave group and click Apply. Make it visible again and search here.",
                     _ when id.EndsWith("Time", StringComparison.Ordinal) => "This PC is available for pairing until the timer runs out.",
                     _ => c.Text,
                 };

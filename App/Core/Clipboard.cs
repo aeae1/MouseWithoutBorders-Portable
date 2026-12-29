@@ -775,6 +775,7 @@ internal static partial class Clipboard
 
     internal static bool ShakeHand(ref string remoteName, Socket s, out Stream enStream, out Stream deStream, ref bool clientPushData, ref ClipboardPostAction postAction)
     {
+        var session = SetupController.Current?.Session;
         const int CLIPBOARD_HANDSHAKE_TIMEOUT = 30;
         s.ReceiveTimeout = s.SendTimeout = CLIPBOARD_HANDSHAKE_TIMEOUT * 1000;
         s.NoDelay = true;
@@ -821,8 +822,8 @@ internal static partial class Clipboard
 
                     Logger.LogDebug($"{nameof(ShakeHand)}: Connection from {name}:{package.Src}");
 
-                    if ((SetupController.Current?.AllowsPeer(name) ?? true) &&
-                        MachineStuff.MachinePool.ResolveID(name) == package.Src && Common.IsConnectedTo(package.Src))
+                    if (MachineStuff.MachinePool.ResolveID(name) == package.Src && Common.IsConnectedTo(package.Src) &&
+                        (SetupController.Current?.AdmitTransfer(session, name, s) ?? true))
                     {
                         clientPushData = package.Type == PackageType.ClipboardPush;
                         postAction = package.PostAction;

@@ -241,8 +241,8 @@ internal sealed partial class SetupController : IDisposable
         lock (gate)
         {
             var offer = offers.FirstOrDefault(o => o.Token == token && o.ExpiresAt > Environment.TickCount64);
-            if (offer == null || editing || leaving || book.Desk.ByName(offer.Name) != null ||
-                (offer.InGroup && book.Grouped) || !Begin()) return;
+            var before = book;
+            if (offer == null || editing || leaving || before.Desk.ByName(offer.Name) != null || !Begin()) return;
             Hide();
             offers = offers.Where(o => o.Token != token).ToArray();
             pairing = CancellationTokenSource.CreateLinkedTokenSource(stopping.Token);
@@ -252,10 +252,18 @@ internal sealed partial class SetupController : IDisposable
             {
                 try
                 {
+                    if (offer.InGroup && before.Grouped)
+                    {
+                        // Never offer to replace either group's key by comparing numbers.
+                        var target = new DeskPeer(Guid.Empty, offer.Name, 0, offer.Endpoint.Address.ToString());
+                        await JoinKnownAsync(before, target, before.Key, false, ct, offer).ConfigureAwait(false);
+                        FinishPair();
+                        return;
+                    }
                     if (returning)
                     {
-                        await JoinKnownAsync(book, book.Previous.Contacts.First(p => SetupDesk.Names.Equals(p.Name, offer.Name)),
-                            book.Key, true, ct).ConfigureAwait(false);
+                        await JoinKnownAsync(before, before.Previous.Contacts.First(p => SetupDesk.Names.Equals(p.Name, offer.Name)),
+                            before.Key, true, ct).ConfigureAwait(false);
                         FinishPair();
                         return;
                     }
@@ -314,9 +322,10 @@ internal sealed partial class SetupController : IDisposable
         Task<bool> Check(string json, string digits, CancellationToken token)
         {
             peer = Decode<SetupHello>(json);
+            if (peer.Count is >= 1 and <= 4 && local.Count + peer.Count > 4) throw new SetupError(Capacity);
             if (!local.Compatible(peer) || (expected != null && !SetupDesk.Names.Equals(expected, peer.Name)) ||
                 before.Desk.ByName(peer.Name) != null || before.Desk.ById(peer.Device) != null)
-                throw new SetupError("Check the PC names and port. Two existing groups can’t be joined.");
+                throw new SetupError("Check both PC names and ports. For two groups, use the same saved key and search again.");
             var owner = host ? SetupHello.Owner(local, peer) : SetupHello.Owner(peer, local);
             supply = owner == local;
             var detail = owner.FreshKey(supply ? peer : local)

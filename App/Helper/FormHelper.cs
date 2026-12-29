@@ -591,19 +591,6 @@ namespace MouseWithoutBorders
                     MouseMoveHandler();
                     break;
 
-                case 0x407:
-                    Program.DotForm.SetPosition(m.WParam.ToInt32(), m.LParam.ToInt32());
-                    Program.DotForm.TopMost = true;
-                    Program.DotForm.Show();
-                    // Request focus directly. Do not pump nested messages
-                    // or synthesize input when Windows refuses activation.
-                    m.Result = Program.DotForm.Visible && SetForeGround() ? new IntPtr(1) : IntPtr.Zero;
-                    break;
-
-                case 0x408:
-                    Program.DotForm.Hide();
-                    break;
-
                 case 0x400:
                     m.Result = Handle;
                     break;
@@ -624,41 +611,6 @@ namespace MouseWithoutBorders
                 default:
                     base.WndProc(ref m);
                     break;
-            }
-        }
-
-        private bool SetForeGround()
-        {
-            string logTag = nameof(SetForeGround);
-            IntPtr foreGroundWindow = NativeMethods.GetForegroundWindow();
-
-            if (foreGroundWindow == Program.DotForm.Handle)
-            {
-                SendLog($"{logTag}.Foreground window is already the dot form: {foreGroundWindow}.");
-                return true;
-            }
-
-            Program.DotForm.Activate();
-
-            bool setForegroundWindow = NativeMethods.SetForegroundWindow(Program.DotForm.Handle);
-            SendLog($"{logTag}.{nameof(NativeMethods.SetForegroundWindow)}({Program.DotForm.Handle}) returned: {setForegroundWindow}.");
-
-            return LogForeGroundWindow(logTag);
-        }
-
-        private bool LogForeGroundWindow(string logTag)
-        {
-            IntPtr foreGroundWindow = NativeMethods.GetForegroundWindow();
-
-            if (foreGroundWindow == Program.DotForm.Handle)
-            {
-                SendLog($"{logTag}.Foreground window is now the dot form: {Program.DotForm.Handle}.");
-                return true;
-            }
-            else
-            {
-                SendLog($"{logTag}.Foreground window is: [{foreGroundWindow}].");
-                return false;
             }
         }
 

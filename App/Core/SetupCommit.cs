@@ -17,7 +17,7 @@ internal sealed partial class SetupController
     {
         var old = book;
         persist(next);
-        book = next;
+        PublishBook(next);
         hasPaired |= next.Grouped;
         if (old.Desk.Change == next.Desk.Change && old.Key == next.Key) return;
         revision++;
@@ -100,16 +100,17 @@ internal sealed partial class SetupController
         var reply = await ReplyFrom(channel, ct);
         var plan = reply.Plan;
         if (reply.Status != "prepare" || plan?.Desk == null || plan.Desk.People == null ||
-            plan.Desk.People.Length != peer.Count + 1 || !plan.Desk.Valid(before.Device, before.Name) ||
+            plan.Desk.People.Length != peer.Count + before.Desk.People.Length || !plan.Desk.Valid(before.Device, before.Name) ||
+            (before.Grouped && (!manual || !ValidMerge(before, plan, before.Device))) ||
             !SetupDesk.Names.Equals(plan.Desk.ById(peer.Device)?.Name, peer.Name) ||
             (peer.Group != Guid.Empty && plan.Desk.Id != peer.Group) ||
             (manual && plan.Key != expectedKey) || (!manual && peer.FreshKey(SetupHello.For(before, peer.Offer, dataPort)) && plan.Key == before.Key))
             throw new SetupError("The other PC couldn’t complete pairing. Check its setup and retry.");
-        await StageAsync(channel, before, plan, peer.Device, true, ct);
+        await StageAsync(channel, before, plan, peer.Device, true, ct, relay: before.Grouped);
     }
 
     private async Task StageAsync(PairChannel channel, SetupBook before, DeskProposal plan,
-        Guid sender, bool joining, CancellationToken ct)
+        Guid sender, bool joining, CancellationToken ct, bool relay = false)
     {
         if (plan?.Desk == null || !plan.Desk.Valid(before.Device, before.Name) || !SetupDesk.ValidKey(plan.Key)
             || plan.Author != sender || plan.Desk.ById(sender) == null || plan.Desk.Id == Guid.Empty
@@ -122,10 +123,37 @@ internal sealed partial class SetupController
             Save(pending);
             staged = new(TaskCreationOptions.RunContinuationsAsynchronously);
         }
+        PairChannel partner = null;
+        bool voted = false;
         try
         {
+            // For a merge the incoming PC also coordinates its existing
+            // partner, over their original member channel. No ready vote
+            // until both have persisted the same recoverable proposal.
+            if (relay)
+            {
+                var member = before.Others.Single();
+                try
+                {
+                    partner = await ContactAsync(member, before.Desk.Secret,
+                        new Request("mergeVote", before.Device, member.Device, before.Desk.Generation, Plan: plan), ct);
+                    if ((await ReplyFrom(partner, ct)).Status != "ready") throw new SetupError(Blocked);
+                }
+                catch (Exception ex) when (ex is not SetupError)
+                {
+                    throw new SetupError("Couldn’t prepare " + member.Name + ". Keep all four PCs online and try again.");
+                }
+            }
+            // Once a write starts its delivery is uncertain on failure.
+            // Keep the durable vote until the coordinator can be queried.
+            ct.ThrowIfCancellationRequested();
+            voted = true;
             await Send(channel, new("ready"), ct);
             var decision = await ReplyFrom(channel, ct);
+            // Relay the decision even if our own final write fails. If the
+            // decision is lost after voting, neither PC may guess abort.
+            // Both can query the same author via RecoverAsync.
+            bool saved = partner == null || await FinishAsync(partner, decision.Status == "commit");
             lock (gate)
             {
                 if (book != pending) throw new SetupError(Conflict);
@@ -135,23 +163,50 @@ internal sealed partial class SetupController
                     throw new SetupError("The group change was canceled. Your settings didn’t change.");
                 }
                 Save(before.Commit(plan));
-                if (joining) Paired(plan.Desk.ById(sender).Name);
+                if (!saved) Note("Saved here. A PC still needs to confirm the change. Keep all four PCs online.", true);
+                else if (joining) Paired(plan.Desk.ById(sender).Name);
                 else Note(plan.Key != before.Key ? "The group key was updated." : "The computer layout was updated.");
             }
-            await Send(channel, new("saved"), ct);
+            await Send(channel, new(saved ? "saved" : "pending"), ct);
         }
         finally
         {
-            lock (gate)
+            try
             {
-                staged.TrySetResult();
-                staged = null;
+                if (partner != null)
+                {
+                    if (!voted) await FinishAsync(partner, false);
+                    await partner.DisposeAsync();
+                }
+            }
+            finally
+            {
+                lock (gate)
+                {
+                    staged.TrySetResult();
+                    staged = null;
+                    if (!voted && book == pending) Save(before);
+                }
             }
         }
     }
 
-    private async Task PublishAsync(SetupBook before, SetupBook next, PairChannel newcomer, CancellationToken ct)
+    private static async Task<bool> FinishAsync(PairChannel channel, bool decided)
     {
+        if (channel == null) return false;
+        try
+        {
+            using var finish = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await Send(channel, new(decided ? "commit" : "abort"), finish.Token);
+            return !decided || (await ReplyFrom(channel, finish.Token)).Status == "saved";
+        }
+        catch (Exception) { return false; }
+    }
+
+    private async Task PublishAsync(SetupBook before, SetupBook next, PairChannel newcomer, CancellationToken ct,
+        Guid mergePartner = default)
+    {
+        bool merging = mergePartner != Guid.Empty;
         var proposal = new DeskProposal(next.Desk, next.Key, before.Device);
         var retained = before.Others.Where(p => next.Desk.ById(p.Device) != null).ToArray();
         var removed = before.Others.Where(p => next.Desk.ById(p.Device) == null).ToArray();
@@ -170,7 +225,8 @@ internal sealed partial class SetupController
                 try
                 {
                     sessions[index] = await ContactAsync(peer, before.Desk.Secret,
-                        new Request("prepare", before.Device, peer.Device, before.Desk.Generation, Plan: proposal), timeout.Token);
+                        new Request(merging ? "mergeVote" : "prepare", before.Device, peer.Device, before.Desk.Generation,
+                            Plan: proposal), timeout.Token);
                 }
                 catch (Exception)
                 {
@@ -179,18 +235,6 @@ internal sealed partial class SetupController
             }
             if ((await ReplyFrom(sessions[index], timeout.Token)).Status != "ready") throw new SetupError(Blocked);
         }
-        async Task<bool> Finish(PairChannel channel)
-        {
-            if (channel == null) return false;
-            try
-            {
-                using var finish = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                await Send(channel, new(decided ? "commit" : "abort"), finish.Token);
-                return !decided || (await ReplyFrom(channel, finish.Token)).Status == "saved";
-            }
-            catch (Exception) { return false; }
-        }
-
         // A proposal goes only to retained PCs. Removed PCs receive a separate
         // notice authenticated with the old group credential, never the new key.
         try
@@ -206,15 +250,16 @@ internal sealed partial class SetupController
         }
         finally
         {
-            var results = await Task.WhenAll(sessions.Select(Finish));
+            var results = await Task.WhenAll(sessions.Select(channel => FinishAsync(channel, decided)));
             for (int i = 0; i < retained.Length; i++)
                 if (sessions[i] != null) await sessions[i].DisposeAsync();
             if (decided)
             {
                 var notices = await Task.WhenAll(removed.Select(p => SignalAsync(before, p, "remove", keyChanged: before.Key != next.Key)));
-                var added = next.Others.FirstOrDefault(p => before.Desk.ById(p.Device) == null);
+                var added = merging ? next.Desk.ById(mergePartner) :
+                    next.Others.FirstOrDefault(p => before.Desk.ById(p.Device) == null);
                 if (results.Contains(false))
-                    Note("Saved here. A PC still needs to confirm the change. Keep both computers online.", true);
+                    Note("Saved here. A PC still needs to confirm the change. Keep the PCs online.", true);
                 else if (notices.Contains(false))
                     Note("Removed here. An offline PC may still show its old layout. Choose Leave group on that PC.", true);
                 else if (added != null) Paired(added.Name);

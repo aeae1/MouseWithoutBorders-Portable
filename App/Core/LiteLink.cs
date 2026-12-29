@@ -44,7 +44,7 @@ internal sealed class LiteLink
     private volatile LiteMotion motion;
     private long lastCheckpoint, latestAt;
     private DATA latest;
-    internal bool Alive => Volatile.Read(ref stopped) == 0 && tcp.Status == SocketStatus.Connected;
+    internal bool Alive => Volatile.Read(ref stopped) == 0 && tcp.Status == SocketStatus.Connected && !tcp.Revoked;
     internal string Name => tcp.MachineName;
     internal string ConnectedName { get; }
     internal ID Peer { get; }
@@ -342,10 +342,11 @@ internal sealed class LiteLink
                 // If it is busy, drain it before sending another clipboard slice.
                 if (!queue.Take(sending != null ? 0 : latest == null ? 100 : 25, out var item))
                 {
-                    if (sending != null && !sending.SendNext(tcp, this)) sending = null;
+                    if (sending != null && Alive && !sending.SendNext(tcp, this)) sending = null;
                     Interlocked.Exchange(ref maxDelay, 0);
                     continue;
                 }
+                if (!Alive) break; // Membership may have changed while the queue was idle.
                 now = Environment.TickCount64;
                 if (item.Reset) { ReleaseRemote(item.Packet); continue; }
                 if (item.Release) { Checkpoint(); ReleaseRemote(null, hide: false); continue; }
@@ -370,7 +371,12 @@ internal sealed class LiteLink
             }
         }
         catch (Exception e) { if (Alive) { Logger.Log("Input connection closed: " + e.Message); Fail(); } }
-        finally { motion?.Dispose(); Stop(); }
+        finally
+        {
+            motion?.Dispose();
+            Stop();
+            if (tcp.Revoked) tcp.BackingSocket?.Dispose();
+        }
     }
 
     private void Pulse(long now)

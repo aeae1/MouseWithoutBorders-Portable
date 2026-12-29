@@ -1,8 +1,11 @@
 // Licensed under the MIT license.
+using System.Net.Sockets;
 using System.Text.Json;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using MouseWithoutBorders.Class;
 using MouseWithoutBorders.Core;
+using SocketStatus = MouseWithoutBorders.Class.SocketStatus;
 
 namespace MouseWithoutBorders.UnitTests.Core;
 
@@ -27,13 +30,60 @@ public sealed class SetupRuntimeTests
         Assert.IsFalse(a.AllowsPeer("bad name"));
         Assert.IsFalse(a.AllowsPeer("192.168.0.10"));
         Assert.IsFalse(a.AllowsPeer(""));
-        Assert.IsTrue(a.AllowsPeer("studio"));
+        Assert.IsFalse(a.AllowsPeer("studio"));
         using var other = Host(SetupBook.Load("studio", key, ["studio", "net", "", ""], false, ""));
-        Assert.AreEqual(a.WireKey, other.WireKey);
+        Assert.AreNotEqual(a.WireKey, other.WireKey);
         Assert.AreNotEqual(a.Book.Desk.Secret, other.Book.Desk.Secret);
         using var wrong = Host(SetupBook.Load("net", "DifferentKey", ["net", "lenovo", "", ""], false, ""));
         Assert.AreNotEqual(a.WireKey, wrong.WireKey);
         Assert.ThrowsException<InvalidDataException>(() => SetupBook.Load("net", key, ["NET", "net"], false, ""));
+    }
+
+    [TestMethod]
+    public async Task LinksSurviveReorderingAndFailedWritesButStopOnKeyOrMembershipChange()
+    {
+        using var pcs = new SetupLoopbackTests.Network(3);
+        await pcs.Join(1);
+        await pcs.Join(2);
+        using var socket = new TcpSk(true, null!, SocketStatus.Connected, "net") { MachineId = 42, Session = pcs[0].Session };
+        var link = new LiteLink(null!, socket, new PacketWindow(), 0);
+        string[] slots = ["net", "lenovo", "laptop", ""];
+        await pcs.Apply(0, new(slots, true));
+        Assert.IsTrue(link.Alive);
+        pcs.ReadOnly = 0;
+        await pcs.Apply(0, new(slots, true, "NewDeskKey72"), success: false);
+        pcs.ReadOnly = -1;
+        Assert.IsTrue(link.Alive);
+
+        await pcs.Apply(0, new(slots, true, "NewDeskKey72"));
+        Assert.IsFalse(link.Alive);
+        Assert.IsFalse(link.Post(new DATA { Type = PackageType.Keyboard }));
+        Assert.IsTrue(pcs[0].AllowsPeer("net"));
+
+        using var removed = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        using var retained = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        var removedHandle = removed.SafeHandle;
+        var retainedHandle = retained.SafeHandle;
+        var prior = pcs[0].Session;
+        Assert.IsFalse(pcs[0].AdmitTransfer(socket.Session, "net", removed));
+        Assert.IsFalse(pcs[0].AdmitTransfer(prior, "studio", removed));
+        Assert.IsTrue(pcs[0].AdmitTransfer(prior, "net", removed));
+        Assert.IsTrue(pcs[0].AdmitTransfer(prior, "laptop", retained));
+        await pcs.Apply(0, new(["", "lenovo", "laptop", ""], true));
+        await pcs.Until(() => removedHandle.IsClosed);
+        Assert.IsFalse(retainedHandle.IsClosed);
+        Assert.IsTrue(prior.Revoked);
+        Assert.IsFalse(pcs[0].AllowsPeer("net"));
+        Assert.IsTrue(pcs[0].AllowsPeer("laptop"));
+
+        // A voluntary departure can change membership without rotating the key.
+        var beforeExit = pcs[0].Session;
+        var key = pcs[0].Book.Key;
+        await pcs.Apply(2, new(pcs[2].Snapshot().Slots, true, Leave: true));
+        await pcs.Until(() => !pcs[0].Book.Grouped && retainedHandle.IsClosed);
+        Assert.AreEqual(key, pcs[0].Book.Key);
+        Assert.IsTrue(beforeExit.Revoked);
+        Assert.IsFalse(pcs[0].AllowsPeer("laptop"));
     }
 
     [TestMethod]

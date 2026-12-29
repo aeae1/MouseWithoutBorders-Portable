@@ -91,6 +91,8 @@ namespace MouseWithoutBorders.Class
 
         public IPAddress Address { get; set; }
 
+        internal SetupController.DataSession Session { get; init; } = SetupController.Current?.Session;
+        internal bool Revoked => Session?.Revoked == true;
         internal LiteLink Link;
         internal byte[] OutboundSeed, InboundSeed;
         private Stream encryptedStream;
@@ -507,6 +509,7 @@ namespace MouseWithoutBorders.Class
 
         private static int TcpSendData(TcpSk tcp, ReadOnlySpan<byte> bytes)
         {
+            if (tcp.Revoked) throw new ExpectedSocketException("Computer group changed.");
             Stream encryptedStream = tcp.EncryptedStream;
 
             if (tcp.BackingSocket == null || !tcp.BackingSocket.Connected || encryptedStream == null)
@@ -1364,6 +1367,12 @@ namespace MouseWithoutBorders.Class
                 try
                 {
                     DATA package = reader.Read(out int receivedCount);
+                    if (currentTcp.Revoked)
+                    {
+                        UpdateTcpSockets(currentTcp, SocketStatus.ForceClosed);
+                        currentSocket.Close();
+                        break;
+                    }
                     remoteID = package.Src;
 
                     if (package.Type == PackageType.Error)
@@ -1448,9 +1457,9 @@ namespace MouseWithoutBorders.Class
                                    package.Machine3 == d.Machine3 && package.Machine4 == d.Machine4)
                                 {
                                     string claimedMachineName = package.MachineName;
-                                    if (SetupController.Current is { } setup &&
+                                    if (currentTcp.Revoked || (SetupController.Current is { } setup &&
                                         (!setup.AllowsPeer(claimedMachineName) ||
-                                        (isClient && !SetupDesk.Names.Equals(currentTcp.MachineName, claimedMachineName))))
+                                        (isClient && !SetupDesk.Names.Equals(currentTcp.MachineName, claimedMachineName)))))
                                     {
                                         UpdateTcpSockets(currentTcp, SocketStatus.ForceClosed);
                                         currentSocket.Close();

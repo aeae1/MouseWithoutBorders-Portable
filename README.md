@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest/download/MouseWithoutBorders.exe"><strong>Download MouseWithoutBorders.exe for Windows x64</strong></a><br>
-  Version 1.4.0 · One EXE · .NET 10 included<br>
+  Version 1.4.1 · One EXE · .NET 10 included<br>
   <a href="#getting-started">Setup</a> ·
   <a href="#everyday-use">Everyday use</a> ·
   <a href="#updating">Updating</a> ·
@@ -62,10 +62,14 @@ The default install folder is `%LOCALAPPDATA%\Programs\Mouse Without Borders`. O
 
 1. **Open Machine Setup.** On each PC, right-click the Mouse Without Borders icon near the Windows clock and choose **Settings**.
 2. **Make one PC visible.** Choose **Make this PC visible**. You have two minutes to find it from the other PC.
-3. **Pair from the other PC.** Click **Find PCs**, then **Compare numbers** beside the right computer. If all six digits match, click **Numbers match** on both screens. MWB shares the key automatically.
+3. **Pair from the other PC.** Click **Find PCs**, then **Connect** beside the right computer. If all six digits match, click **Numbers match** on both screens. MWB shares the key automatically.
 4. **Match your desk.** Drag the tiles into position on either PC and click **Apply** once. Repeat the pairing step to add more PCs, up to four in total.
 
-Prefer to enter a name and key yourself? Expand **Manual setup** on the joining PC. [Keys, group changes and troubleshooting](docs/RELEASE_1.4.0.md#pair-computers)
+**Already have the key?** Enter the other PC’s Windows name and saved key under **Manual setup**, then click **Apply**. You can change the shared key later with **Apply**.
+
+**Combining two groups?** When each group has two PCs, put all four online and make sure the saved keys match. Make one PC visible in the first group. In the second group, click **Find PCs → Connect**. The first group keeps its layout and the two joining PCs fill its empty slots. Groups stay separate until someone connects.
+
+**Need room?** Offline PCs still count toward the four-PC limit. Choose **Remove** and **Apply** to free a slot. The removed PC can join again with the key. To revoke the old key, check **Also change key** before applying and keep the remaining PCs online. To move a single PC out of a group, use **Leave group** on that PC.
 
 Once you see **Connected**, move the pointer through the shared edge. Move it back through the same edge to return.
 
@@ -145,7 +149,7 @@ Check **Settings → About → Check for updates** or visit [GitHub Releases](ht
 - For a **portable copy**, replace only `MouseWithoutBorders.exe` in its existing folder.
 - For an **installed copy**, run the new EXE from a different folder, choose **Install for me**, and select the existing installation folder.
 
-**Update all PCs together.** Version 1.4.0 cannot connect to 1.3.0. [How to keep your group when upgrading](docs/RELEASE_1.4.0.md#upgrading). [Where to find temporary copies from earlier versions](docs/RELEASE_1.2.5.md#old-clipboard-copies).
+**Update all PCs together.** Replace the EXE on every PC, especially if you tried the compact setup preview. Back up each PC’s own preferences first. [How to keep your group when upgrading](docs/RELEASE_1.4.0.md#upgrading). [Where to find temporary copies from earlier versions](docs/RELEASE_1.2.5.md#old-clipboard-copies).
 
 Leave each PC’s `MouseWithoutBorders.prefs.json` and recovery files in place. The preferences contain that PC’s identity and shared key.
 

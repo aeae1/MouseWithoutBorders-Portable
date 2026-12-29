@@ -226,6 +226,52 @@ public sealed class B1SetupTests
     }
 
     [STATestMethod]
+    public void OtherGroupOffersConnectOnlyWhenBothGroupsCanFit()
+    {
+        var two = Group with { Slots = ["LOCAL-PC", "", "net", ""] };
+        WithWindow(two, form =>
+        {
+            long until = Environment.TickCount64 + 120_000;
+            var results = two with
+            {
+                ShowResults = true,
+                Results = [new("office", Guid.NewGuid(), until, true, false), new("laptop", Guid.NewGuid(), until, false, false)],
+            };
+            var key = form.Find<TextBox>("textBoxEnc");
+            StringAssert.Contains(key.AccessibleDescription!, "open slot");
+            StringAssert.Contains(key.AccessibleDescription!, "Only PCs in the layout");
+            form.Setup.Refresh(results);
+            var connect = form.Find<Button>("result0Choose");
+            var group = form.Find<Label>("result0Group");
+            var help = form.Find<Label>("groupHelp");
+            Assert.IsTrue(connect.Visible && connect.Enabled);
+            Assert.AreEqual("Connect", connect.Text);
+            Assert.AreEqual("Group", group.Text);
+            Assert.IsTrue(group.Visible);
+            StringAssert.Contains(connect.AccessibleDescription!, "same saved key");
+            StringAssert.Contains(help.Text, "same saved key");
+            StringAssert.Contains(form.Find<Button>("result1Choose").AccessibleDescription!, "six digits");
+            Preview(form, "merge");
+
+            form.Setup.Refresh(results with { Slots = Group.Slots });
+            Assert.IsFalse(connect.Visible);
+            Assert.AreEqual("4-PC limit", group.Text);
+            StringAssert.Contains(help.Text, "Leave group");
+            Assert.IsTrue(form.Find<Button>("result1Choose").Enabled);
+            form.Setup.Refresh(results with { Slots = ["LOCAL-PC", "net", "studio", "desk"] });
+            Assert.IsFalse(connect.Visible);
+            Assert.IsFalse(form.Find<Button>("result1Choose").Enabled);
+            StringAssert.Contains(help.Text, "Remove one");
+
+            // Reusing the same row for a single PC must restore its pairing instructions.
+            form.Setup.Refresh(results with { Results = [results.Results[1]] });
+            Assert.IsFalse(group.Visible || help.Visible);
+            Assert.IsTrue(connect.Visible && connect.Enabled);
+            StringAssert.Contains(connect.AccessibleDescription!, "six digits");
+        });
+    }
+
+    [STATestMethod]
     public void CompareRetainsSiblingsAndUsesAnExplicitSecondConfirmation()
     {
         WithWindow(Group, form =>

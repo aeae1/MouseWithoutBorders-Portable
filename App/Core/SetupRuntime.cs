@@ -6,6 +6,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Net.NetworkInformation;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -59,15 +60,72 @@ internal sealed partial class SetupController
     // UDP on 15102, plus a short-lived invitation listener on a random TCP port.
     internal static int ControlPort(int port) => port is 15101 or 15102 ? 15104 : 15102;
 
-    // Data connections use the shared key. A fixed prefix with a space keeps
-    // these credentials distinct from legacy raw keys (which exclude spaces).
-    // Group edits still require Desk.Secret and a current member ID.
-    internal string WireKey => "MWB/2 " + book.Key;
+    // A matching password authorizes a setup request. Input and clipboard
+    // become available only after admission to the committed four-slot desk.
+    internal string WireKey
+    {
+        get
+        {
+            var snapshot = book;
+            return snapshot.Desk.Secret + "/" + snapshot.Key;
+        }
+    }
 
-    // An authenticated peer need not have a tile here. Outgoing routes and
-    // broadcasts still follow the saved layout, which a heartbeat cannot edit.
-    internal bool AllowsPeer(string name) =>
-        SetupDesk.ValidName(name) && !SetupDesk.Names.Equals(name, book.Name);
+    private static DeskPeer Member(SetupBook snapshot, string name) =>
+        snapshot.Desk.ByName(name) is { } peer && peer.Device != snapshot.Device ? peer : null;
+
+    internal bool AllowsPeer(string name) => Member(book, name) != null;
+
+    // A socket captures this token before deriving any keys. Invalidate it
+    // before publishing a membership change, even when the UI is blocked or
+    // the desktop is inactive. Input paths only need one volatile flag read.
+    internal sealed class DataSession
+    {
+        internal volatile bool Revoked;
+    }
+
+    private volatile DataSession session = new();
+    internal DataSession Session => session;
+
+    // Clipboard and file sockets outlive the input connection. Keep only weak
+    // references so completed transfers need no separate cleanup or polling.
+    private readonly ConditionalWeakTable<Socket, DeskPeer> transfers = new();
+
+    internal bool AdmitTransfer(DataSession opened, string name, Socket socket)
+    {
+        lock (gate)
+        {
+            if (opened != session || Member(book, name) is not { } peer) return false;
+            transfers.AddOrUpdate(socket, peer);
+            return true;
+        }
+    }
+
+    private static bool SameAccess(SetupBook previous, SetupBook next) =>
+        previous.Desk.Id == next.Desk.Id && previous.Desk.Secret == next.Desk.Secret &&
+        previous.Key == next.Key && previous.Desk.People.Length == next.Desk.People.Length &&
+        previous.Desk.People.All(p => next.Desk.ByName(p.Name)?.Device == p.Device);
+
+    // Called under gate, after persistence succeeds. A pending proposal or a
+    // tile rearrangement alone must never interrupt an established stream.
+    private void PublishBook(SetupBook next)
+    {
+        if (SameAccess(book, next))
+        {
+            book = next;
+            return;
+        }
+
+        session.Revoked = true;
+        book = next;
+        session = new DataSession();
+        foreach (var (socket, peer) in transfers)
+        {
+            if (Member(next, peer.Name)?.Device == peer.Device) continue;
+            transfers.Remove(socket);
+            _ = Task.Run(socket.Dispose); // Never wait on socket shutdown under gate.
+        }
+    }
 
     internal void EndInvitations()
     {
@@ -101,8 +159,7 @@ internal sealed partial class SetupController
         // thread here, including when several group commits arrive together.
         Activate(next);
         Setting.Values.Changed = true;
-        if (previous.Desk.Secret == next.Desk.Secret && previous.Key == next.Key &&
-            previous.Desk.People.Select(x => x.Device).ToHashSet().SetEquals(next.Desk.People.Select(x => x.Device))) return;
+        if (SameAccess(previous, next)) return;
         try
         {
             Common.MainForm?.BeginInvoke((Action)(() =>

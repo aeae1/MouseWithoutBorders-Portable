@@ -97,7 +97,6 @@ internal static class Helper
 
                 if (MachineStuff.NewDesMachineID != Common.MachineID && MachineStuff.NewDesMachineID != ID.ALL)
                 {
-                    Common.HideMouseCursor(false);
                     Helper.MainFormDotEx(true);
                 }
                 else
@@ -138,23 +137,33 @@ internal static class Helper
         Logger.LogDebug("^^^Helper Thread exiting...^^^");
     }
 
-    internal static void MainFormDotEx(bool bCheckTS)
+    internal static void MainFormDotEx(bool outbound)
     {
-        Logger.LogDebug("***** MainFormDotEx:");
-
+        var target = MachineStuff.NewDesMachineID;
+        if (outbound && (target == Common.MachineID || target == ID.ALL)) return;
         if (!Common.RunOnLogonDesktop && !Common.RunOnScrSaverDesktop)
         {
-            int left = MachineStuff.PrimaryScreenBounds.Left + ((MachineStuff.PrimaryScreenBounds.Right - MachineStuff.PrimaryScreenBounds.Left) / 2) - 1;
-            int top = Setting.Values.HideMouse ? 3 : MachineStuff.PrimaryScreenBounds.Top + ((MachineStuff.PrimaryScreenBounds.Bottom - MachineStuff.PrimaryScreenBounds.Top) / 2);
+            var form = Common.MainForm;
+            var sockets = Common.Sk;
+            int ticket = Common.CursorHide.StartCover();
+            bool Current() => Common.CursorHide.IsCurrent(ticket) && target == MachineStuff.NewDesMachineID &&
+                ReferenceEquals(form, Common.MainForm) && ReferenceEquals(sockets, Common.Sk) && !DragDrop.IsDropping;
 
-            Common.MainFormVisible = true;
-
-            if (Setting.Values.HideMouse && Setting.Values.StealFocusWhenSwitchingMachine)
+            // Keep the receive and input threads independent of the UI. The
+            // UI owns both cursor windows and checks for a return before moving.
+            Common.DoSomethingInUIThread(() =>
             {
-                // The helper may request focus for its own window. A refused
-                // request must never cause an arbitrary click on this desktop.
-                _ = SendMessageToHelper(0x407, new IntPtr(left), new IntPtr(top), wait: false);
-            }
+                if (form == null || form.IsDisposed || !Current()) return;
+                bool hide = Setting.Values.HideMouse;
+                Point center = Common.CursorParkingPoint(MachineStuff.PrimaryScreenBounds, hide);
+                if (hide && Setting.Values.StealFocusWhenSwitchingMachine)
+                    form.Parking?.Park(center, Current, Common.MoveParkedCursor);
+                else
+                {
+                    form.Parking?.Hide();
+                    if (Current()) Common.MoveParkedCursor(center);
+                }
+            });
         }
 
         CustomCursor.ShowFakeMouseCursor(int.MinValue, int.MinValue);
@@ -215,7 +224,7 @@ internal static class Helper
         Common.DoSomethingInUIThread(
             () =>
             {
-                _ = Helper.SendMessageToHelper(0x408, IntPtr.Zero, IntPtr.Zero, false);
+                Common.MainForm.Parking?.Hide();
 
                 Common.MainForm.Left = MachineStuff.PrimaryScreenBounds.Left + ((MachineStuff.PrimaryScreenBounds.Right - MachineStuff.PrimaryScreenBounds.Left) / 2) - 1;
                 Common.MainForm.Top = Setting.Values.HideMouse ? 3 : MachineStuff.PrimaryScreenBounds.Top + ((MachineStuff.PrimaryScreenBounds.Bottom - MachineStuff.PrimaryScreenBounds.Top) / 2);

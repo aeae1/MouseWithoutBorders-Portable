@@ -1264,20 +1264,29 @@ internal static class Common
             MachineStuff.PrimaryScreenBounds.Top + ((MachineStuff.PrimaryScreenBounds.Bottom - MachineStuff.PrimaryScreenBounds.Top) / 2));
     }
 
-    internal static void HideMouseCursor(bool byHideMouseMessage)
+    internal static Point CursorParkingPoint(MyRectangle bounds, bool hide) =>
+        new(bounds.Left + ((bounds.Right - bounds.Left) / 2),
+            hide ? 4 : bounds.Top + ((bounds.Bottom - bounds.Top) / 2));
+
+    internal static void SyncCursorOrigin() => _ = NativeMethods.GetCursorPos(ref lastPos);
+
+    private static volatile bool parking;
+    internal static Point MotionOrigin()
     {
-        Common.LastPos = new Point(
-            MachineStuff.PrimaryScreenBounds.Left + ((MachineStuff.PrimaryScreenBounds.Right - MachineStuff.PrimaryScreenBounds.Left) / 2),
-            Setting.Values.HideMouse ? 4 : MachineStuff.PrimaryScreenBounds.Top + ((MachineStuff.PrimaryScreenBounds.Bottom - MachineStuff.PrimaryScreenBounds.Top) / 2));
+        Point origin = LastPos;
+        if (parking) _ = NativeMethods.GetCursorPos(ref origin);
+        return origin;
+    }
 
-        if ((MachineStuff.desMachineID != MachineID && MachineStuff.desMachineID != ID.ALL) || byHideMouseMessage)
+    internal static void MoveParkedCursor(Point center)
+    {
+        parking = true;
+        try
         {
-            _ = NativeMethods.SetCursorPos(Common.LastPos.X, Common.LastPos.Y);
-            _ = NativeMethods.GetCursorPos(ref Common.lastPos);
-            Logger.LogDebug($"+++++ HideMouseCursor, byHideMouseMessage = {byHideMouseMessage}");
+            _ = NativeMethods.SetCursorPos(center.X, center.Y);
+            SyncCursorOrigin();
         }
-
-        CustomCursor.ShowFakeMouseCursor(int.MinValue, int.MinValue);
+        finally { parking = false; }
     }
 
     internal static string GetText(IntPtr hWnd)
