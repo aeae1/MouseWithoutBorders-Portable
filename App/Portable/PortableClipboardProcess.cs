@@ -40,6 +40,7 @@ internal static class PortableClipboardProcess
             if (child != null)
             {
                 if (!child.HasExited) return false;
+                CursorTrial.Remember(IntPtr.Zero, 0);
                 child.Dispose();
                 child = null;
                 if (now - started >= 30000) failures = 0;
@@ -75,7 +76,9 @@ internal static class PortableClipboardProcess
                 IntPtr hwnd = (IntPtr)NativeMethods.FindWindow(null, Helper.HELPER_FORM_TEXT);
                 if (hwnd == IntPtr.Zero) return IntPtr.Zero;
                 _ = NativeMethods.GetWindowThreadProcessId(hwnd, out uint owner);
-                return owner == child.Id && !child.HasExited ? hwnd : IntPtr.Zero;
+                if (owner != child.Id || child.HasExited) return IntPtr.Zero;
+                CursorTrial.Remember(hwnd, owner);
+                return hwnd;
             }
         }
     }
@@ -106,6 +109,7 @@ internal static class PortableClipboardProcess
             using var process = child;
             if (process == null) return;
             var hwnd = Window;
+            CursorTrial.Remember(IntPtr.Zero, 0);
             child = null;
             nextLaunch = 0;
             failures = 0;

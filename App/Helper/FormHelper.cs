@@ -591,6 +591,10 @@ namespace MouseWithoutBorders
                     MouseMoveHandler();
                     break;
 
+                case Core.CursorTrial.PrepareMessage:
+                    Program.DotForm.Prepare(new Point(unchecked((int)m.WParam.ToInt64()), 4), m.LParam.ToInt64());
+                    break;
+
                 case 0x407:
                     Program.DotForm.ShowAt(new Point(m.WParam.ToInt32(), m.LParam.ToInt32()));
                     // Request focus directly. Do not pump nested messages
@@ -599,7 +603,7 @@ namespace MouseWithoutBorders
                     break;
 
                 case 0x408:
-                    Program.DotForm.Hide();
+                    Program.DotForm.ReleaseCover();
                     break;
 
                 case 0x400:

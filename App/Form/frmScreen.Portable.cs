@@ -40,9 +40,46 @@ internal partial class FrmScreen
         MainMenu.Items.Add(received);
 
         MainMenu.Items.Add(new ToolStripSeparator());
+        MainMenu.ShowItemToolTips = true;
+        MainMenu.Items.Add(CursorTestMenu());
         MainMenu.Items.Add(menuAbout);
         MainMenu.Items.Add(new ToolStripSeparator());
         MainMenu.Items.Add(menuExit);
+    }
+
+    internal static ToolStripMenuItem CursorTestMenu()
+    {
+        var menu = new ToolStripMenuItem("Cursor test")
+        {
+            Name = "cursorTest",
+            ToolTipText = "Compare how the pointer disappears on this PC. Restarting MWB resets the choice to A.",
+        };
+        var standard = new ToolStripMenuItem("A · Standard")
+        {
+            Name = "cursorTestStandard",
+            ToolTipText = "Use the usual cursor behavior on this PC. Choose A to switch back at any time.",
+        };
+        var early = new ToolStripMenuItem("B · Early cover")
+        {
+            Name = "cursorTestEarly",
+            ToolTipText = "Prepare the invisible cursor earlier to reduce the flash when you leave this screen.",
+        };
+        menu.DropDownItems.Add(standard);
+        menu.DropDownItems.Add(early);
+        menu.DropDown.ShowItemToolTips = true;
+
+        void RefreshChecks()
+        {
+            bool useEarly = CursorTrial.Early;
+            standard.Checked = !useEarly;
+            early.Checked = useEarly;
+        }
+
+        standard.Click += (_, _) => { CursorTrial.Early = false; RefreshChecks(); };
+        early.Click += (_, _) => { CursorTrial.Early = true; RefreshChecks(); };
+        menu.DropDownOpening += (_, _) => RefreshChecks();
+        RefreshChecks();
+        return menu;
     }
 
     private void RefreshPortableMenu() { }

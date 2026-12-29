@@ -191,6 +191,7 @@ internal static class Event
             MachineStuff.SwitchLocation.X = desMachineXY.X;
             MachineStuff.SwitchLocation.Y = desMachineXY.Y;
             MachineStuff.SwitchLocation.ResetCount();
+            if (newDesMachineID != Common.MachineID) CursorTrial.Prepare();
             _ = Common.EvSwitch.Set();
 
             // PostMessage(mainForm.Handle, WM_SWITCH, IntPtr.Zero, IntPtr.Zero);

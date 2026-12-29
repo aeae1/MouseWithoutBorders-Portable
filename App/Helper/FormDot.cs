@@ -18,6 +18,11 @@ namespace MouseWithoutBorders
     internal sealed partial class FormDot : System.Windows.Forms.Form
     {
         private MouseCursor blank;
+        private System.Windows.Forms.Timer expiry;
+        private bool preparing;
+        private long released;
+        protected override bool ShowWithoutActivation => preparing;
+        internal bool Prepared => expiry?.Enabled == true;
 
         [DllImport("user32.dll", ExactSpelling = true)]
         private static extern IntPtr CreateCursor(IntPtr instance, int x, int y, int width, int height, byte[] andMask, byte[] xorMask);
@@ -53,7 +58,42 @@ namespace MouseWithoutBorders
             SetBounds(center.X - 2, center.Y - 2, 4, 4);
         }
 
+        // The optional early message may only change the appearance of
+        // our existing four-pixel window. Never take focus on a hint, wait
+        // for a mouse event, or move the actual pointer from this thread.
+        internal void Prepare(Point center, long sent)
+        {
+            if (blank == null || Visible || !Core.CursorTrial.Fresh(sent, released, Environment.TickCount64)) return;
+            if (expiry == null)
+            {
+                expiry = new System.Windows.Forms.Timer { Interval = 80 };
+                expiry.Tick += (_, _) => { if (Prepared) ReleaseCover(); };
+            }
+            preparing = true;
+            try
+            {
+                expiry.Start();
+                ShowCover(center);
+            }
+            finally { preparing = false; }
+        }
+
+        internal void ReleaseCover()
+        {
+            released = Environment.TickCount64;
+            expiry?.Stop();
+            Hide();
+        }
+
         internal void ShowAt(Point center)
+        {
+            // Ordinary IPC is authoritative. The safety timer must never
+            // take the confirmed cover away from a remote session.
+            expiry?.Stop();
+            ShowCover(center);
+        }
+
+        private void ShowCover(Point center)
         {
             SetPosition(center);
             TopMost = true;
@@ -83,6 +123,8 @@ namespace MouseWithoutBorders
 
         private void DisposeCursor()
         {
+            expiry?.Dispose();
+            expiry = null;
             if (blank == null) return;
             RestoreCursor();
             Cursor = null;

@@ -69,6 +69,75 @@ public sealed class CursorHandoffTests
         }
     }
 
+    [TestMethod]
+    public void EarlyHintsMustBeFreshAndNewerThanTheLastReturn()
+    {
+        Assert.IsTrue(CursorTrial.Fresh(101, 100, 101));
+        Assert.IsTrue(CursorTrial.Fresh(101, 100, 101 + CursorTrial.MaxAgeMs));
+        Assert.IsFalse(CursorTrial.Fresh(101, 100, 102 + CursorTrial.MaxAgeMs));
+        Assert.IsFalse(CursorTrial.Fresh(100, 100, 101));
+        Assert.IsFalse(CursorTrial.Fresh(99, 100, 101));
+        Assert.IsFalse(CursorTrial.Fresh(102, 100, 101));
+    }
+
+    [STATestMethod]
+    public void CursorTrialStartsStandardAndCanSwitchBackWithoutRestart()
+    {
+        Assert.IsFalse(CursorTrial.Early);
+        using var menu = FrmScreen.CursorTestMenu();
+        var standard = (ToolStripMenuItem)menu.DropDownItems["cursorTestStandard"]!;
+        var early = (ToolStripMenuItem)menu.DropDownItems["cursorTestEarly"]!;
+        try
+        {
+            Assert.IsTrue(standard.Checked && !early.Checked);
+            early.PerformClick();
+            Assert.IsTrue(CursorTrial.Early && early.Checked && !standard.Checked);
+            standard.PerformClick();
+            Assert.IsTrue(!CursorTrial.Early && !early.Checked && standard.Checked);
+        }
+        finally { CursorTrial.Early = false; }
+    }
+
+    private sealed class HintReceiver : System.Windows.Forms.Form
+    {
+        internal int? Coordinate;
+        internal long Sent;
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == CursorTrial.PrepareMessage)
+            {
+                Coordinate = m.WParam.ToInt32();
+                Sent = m.LParam.ToInt64();
+                return;
+            }
+            base.WndProc(ref m);
+        }
+    }
+
+    [STATestMethod]
+    public void HintsDoNotWaitForTheReceiverAndRejectUnrelatedWindows()
+    {
+        using var window = new HintReceiver();
+        uint pid = (uint)Environment.ProcessId;
+        try
+        {
+            CursorTrial.Remember(window.Handle, pid + 1);
+            Assert.IsFalse(CursorTrial.TryPost(600));
+            CursorTrial.Remember(window.Handle, pid);
+            long first = Environment.TickCount64;
+            Assert.IsTrue(CursorTrial.TryPost(-500));
+            Assert.IsNull(window.Coordinate, "The input path waited on the receiver.");
+            Application.DoEvents();
+            Assert.AreEqual(-500, window.Coordinate.GetValueOrDefault());
+            Assert.IsTrue(window.Sent >= first && window.Sent <= Environment.TickCount64);
+            window.Dispose();
+            Assert.IsFalse(CursorTrial.TryPost(600));
+        }
+        finally { CursorTrial.Remember(IntPtr.Zero, 0); }
+        Assert.IsFalse(CursorTrial.TryPost(600));
+    }
+
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern bool GetLayeredWindowAttributes(IntPtr hwnd, out uint key, out byte alpha, out uint flags);
 
@@ -111,6 +180,51 @@ public sealed class CursorHandoffTests
                 Assert.AreNotEqual(blank, Cursor.Current?.Handle ?? IntPtr.Zero, $"Return {i}");
                 Application.DoEvents();
             }
+            // An unconfirmed cover must leave input and focus where they
+            // were, even if the normal handoff is never delivered.
+            var anchor = new Point(450, 4);
+            Point origin = Cursor.Position;
+            IntPtr focus = NativeMethods.GetForegroundWindow();
+            dot.Prepare(anchor, Environment.TickCount64 - 200);
+            Assert.IsFalse(dot.Visible);
+            long sent = Environment.TickCount64;
+            dot.Prepare(anchor, sent);
+            Assert.IsTrue(dot.Prepared && dot.Visible);
+            Assert.AreEqual(focus, NativeMethods.GetForegroundWindow());
+            Assert.AreEqual(origin, Cursor.Position);
+            Assert.IsTrue(SpinWait.SpinUntil(() =>
+            {
+                Application.DoEvents();
+                return !dot.Visible;
+            }, 1500), "Unconfirmed cover remained active.");
+            Assert.AreEqual(origin, Cursor.Position);
+            dot.Prepare(anchor, sent);
+            Assert.IsFalse(dot.Visible);
+
+            // An ordinary commit owns the cover from this point onward.
+            using var trial = new FormDot();
+            trial.Prepare(anchor, Environment.TickCount64);
+            Assert.IsTrue(trial.Prepared);
+            Cursor.Position = anchor;
+            trial.ShowAt(anchor);
+            Assert.IsFalse(trial.Prepared);
+            long confirmation = Environment.TickCount64;
+            Assert.IsTrue(SpinWait.SpinUntil(() =>
+            {
+                Application.DoEvents();
+                return Environment.TickCount64 - confirmation > 130;
+            }, 1500));
+            Assert.IsTrue(trial.Visible);
+            Assert.AreEqual(anchor, Cursor.Position);
+            Assert.AreEqual(trial.Cursor.Handle, Cursor.Current?.Handle ?? IntPtr.Zero);
+            long oldHint = Environment.TickCount64;
+            trial.ReleaseCover();
+            trial.Prepare(anchor, oldHint);
+            Assert.IsFalse(trial.Visible || trial.Prepared);
+            Assert.AreNotEqual(trial.Cursor.Handle, Cursor.Current?.Handle ?? IntPtr.Zero);
+            Cursor.Position = origin;
+            Application.DoEvents();
+
             // A late handoff message must not blank the pointer at its new location.
             dot.ShowAt(new Point(350, 250));
             Application.DoEvents();

@@ -1045,6 +1045,7 @@ internal static class MachineStuff
         SwitchLocation.Y = Event.XY_BY_PIXEL + primaryScreenBounds.Top + ((primaryScreenBounds.Bottom - primaryScreenBounds.Top) / 2);
         SwitchLocation.ResetCount();
         Common.UpdateMultipleModeIconAndMenu();
+        if (id != Common.MachineID) CursorTrial.Prepare();
         Common.HideMouseCursor(false);
         _ = Common.EvSwitch.Set();
         return true;
