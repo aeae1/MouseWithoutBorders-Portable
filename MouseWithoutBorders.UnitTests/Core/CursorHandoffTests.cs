@@ -84,7 +84,7 @@ public sealed class CursorHandoffTests
         var previous = Cursor.Position;
         try
         {
-            using var desktop = new Form
+            using var desktop = new System.Windows.Forms.Form
             {
                 FormBorderStyle = FormBorderStyle.None,
                 StartPosition = FormStartPosition.Manual,
