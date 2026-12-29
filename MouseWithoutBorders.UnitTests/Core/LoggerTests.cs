@@ -118,8 +118,13 @@ public static class LoggerTests
                 const string key = "RedactThis78";
                 string path = Path.Combine(directory.FullName, "prefs.json");
                 PortableApplication.SaveInitialSettings(path, PortableApplication.AppModePortable);
-                Setting.Values = new MouseWithoutBorders.Class.Settings(new SettingsUtils(path), false);
-                Setting.Values.Username = "test-pc";
+                // Reading IDs for a new profile can trigger an asynchronous
+                // preferences write. Keep this disposable profile in memory.
+                Setting.Values = new MouseWithoutBorders.Class.Settings(new SettingsUtils(path), false)
+                {
+                    PauseInstantSaving = true,
+                    Username = "test-pc",
+                };
                 Encryption.MyKey = key;
                 // Feed the key through an ordinary report field so the test
                 // detects a missing final redaction even if the header is safe.

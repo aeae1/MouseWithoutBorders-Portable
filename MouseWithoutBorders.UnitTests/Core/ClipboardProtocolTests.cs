@@ -605,7 +605,11 @@ public sealed class ClipboardProtocolTests
 
         // Copying a report after cancel is legitimate. Explicit resume starts
         // with the new sequence and keeps the original seed and failed row.
-        WindowsClipboard.SetText("Clipboard test report");
+        const string copiedReport = "Clipboard test report";
+        WindowsClipboard.SetText(copiedReport);
+        WaitUntil(() => WindowsClipboard.GetText() == copiedReport, "Read report before resuming");
+        uint reportSequence = SharedClipboard.GetClipboardSequenceNumber();
+        Assert.AreNotEqual(0U, reportSequence);
         ClipboardRun.Resume();
         int resumed = Expect(ClipboardRun.Request).X;
         control(ClipboardRun.Accept, resumed, local, 0);
@@ -620,7 +624,14 @@ public sealed class ClipboardProtocolTests
         control(ClipboardRun.Stop, resumed, 2, ClipboardIssue.Connection << 8 | 1);
         WaitUntil(() => !ClipboardRun.Active, "Stop reason from peer");
         StringAssert.Contains(ClipboardRun.StopDetail, "Peer Step 2");
-        Assert.AreEqual("Clipboard test report", WindowsClipboard.GetText());
+        // Windows can return an empty string while another process has the
+        // clipboard open. Retry only a read of the original, unmodified copy.
+        WaitUntil(() =>
+        {
+            Assert.AreEqual(reportSequence, SharedClipboard.GetClipboardSequenceNumber(), "Resume replaced the clipboard.");
+            return WindowsClipboard.GetText() == copiedReport;
+        }, "Read report after stopping");
+        Assert.AreEqual(reportSequence, SharedClipboard.GetClipboardSequenceNumber());
 
         control(ClipboardRun.Request, Run, local, Remote);
         Assert.AreEqual(Remote, Expect(ClipboardRun.Accept).Y);
