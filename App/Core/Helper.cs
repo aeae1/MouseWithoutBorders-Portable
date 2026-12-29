@@ -144,16 +144,14 @@ internal static class Helper
 
         if (!Common.RunOnLogonDesktop && !Common.RunOnScrSaverDesktop)
         {
-            int left = MachineStuff.PrimaryScreenBounds.Left + ((MachineStuff.PrimaryScreenBounds.Right - MachineStuff.PrimaryScreenBounds.Left) / 2) - 1;
-            int top = Setting.Values.HideMouse ? 3 : MachineStuff.PrimaryScreenBounds.Top + ((MachineStuff.PrimaryScreenBounds.Bottom - MachineStuff.PrimaryScreenBounds.Top) / 2);
-
             Common.MainFormVisible = true;
 
             if (Setting.Values.HideMouse && Setting.Values.StealFocusWhenSwitchingMachine)
             {
                 // The helper may request focus for its own window. A refused
                 // request must never cause an arbitrary click on this desktop.
-                _ = SendMessageToHelper(0x407, new IntPtr(left), new IntPtr(top), wait: false);
+                Point center = Common.CursorParkingPoint(MachineStuff.PrimaryScreenBounds, hide: true);
+                _ = SendMessageToHelper(0x407, new IntPtr(center.X), new IntPtr(center.Y), wait: false);
             }
         }
 

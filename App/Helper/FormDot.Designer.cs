@@ -15,9 +15,10 @@ namespace MouseWithoutBorders
         /// <param name="disposing">true if managed resources should be disposed; otherwise, false.</param>
         protected override void Dispose(bool disposing)
         {
-            if (disposing && (components != null))
+            if (disposing)
             {
-                components.Dispose();
+                DisposeCursor();
+                components?.Dispose();
             }
             base.Dispose(disposing);
         }
@@ -34,20 +35,20 @@ namespace MouseWithoutBorders
             // 
             // FormDot
             // 
-            this.BackColor = System.Drawing.Color.Black;
-            this.ClientSize = new System.Drawing.Size(2, 2);
+            this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.None;
+            this.BackColor = System.Drawing.Color.Gray;
+            this.ClientSize = new System.Drawing.Size(4, 4);
             this.FormBorderStyle = System.Windows.Forms.FormBorderStyle.None;
             this.MaximizeBox = false;
             this.MinimizeBox = false;
             this.Name = "FormDot";
-            this.Opacity = 0.5D;
+            // Zero alpha would pass mouse hit tests through to the window below.
+            this.Opacity = 1D / 255D;
             this.ShowIcon = false;
             this.ShowInTaskbar = false;
             this.StartPosition = System.Windows.Forms.FormStartPosition.Manual;
             this.TopMost = true;
             this.FormClosing += new System.Windows.Forms.FormClosingEventHandler(this.FormDot_FormClosing);
-            this.Shown += new System.EventHandler(this.FormDot_Shown);
-            this.VisibleChanged += new System.EventHandler(this.FormDot_VisibleChanged);
             this.Click += new System.EventHandler(this.FormDot_Click);
             this.ResumeLayout(false);
 
