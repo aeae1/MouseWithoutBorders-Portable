@@ -75,12 +75,19 @@ public sealed class CursorMotionTests
                     CursorEdge.Inset(bounds, edge, mode == CursorMode.Edge16 ? 16 : 4);
                 Assert.AreEqual(expected, pass.Anchor, $"Wrong origin for {mode} on side {sign}");
                 Assert.AreEqual(expected, Cursor.Position, $"Crossing overwrote {mode}");
+                // Keep just the synthetic displacements in the runner's UI
+                // diagnostics. Clipping can preserve direction but slow motion.
+                var deltas = new List<int>();
                 foreach (int direction in new[] { sign, sign, -sign, sign, -sign })
                 {
                     Move(12 * direction);
+                    deltas.Add(proposed - expected.X);
                     Assert.IsTrue((proposed - expected.X) * direction > 0, $"Lost direction for {mode} at {expected.X} with sample {proposed}.");
                     Assert.AreEqual(expected, Cursor.Position, $"Movement overwrote {mode}");
                 }
+                if (Environment.GetEnvironmentVariable("RUNNER_TEMP") is string temp)
+                    File.AppendAllText(Path.Combine(temp, "mwb-settings-stage-cursor.txt"),
+                        $"{mode} side {sign}, inset {Math.Abs(edge.X - expected.X)}, deltas {string.Join(", ", deltas)}{Environment.NewLine}");
             }
         }
         finally
