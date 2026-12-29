@@ -70,11 +70,11 @@ public sealed class BottomCursorVisualTests
 
         // Cursor.Current is specific to the calling input queue. Check the
         // desktop cursor and window actually under the pointer as well.
-        static IntPtr DesktopCursor()
+        static NativeMethods.CURSORINFO DesktopCursor()
         {
             var info = new NativeMethods.CURSORINFO { cbSize = Marshal.SizeOf<NativeMethods.CURSORINFO>() };
             Assert.IsTrue(NativeMethods.GetCursorInfo(ref info));
-            return info.hCursor;
+            return info;
         }
 
         var bounds = Screen.PrimaryScreen!.Bounds;
@@ -88,6 +88,36 @@ public sealed class BottomCursorVisualTests
             // activation on a handoff (Program.Run, FormHelper.SetForeGround).
             var window = dot.Handle;
             var blank = dot.Cursor.Handle;
+            var appearance = new Dictionary<IntPtr, bool>();
+            bool Transparent(IntPtr handle)
+            {
+                if (handle == blank) return true;
+                if (handle == IntPtr.Zero) return false;
+                if (appearance.TryGetValue(handle, out bool clear)) return clear;
+                using var cursor = new Cursor(handle);
+                using var bitmap = new Bitmap(cursor.Size.Width, cursor.Size.Height, PixelFormat.Format24bppRgb);
+                foreach (var background in new[] { Color.White, Color.Black })
+                {
+                    using (var graphics = Graphics.FromImage(bitmap))
+                    {
+                        graphics.Clear(background);
+                        cursor.Draw(graphics, new Rectangle(Point.Empty, bitmap.Size));
+                    }
+                    for (int y = 0; y < bitmap.Height; ++y)
+                    for (int x = 0; x < bitmap.Width; ++x)
+                        if (bitmap.GetPixel(x, y).ToArgb() != background.ToArgb()) return appearance[handle] = false;
+                }
+                return appearance[handle] = true;
+            }
+            bool Covered(Point point)
+            {
+                // A virtual console with no physical mouse may report a
+                // hidden system pointer (flags=0) and no global HCURSOR.
+                // Always require the correct local cursor AND hit target.
+                var info = DesktopCursor();
+                return WindowFromPoint(point) == window && Cursor.Current?.Handle == blank &&
+                    (info.flags == 0 || info.flags == 2 || (info.flags == 1 && Transparent(info.hCursor)));
+            }
             foreach (var point in new[] { new Point(bounds.Width / 2, 4),
                 new Point(bounds.Right - 1, bounds.Height / 2), new Point(bounds.Width / 2, bounds.Bottom - 1) })
             {
@@ -99,6 +129,7 @@ public sealed class BottomCursorVisualTests
                     Application.DoEvents();
                     Cursor.Position = point;
                     if ((i & 1) == 0) Application.DoEvents();
+                    var before = DesktopCursor();
                     var timer = Stopwatch.StartNew();
                     dot.ShowAt(point);
                     if (NativeMethods.GetForegroundWindow() != window)
@@ -108,28 +139,31 @@ public sealed class BottomCursorVisualTests
                     }
                     Application.DoEvents();
                     bool own = WindowFromPoint(point) == window;
-                    bool immediate = DesktopCursor() == blank;
+                    bool immediate = Covered(point);
                     bool ready = SpinWait.SpinUntil(() =>
                     {
                         Application.DoEvents();
-                        return WindowFromPoint(point) == window && DesktopCursor() == blank;
+                        return Covered(point);
                     }, 200);
                     long elapsed = timer.ElapsedMilliseconds;
                     System.Threading.Thread.Sleep(20);
                     Application.DoEvents();
-                    bool held = DesktopCursor() == blank && WindowFromPoint(point) == window;
-                    var line = $"{point} test={i} initiallyOwned={own} immediate={immediate} ready={ready} ms={elapsed} held={held} active={NativeMethods.GetForegroundWindow() == window} current={Cursor.Current?.Handle == blank}";
+                    bool held = Covered(point);
+                    var after = DesktopCursor();
+                    var line = $"{point} test={i} before={before.flags}/{before.hCursor} during={after.flags}/{after.hCursor} blank={blank} initiallyOwned={own} immediate={immediate} ready={ready} ms={elapsed} held={held} active={NativeMethods.GetForegroundWindow() == window} current={Cursor.Current?.Handle == blank}";
                     Assert.AreEqual(point, Cursor.Position);
                     Assert.IsTrue(dot.Bounds.Contains(point));
                     dot.Hide();
                     bool released = SpinWait.SpinUntil(() =>
                     {
                         Application.DoEvents();
-                        return DesktopCursor() != blank && WindowFromPoint(point) != window;
+                        var info = DesktopCursor();
+                        return Cursor.Current?.Handle != blank && WindowFromPoint(point) != window &&
+                            (info.flags != 1 || info.hCursor != blank) && (before.flags != 1 || info.flags == 1);
                     }, 200);
                     line += $" released={released}";
                     results.Add(line);
-                    if (bottom && (!ready || !held || !released)) failures.Add(line);
+                    if ((bottom || point.Y == 4) && (!ready || !held || !released)) failures.Add(line);
                     Assert.AreEqual(point, Cursor.Position);
                 }
             }
