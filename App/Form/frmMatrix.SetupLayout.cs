@@ -506,7 +506,7 @@ internal partial class FrmMatrix
             int top = work.Bottom;
             int titleWidth = Measure("Computer layout", headingFont) + gap * 2;
             Caption("layoutTitle", "Computer layout", left, top, titleWidth, Row, headingFont);
-            Caption("layoutHelp", Draft.Multiple ? "Drag tiles or select two to swap." : "Paired PCs appear here automatically.",
+            Caption("layoutHelp", Draft.Multiple ? "Drag tiles to match your desk." : "Paired PCs appear here automatically.",
                 left + titleWidth, top, Width - titleWidth - width - gap, Row, color: Muted);
             Place(form.checkBoxTwoRow, right - width, top + (Row - form.checkBoxTwoRow.PreferredSize.Height) / 2,
                 width, form.checkBoxTwoRow.PreferredSize.Height);
@@ -535,7 +535,6 @@ internal partial class FrmMatrix
         {
             Draft.Reset(View);
             form.checkBoxShowKey.Checked = false;
-            form.matrixSurface.ClearSelection();
             error = "";
             Draw();
         }

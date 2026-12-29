@@ -15,6 +15,9 @@ internal partial class FrmMatrix
 {
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        // The drag surface never takes focus. Escape cancels capture before
+        // the page can undo an earlier edit or close the dialog.
+        if ((keyData & Keys.KeyCode) == Keys.Escape && matrixSurface?.FinishDrag(false) == true) return true;
         if (keyData == Keys.Escape && Setup != null && tabControlSetting.SelectedTab == tabPageMain &&
             Setup.Escape()) return true;
         return base.ProcessCmdKey(ref msg, keyData);
@@ -158,7 +161,6 @@ internal partial class FrmMatrix
             {
                 previousNames = before.Slots;
                 form.matrixSurface.FinishDrag(false);
-                form.matrixSurface.ClearSelection();
                 form.checkBoxShowKey.Checked = false;
             }
             Draft.Refresh(next);
@@ -177,7 +179,6 @@ internal partial class FrmMatrix
             if (machine.LocalHost) Leave();
             else if (!Draft.Leaving && !string.IsNullOrEmpty(machine.MachineName))
             {
-                form.matrixSurface.ClearSelection();
                 Draft.ToggleRemoval(machine.MachineName);
                 error = "";
                 form.checkBoxShowKey.Checked = false;
@@ -234,7 +235,6 @@ internal partial class FrmMatrix
             if (Saving) return true;
             if (View.Comparison != null) controller?.Confirm(false);
             else if (Draft.Leaving) Leave();
-            else if (form.matrixSurface.ClearSelection()) return true;
             else if (View.ShowResults) controller?.Done();
             else if (Draft.Removed.Count > 0) ResetDraft();
             else if (Draft.KeyChanged || Draft.Joining) UndoKey();

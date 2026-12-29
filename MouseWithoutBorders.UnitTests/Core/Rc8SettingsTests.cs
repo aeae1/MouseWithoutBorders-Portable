@@ -660,9 +660,10 @@ public sealed class Rc8SettingsTests
                     form.DrawToBitmap(preview, new Rectangle(Point.Empty, preview.Size));
                     if (scale == 100 || scaleGeometry) preview.Save(Path.Combine(previewDir, $"matrix-{(twoRows ? 2 : 1)}-{scale}.png"));
                 }
-                // Focusing the surface must never move it or scroll the window.
+                Assert.IsFalse(surface.CanSelect);
+                Assert.IsFalse(surface.TabStop);
                 var originalArea = surface.RectangleToScreen(surface.ClientRectangle);
-                surface.Focus();
+                surface.Controls.OfType<Button>().First(b => b.Visible).Focus();
                 Application.DoEvents();
                 var viewport = surface.Parent!.Parent!;
                 var area = surface.RectangleToScreen(surface.ClientRectangle);
@@ -733,7 +734,8 @@ public sealed class Rc8SettingsTests
                 Mouse("OnMouseDown", MouseButtons.Left, Center(slots[3]));
                 Mouse("OnMouseMove", MouseButtons.Left, Center(slots[0]));
                 var escape = new object[] { Message.Create(surface.Handle, 0x100, (IntPtr)Keys.Escape, IntPtr.Zero), Keys.Escape };
-                typeof(MouseWithoutBorders.FrmMatrix.MatrixSurface).GetMethod("ProcessCmdKey", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(surface, escape);
+                var handler = typeof(MouseWithoutBorders.FrmMatrix).GetMethod("ProcessCmdKey", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                Assert.IsTrue(handler.Invoke(form, escape) is true);
                 CollectionAssert.AreEqual(committed, surface.Order);
                 Assert.IsFalse(surface.IsDragging);
                 Mouse("OnMouseDown", MouseButtons.Left, Center(slots[3]));
@@ -749,18 +751,36 @@ public sealed class Rc8SettingsTests
                 Mouse("OnMouseUp", MouseButtons.Left, new Point(-20, -20));
                 CollectionAssert.AreEqual(committed, surface.Order);
                 Assert.IsTrue(initial.All(m => m.NameEditor.Visible && m.NameEditor.ReadOnly && !m.EnabledBox.Visible));
-                // First click selects, second click swaps. Keyboard reordering
-                // then restores the same two positions.
-                Mouse("OnMouseDown", MouseButtons.Left, Center(slots[1]));
-                Mouse("OnMouseUp", MouseButtons.Left, Center(slots[1]));
-                CollectionAssert.AreEqual(committed, surface.Order);
-                Mouse("OnMouseDown", MouseButtons.Left, Center(slots[0]));
-                Mouse("OnMouseUp", MouseButtons.Left, Center(slots[0]));
-                Assert.AreSame(committed[0], surface.Order[1]);
-                Assert.AreSame(committed[1], surface.Order[0]);
-                typeof(MouseWithoutBorders.FrmMatrix.MatrixSurface).GetMethod("OnKeyDown", BindingFlags.Instance | BindingFlags.NonPublic)!
-                    .Invoke(surface, new object[] { new KeyEventArgs(Keys.Control | Keys.Right) });
-                CollectionAssert.AreEqual(committed, surface.Order);
+                // Neither a click nor slight hand movement should leave an
+                // outline, take focus, or arm a swap with the next click.
+                int[] TileEdge(int index)
+                {
+                    using var image = new Bitmap(surface.Width, surface.Height);
+                    surface.DrawToBitmap(image, surface.ClientRectangle);
+                    var tile = slots[index];
+                    return Enumerable.Range(tile.Left, tile.Width)
+                        .SelectMany(x => new[] { image.GetPixel(x, tile.Top).ToArgb(), image.GetPixel(x, tile.Top + 1).ToArgb() })
+                        .ToArray();
+                }
+                foreach (int index in new[] { 1, 0, 1 })
+                {
+                    var edge = TileEdge(index);
+                    var point = Center(slots[index]);
+                    Mouse("OnMouseDown", MouseButtons.Left, point);
+                    if (index == 0 && SystemInformation.DragSize.Width > 1) point.X--;
+                    Mouse("OnMouseMove", MouseButtons.Left, point);
+                    Assert.IsFalse(surface.IsDragging);
+                    Mouse("OnMouseUp", MouseButtons.Left, point);
+                    Assert.IsFalse(surface.IsDragging || surface.Focused || surface.Capture);
+                    CollectionAssert.AreEqual(committed, surface.Order);
+                    CollectionAssert.AreEqual(edge, TileEdge(index));
+                }
+                var key = typeof(MouseWithoutBorders.FrmMatrix.MatrixSurface).GetMethod("OnKeyDown", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                foreach (Keys input in new[] { Keys.Space, Keys.Right, Keys.Space, Keys.Control | Keys.Left })
+                {
+                    key.Invoke(surface, new object[] { new KeyEventArgs(input) });
+                    CollectionAssert.AreEqual(committed, surface.Order);
+                }
                 var action = surface.Controls.OfType<Button>().Single(c => c.Name == "tileAction1");
                 Assert.AreEqual("Remove", action.Text);
                 action.PerformClick();

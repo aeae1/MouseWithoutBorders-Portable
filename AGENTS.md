@@ -16,7 +16,7 @@ Do not treat this as a greenfield rewrite. Prefer small compatibility layers and
 
 ## Build numbering
 
-Give each new build distributed to the user its own patch version, including small fixes and rollbacks. After 1.4.2, the next such build is 1.4.3. Keep the version, release request, tag and README in sync. Never replace an already published binary. Internal validation of the same build can reuse its pending version.
+Give each new build distributed to the user its own patch version, including small fixes and rollbacks. Keep the version, release request, tag and README in sync. Never replace an already published binary. Internal validation of the same build can reuse its pending version.
 
 ## Compatibility-sensitive behavior
 

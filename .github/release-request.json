@@ -1,19 +1,18 @@
 {
-  "tag": "mwb-v1.4.2",
-  "title": "Mouse Without Borders Portable 1.4.2",
+  "tag": "mwb-v1.4.3",
+  "title": "Mouse Without Borders Portable 1.4.3",
   "prerelease": false,
-  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.2/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.2/MouseWithoutBorders.exe.sha256)\n\n**Update every PC together.** Finish transfers and exit MWB. Back up each PC’s own MouseWithoutBorders.prefs.json, then replace the EXE and leave that PC’s preferences in place. No new pairing is needed for an existing 1.4.1 layout.",
+  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.3/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.3/MouseWithoutBorders.exe.sha256)\n\n**Update every PC together.** Finish transfers and exit MWB. Back up each PC’s own MouseWithoutBorders.prefs.json, then replace the EXE and leave that PC’s preferences in place. No new pairing is needed for an existing 1.4.2 layout.",
   "changes": [
-    "Restores the previous cursor handoff after reports that rapid crossings in 1.4.1 could put the pointer near the top of the receiving screen.",
-    "Keeps the transparent parking cursor that removed the small square.",
-    "Retains compact Machine Setup, the shorter pairing notice, same-key group joins, the four-PC limit and optional key rotation on removal."
+    "Drag a PC tile to a new position, then click Apply. Clicking a tile no longer selects it or draws a blue box. Two clicks and keyboard shortcuts no longer swap computers.",
+    "Updated the layout hint and tooltip. Press Escape, right-click or release outside the layout to cancel a drag.",
+    "Cursor handoff is unchanged from 1.4.2."
   ],
   "testing": [
-    "The Windows build checks cursor transparency, cursor restoration, group setup, transfers, clipboard behavior, packaged app launch and clipboard helper recovery.",
-    "For a physical check, cross the edge near the bottom of the screen and reverse quickly several times. Check where the pointer lands on each PC."
+    "Windows layout checks cover both row layouts, ordinary clicks, small movements, drag and drop, canceled drags, Remove and Undo."
   ],
   "known_limitations": [
-    "The pointer may still flash briefly at the top center of the screen you leave. This rollback addresses the rapid-switch regression. A physical two-PC retest is still needed.",
+    "The pointer may briefly flash at the top center of the screen you leave. This release contains no experimental cursor changes.",
     "Use MWB on a trusted private network. A computer with the key can request to join an open slot.",
     "The EXE is unsigned. Windows may show a SmartScreen warning. Protected UAC prompts and sign-in screens remain unsupported."
   ]

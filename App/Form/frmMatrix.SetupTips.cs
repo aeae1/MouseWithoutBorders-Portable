@@ -79,7 +79,7 @@ internal partial class FrmMatrix
                     "leaveAnyway" => "Leave even while another PC is editing. Apply gives this PC a fresh key. Other PCs keep theirs.",
                     "undoLeave" => "Cancel the pending leave or local key reset.",
                     "undoChanges" => "Discard the pending layout, removal and key changes on this PC.",
-                    "layoutTitle" or "layoutHelp" => "Drag tiles or select two to swap. You can also use Ctrl and the arrow keys to move a selected tile.",
+                    "layoutTitle" or "layoutHelp" => form.matrixSurface.AccessibleDescription,
                     _ when groupResults.Contains(c) => CanMerge ?
                         "Join two groups of two using the same saved key. All four PCs must be online. To move just one, choose Leave group on it and click Apply first." :
                         "Joining both groups would exceed four PCs. To move one PC, choose Leave group on it, click Apply, then make it visible again.",

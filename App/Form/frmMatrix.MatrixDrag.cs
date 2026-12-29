@@ -53,7 +53,7 @@ internal partial class FrmMatrix
         return mismatched;
     }
 
-    // Keep native controls for keyboard navigation while the surface handles pointer capture.
+    // Buttons keep their native keyboard access. Only a drag can reorder PCs.
     internal sealed class MatrixSurface : Control
     {
         private readonly FrmMatrix owner;
@@ -62,8 +62,6 @@ internal partial class FrmMatrix
         private Machine held;
         private Point start, offset, pointer;
         private bool dragging, finishing;
-        private int focusedSlot;
-        private int selected = -1;
         private readonly Dictionary<Machine, Button> actions = new();
         private SetupDraft Draft => owner.Setup.Draft;
         private bool CanMove => owner.Setup.CanMove;
@@ -78,12 +76,13 @@ internal partial class FrmMatrix
             order = (Machine[])owner.machines.Clone();
             Name = "computerMatrixSurface";
             AccessibleName = "Computer layout";
-            AccessibleDescription = "Drag a monitor or select two to swap. Use arrows and Space to select, or Ctrl + arrow to move. Escape cancels. Click Apply to save.";
-            TabStop = true;
+            AccessibleDescription = "Drag a monitor to move it. Press Escape to cancel the drag. Click Apply to save.";
+            TabStop = false;
+            SetStyle(ControlStyles.Selectable, false);
             BackColor = SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(248, 247, 245);
             Font = owner.groupBoxMachineMatrix.Font;
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
-                ControlStyles.Opaque | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+                ControlStyles.Opaque | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             foreach (var machine in order)
             {
                 machine.NameEditor.Dock = DockStyle.None;
@@ -127,7 +126,6 @@ internal partial class FrmMatrix
                 slots[i] = new Rectangle(i % columns * width + (width - tileWidth) / 2,
                     i / columns * (height + gap), tileWidth, height);
             }
-            if (!CanMove) selected = -1;
             PlaceEditors();
             Invalidate();
         }
@@ -198,12 +196,6 @@ internal partial class FrmMatrix
                     continue;
                 }
                 DrawTile(e.Graphics, order[i], slots[i], dragging);
-                if (i == selected && !dragging)
-                {
-                    using var selectedPen = new Pen(SystemColors.Highlight, 2);
-                    var outline = slots[i]; outline.Inflate(-1, -1);
-                    e.Graphics.DrawRectangle(selectedPen, outline);
-                }
             }
             if (dragging)
             {
@@ -213,8 +205,6 @@ internal partial class FrmMatrix
                 e.Graphics.FillRectangle(background, rect);
                 DrawTile(e.Graphics, held, rect, true);
             }
-            else if (Focused && slots.Length > 0)
-                ControlPaint.DrawFocusRectangle(e.Graphics, slots[focusedSlot]);
         }
 
         private void DrawTile(Graphics g, Machine m, Rectangle tile, bool drawEditors)
@@ -245,40 +235,19 @@ internal partial class FrmMatrix
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
 
-        internal bool ClearSelection()
-        {
-            if (selected < 0) return false;
-            selected = -1;
-            Invalidate();
-            return true;
-        }
-
-        private void SelectOrSwap(int slot)
-        {
-            if (!CanMove) return;
-            if (selected < 0) { selected = slot; Invalidate(); return; }
-            int from = selected;
-            ClearSelection();
-            if (from == slot) return;
-            (order[from], order[slot]) = (order[slot], order[from]);
-            CommitOrder();
-            owner.Setup.Reordered();
-        }
-
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
-            if (e.Button == MouseButtons.Right) { ClearSelection(); FinishDrag(false); return; }
+            if (e.Button == MouseButtons.Right) { FinishDrag(false); return; }
             if (!CanMove) return;
             if (e.Button != MouseButtons.Left || held != null) return;
             for (int i = 0; i < slots.Length; i++)
             {
                 if (!slots[i].Contains(e.Location)) continue;
                 if (owner.matrixOneRow && e.Y >= NameBounds(slots[i], order[i]).Top) continue;
-                Focus(); focusedSlot = i; held = order[i]; start = pointer = e.Location;
+                held = order[i]; start = pointer = e.Location;
                 offset = new Point(e.X - slots[i].X, e.Y - slots[i].Y);
                 Capture = true;
-                Invalidate();
                 break;
             }
         }
@@ -294,7 +263,6 @@ internal partial class FrmMatrix
             bool firstFrame = !dragging;
             if (firstFrame)
             {
-                selected = -1;
                 dragging = true;
                 owner.toolTip.Hide(this);
                 foreach (var machine in order)
@@ -311,7 +279,6 @@ internal partial class FrmMatrix
                 {
                     int from = Array.IndexOf(order, held);
                     (order[from], order[i]) = (order[i], order[from]);
-                    focusedSlot = i;
                     break;
                 }
             }
@@ -325,63 +292,37 @@ internal partial class FrmMatrix
         {
             base.OnMouseUp(e);
             if (e.Button != MouseButtons.Left || held == null) return;
-            bool click = !dragging && slots[focusedSlot].Contains(e.Location);
             FinishDrag(ClientRectangle.Contains(e.Location));
-            if (click) SelectOrSwap(focusedSlot);
         }
         protected override void OnMouseCaptureChanged(EventArgs e)
         {
             base.OnMouseCaptureChanged(e);
             if (!Capture && !finishing) FinishDrag(false);
         }
-        protected override bool IsInputKey(Keys keyData) =>
-            (keyData & Keys.KeyCode) is Keys.Left or Keys.Right or Keys.Up or Keys.Down || base.IsInputKey(keyData);
-        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
-        {
-            if (held != null && (keyData & Keys.KeyCode) == Keys.Escape) { FinishDrag(false); return true; }
-            return base.ProcessCmdKey(ref msg, keyData);
-        }
-        protected override void OnKeyDown(KeyEventArgs e)
-        {
-            base.OnKeyDown(e);
-            if (held != null || slots.Length == 0 || !CanMove) return;
-            if (e.KeyCode == Keys.Space) { SelectOrSwap(focusedSlot); e.Handled = true; return; }
-            int columns = owner.matrixOneRow ? 4 : 2;
-            int next = e.KeyCode switch { Keys.Left => focusedSlot % columns > 0 ? focusedSlot - 1 : focusedSlot,
-                Keys.Right => focusedSlot % columns < columns - 1 ? focusedSlot + 1 : focusedSlot,
-                Keys.Up => focusedSlot - columns, Keys.Down => focusedSlot + columns, _ => focusedSlot };
-            if (next < 0 || next >= slots.Length) next = focusedSlot;
-            if (e.Control && next != focusedSlot)
-            {
-                (order[focusedSlot], order[next]) = (order[next], order[focusedSlot]);
-                selected = -1; CommitOrder(); owner.Setup.Reordered();
-            }
-            focusedSlot = next; Invalidate();
-            e.Handled = e.KeyCode is Keys.Left or Keys.Right or Keys.Up or Keys.Down;
-        }
-        private void CommitOrder()
-        {
-            Array.Copy(order, owner.machines, order.Length);
-        }
 
-        internal void FinishDrag(bool commit)
+        internal bool FinishDrag(bool commit)
         {
-            if (held == null || finishing) return;
-            bool moved = commit && dragging && CanMove;
+            if (held == null || finishing) return false;
+            // Releasing before the drag threshold is a plain click. Do not
+            // move focus, change the draft or redraw any of the tiles.
+            if (!dragging)
+            {
+                held = null;
+                Capture = false;
+                return true;
+            }
+            bool moved = commit && CanMove;
             finishing = true;
             try
             {
-                if (moved) CommitOrder();
-                else
-                {
-                    order = (Machine[])owner.machines.Clone();
-                    focusedSlot = Array.IndexOf(order, held);
-                }
+                if (moved) Array.Copy(order, owner.machines, order.Length);
+                else order = (Machine[])owner.machines.Clone();
                 held = null; dragging = false; Capture = false;
                 PlaceEditors(); Invalidate();
             }
             finally { finishing = false; }
             if (moved) owner.Setup.Reordered();
+            return true;
         }
         protected override void OnVisibleChanged(EventArgs e)
         {
