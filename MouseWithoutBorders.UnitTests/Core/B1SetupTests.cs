@@ -160,14 +160,12 @@ public sealed class B1SetupTests
             var key = form.Find<TextBox>("textBoxEnc");
             Preview(form, "solo");
             var apply = form.Find<Button>("buttonOK");
-            Assert.IsFalse(key.Visible);
+            Assert.IsTrue(key.Visible);
             Assert.AreNotEqual('\0', key.PasswordChar);
             Assert.AreEqual("LOCAL-PC", form.Find<Label>("localName").Text);
             Assert.AreEqual("Make this PC visible", form.Find<Button>("visibilityAction").Text);
             Assert.AreEqual("Find PCs", form.Find<Button>("find").Text);
             Assert.IsFalse(apply.Enabled);
-            form.Find<Button>("manualSetup").PerformClick();
-            Assert.IsTrue(key.Visible);
             key.Text = "a b c";
             Assert.IsFalse(apply.Enabled);
             StringAssert.Contains(form.Find<Label>("keyStatus").Text, "at least 4");
@@ -184,9 +182,8 @@ public sealed class B1SetupTests
             Assert.IsFalse(apply.Enabled);
             form.Find<TextBox>("setupPeer").Text = "net";
             Assert.IsTrue(apply.Enabled);
-            Assert.IsFalse(form.Find<Button>("buttonNewKey").Visible);
-            form.Find<Button>("manualSetup").PerformClick();
-            Assert.IsFalse(key.Visible);
+            Assert.IsFalse(form.Find<Button>("buttonNewKey").Enabled);
+            Assert.IsTrue(key.Visible);
             form.Find<Button>("undoKey").PerformClick();
             Assert.IsFalse(apply.Enabled);
             var mappings = form.Find<TextBox>("textBoxMachineName2IP");
@@ -248,6 +245,7 @@ public sealed class B1SetupTests
             Assert.IsFalse(form.Find<Label>("visibility").Visible);
             StringAssert.Contains(form.Find<Label>("included").Text, "net");
             StringAssert.Contains(form.Find<Label>("groupHelp").Text, "Leave group");
+            Assert.AreEqual("Connect", form.Find<Button>("result0Choose").Text);
             Assert.IsTrue(form.Find<Button>("result0Choose").Enabled);
             var comparing = results with
             {
@@ -270,6 +268,120 @@ public sealed class B1SetupTests
             form.Setup.Refresh(Group with { Slots = ["LOCAL-PC", "net", "studio", "laptop"] });
             Assert.IsFalse(form.Find<Button>("visibilityAction").Enabled);
             Assert.IsTrue(form.Find<Button>("find").Enabled);
+        });
+    }
+    [TestMethod]
+    public void RotationOnlyDiscardsItsOwnGeneratedKeyAndRequiresADifferentKey()
+    {
+        var draft = new SetupDraft(Group);
+        draft.ToggleRemoval("net");
+        Assert.IsFalse(draft.Rotate);
+        Assert.IsNull(draft.Edit().NewKey);
+        draft.SetRotation(true);
+        var generated = draft.Key;
+        Assert.AreNotEqual(Group.Key, generated);
+        Assert.AreEqual(12, generated.Length);
+        Assert.AreEqual(generated, draft.Edit().NewKey);
+        draft.ToggleRemoval("studio");
+        draft.ToggleRemoval("net");
+        Assert.AreEqual(generated, draft.Edit().NewKey);
+        draft.ToggleRemoval("studio");
+        Assert.IsFalse(draft.Dirty);
+        Assert.AreEqual(Group.Key, draft.Key);
+
+        draft.Key = "MyPendingKey123";
+        draft.ToggleRemoval("net");
+        Assert.IsTrue(draft.Rotate);
+        draft.SetRotation(false);
+        Assert.IsNull(draft.Edit().NewKey);
+        draft.SetRotation(true);
+        Assert.AreEqual("MyPendingKey123", draft.Key);
+        draft.Key = " " + Group.Key;
+        Assert.IsFalse(draft.CanApply);
+        StringAssert.Contains(draft.Problem, "different key");
+        draft.Key = "Overridden99";
+        draft.ToggleRemoval("net");
+        Assert.AreEqual("Overridden99", draft.Edit().NewKey);
+        Assert.IsTrue(draft.CanApply);
+        draft.Reset(Group);
+        draft.ToggleRemoval("net");
+        draft.SetRotation(true);
+        var next = draft.Key;
+        draft.Refresh(Group with { Slots = ["LOCAL-PC", "", "studio", ""], Revision = 2 });
+        Assert.IsFalse(draft.Rotate);
+        Assert.AreEqual(next, draft.Edit().NewKey);
+        Assert.IsFalse(draft.Edit().Slots.Contains("net"));
+        Assert.IsTrue(draft.CanApply);
+    }
+
+    [STATestMethod]
+    public void CompactSetupKeepsFourTilesAndFooterFixedAcrossStates()
+    {
+        WithWindow(Group, form =>
+        {
+            var sheet = form.Find<Panel>("machineSetup");
+            var matrix = form.Find<FrmMatrix.MatrixSurface>("computerMatrixSurface");
+            var apply = form.Find<Button>("buttonOK");
+            var key = form.Find<TextBox>("textBoxEnc");
+            var shape = (form.Size, matrix.Bounds, apply.Bounds);
+            void CheckLayout()
+            {
+                Application.DoEvents();
+                Assert.AreEqual(shape, (form.Size, matrix.Bounds, apply.Bounds));
+                Assert.AreEqual(4, matrix.Slots.Length);
+                foreach (var host in new[] { sheet, (Panel)sheet.Parent! })
+                    Assert.IsFalse(host.AutoScroll || host.VerticalScroll.Visible || host.HorizontalScroll.Visible);
+                foreach (Control child in sheet.Controls)
+                {
+                    if (!child.Visible) continue;
+                    Assert.IsTrue(sheet.ClientRectangle.Contains(child.Bounds), $"{child.Name} {child.Bounds} in {sheet.Size}");
+                    if (child is Button or CheckBox or TextBox)
+                        Assert.IsFalse(string.IsNullOrEmpty(child.AccessibleDescription), $"Missing help on {child.Name}");
+                }
+            }
+            CheckLayout();
+            form.Find<Button>("tileAction1").PerformClick();
+            var rotate = form.Find<CheckBox>("changeKey");
+            Assert.IsTrue(rotate.Visible && !rotate.Checked);
+            Assert.IsNull(form.Setup.Draft.Edit().NewKey);
+            rotate.Checked = true;
+            Assert.AreEqual(12, key.TextLength);
+            Assert.AreNotEqual(Group.Key, key.Text);
+            Assert.AreEqual(Group.Key, Setting.Values.MyKey);
+            Assert.IsTrue(apply.Enabled);
+            CheckLayout();
+            Preview(form, "rotation");
+            key.Text = Group.Key;
+            Assert.IsFalse(apply.Enabled);
+            rotate.Checked = false;
+            Assert.IsTrue(apply.Enabled);
+            Assert.IsNull(form.Setup.Draft.Edit().NewKey);
+            form.Find<Button>("undoChanges").PerformClick();
+            Assert.IsFalse(rotate.Visible || apply.Enabled);
+            form.Setup.Refresh(Group with { Notice = "Paired with net. Connecting…" });
+            CheckLayout();
+            form.Setup.Refresh(Group with { VisibleUntil = Environment.TickCount64 + 120000 });
+            Assert.IsTrue(key.ReadOnly);
+            CheckLayout();
+            var results = Solo with
+            {
+                ShowResults = true,
+                Results = Enumerable.Range(0, 5).Select(i => new SetupResult($"desk-{i}",
+                    Guid.NewGuid(), Environment.TickCount64 + 90000, false, false)).ToArray(),
+            };
+            form.Setup.Refresh(results);
+            Assert.IsFalse(key.Visible);
+            CheckLayout();
+            Preview(form, "paged");
+            form.Find<Button>("nextResults").PerformClick();
+            Assert.AreEqual("desk-3", form.Find<Label>("result0Name").Text);
+            CheckLayout();
+            form.Setup.Refresh(results with { Results = [results.Results[0]] });
+            Assert.AreEqual("desk-0", form.Find<Label>("result0Name").Text);
+            form.Setup.Refresh(Group with { TwoRows = true, Slots = ["LOCAL-PC", "net", "studio", "laptop"] });
+            CheckLayout();
+            Assert.IsTrue(matrix.Slots[2].Top > matrix.Slots[0].Top);
+            Preview(form, "compact-two-rows");
         });
     }
 }

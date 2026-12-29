@@ -64,7 +64,7 @@ internal sealed record SetupDesk(Guid Id, Guid Change, DeskPeer[] People, bool T
     }
 }
 
-internal sealed record SetupReturn(Guid Group, DeskPeer[] Contacts, int Slot);
+internal sealed record SetupReturn(Guid Group, DeskPeer[] Contacts, int Slot, bool KeyChanged = false);
 internal sealed record DeskProposal(SetupDesk Desk, string Key, Guid Author);
 internal sealed record SetupBook(Guid Device, SetupDesk Desk, SetupReturn Previous = null,
     long Chosen = 0, bool Retained = false, DeskProposal Pending = null)
@@ -111,12 +111,12 @@ internal sealed record SetupBook(Guid Device, SetupDesk Desk, SetupReturn Previo
         return new SetupBook(desk.ByName(name).Device, desk) { Key = key };
     }
 
-    internal SetupBook Detached(bool reset)
+    internal SetupBook Detached(bool reset, bool keyChanged = false)
     {
         var result = Solo(Name, reset ? Encryption.CreateRandomKey() : Key, Device);
         if (reset) return result;
         if (!Grouped) return this;
-        return result with { Previous = new SetupReturn(Desk.Id, Others.ToArray(), Me.Slot), Retained = true };
+        return result with { Previous = new SetupReturn(Desk.Id, Others.ToArray(), Me.Slot, keyChanged), Retained = true };
     }
 
     internal SetupBook Commit(DeskProposal plan) => new(Device, plan.Desk) { Key = plan.Key };
@@ -173,7 +173,6 @@ internal sealed record SetupHello(Guid Offer, Guid Device, string Name, Guid Gro
     {
         if (!Compatible(peer) || peer.Count != 1 || book.Desk.ByName(peer.Name) != null || book.Desk.ById(peer.Device) != null)
             throw new InvalidDataException("That PC is already included, has a duplicate name, or belongs to another group.");
-        if (manual && Retained) throw new InvalidDataException("Use Find PCs to create a new group with a fresh key.");
         var slots = book.Desk.Slots();
         int slot = Group != Guid.Empty && peer.FormerGroup == Group && peer.OldSlot >= 0 && slots[peer.OldSlot] == ""
             ? peer.OldSlot : Array.IndexOf(slots, "");

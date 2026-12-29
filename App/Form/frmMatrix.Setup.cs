@@ -27,25 +27,29 @@ internal partial class FrmMatrix
         private readonly FrmMatrix form;
         private SetupController controller;
         private readonly Panel footer = new() { Dock = DockStyle.Bottom, TabIndex = 1 };
-        private readonly Panel viewport = new() { Dock = DockStyle.Fill, AutoScroll = true, TabIndex = 0 };
-        private readonly Panel sheet = new() { Dock = DockStyle.Top, Name = "machineSetup" };
+        private readonly Panel viewport = new() { Dock = DockStyle.Fill, AutoScroll = false, TabIndex = 0 };
+        private readonly Panel sheet = new() { Dock = DockStyle.Fill, Name = "machineSetup" };
         private readonly TextBox other = new() { Name = "setupPeer", AccessibleName = "Other PC’s name", PlaceholderText = "Optional" };
+        private readonly CheckBox changeKey = new() { Name = "changeKey", Text = "Also change key", AutoSize = false };
         private SetupView View => Draft.View;
         internal SetupDraft Draft { get; }
         internal bool CanMove => !Saving && Draft.CanEdit && Draft.Multiple;
         internal bool Saving { get; private set; }
-        private bool rendering, expanded, advertisedEdit, advertisedLeave, closed;
+        private bool rendering, advertisedEdit, advertisedLeave, closed;
         private string error = "";
-        private readonly Font headingFont, nameFont, numberFont;
+        private readonly Font setupFont, headingFont, nameFont, numberFont;
         private string[] previousNames = [];
 
         internal SetupPage(FrmMatrix owner)
         {
             form = owner;
-            var font = form.Font;
-            headingFont = new Font(font.FontFamily, font.SizeInPoints * 1.07f, FontStyle.Bold);
-            nameFont = new Font(font.FontFamily, font.SizeInPoints * 1.7f, FontStyle.Bold);
-            numberFont = new Font(font.FontFamily, font.SizeInPoints * 1.9f, FontStyle.Bold);
+            // Match the original DPI-scaled dialog. Avoid resizing the window
+            // as connection, search and editing states change.
+            var font = setupFont = new Font("Segoe UI", 9f);
+            sheet.Font = footer.Font = font;
+            headingFont = new Font(font.FontFamily, font.SizeInPoints * 1.04f, FontStyle.Bold);
+            nameFont = new Font(font.FontFamily, font.SizeInPoints * 1.3f, FontStyle.Bold);
+            numberFont = new Font(font.FontFamily, font.SizeInPoints * 1.6f, FontStyle.Bold);
             // OnLoad also runs in the desktop layout tests. It must not start
             // discovery, edit a peer, open a listener or touch live sockets.
             var slots = new string[4];
@@ -67,14 +71,22 @@ internal partial class FrmMatrix
             tab.Controls.Add(footer);
             viewport.Controls.Add(sheet);
             footer.Controls.AddRange([form.buttonOK, form.buttonCancel]);
-            sheet.Controls.AddRange([form.checkBoxTwoRow, form.matrixSurface, other, form.textBoxEnc, form.checkBoxShowKey, form.buttonNewKey]);
+            sheet.Controls.AddRange([form.checkBoxTwoRow, form.matrixSurface, other, form.textBoxEnc, form.checkBoxShowKey, form.buttonNewKey, changeKey]);
+            foreach (Control c in new Control[] { form.buttonOK, form.buttonCancel, form.checkBoxTwoRow, form.buttonNewKey,
+                form.checkBoxShowKey, form.matrixSurface }) c.ResetFont();
+            foreach (var machine in form.machines) machine.NameEditor.ResetFont();
+            changeKey.CheckedChanged += (_, _) =>
+            {
+                if (rendering || Saving || closed || !Draft.CanEdit) return;
+                Draft.SetRotation(changeKey.Checked);
+                error = "";
+                form.checkBoxShowKey.Checked = false;
+                Draw();
+            };
             form.textBoxEnc.MaxLength = 0; // A long paste must be rejected, never silently shortened.
             form.textBoxEnc.ResetFont();
             form.textBoxEnc.AccessibleName = "Security key";
             form.buttonNewKey.Text = "Generate key";
-            form.toolTip.SetToolTip(form.buttonNewKey, "Put a new random key in the field. Click Apply to save it.");
-            form.toolTip.SetToolTip(form.buttonOK, "Save the pending settings on this page.");
-            form.toolTip.SetToolTip(form.textBoxEnc, "Use the same key on each PC. Spaces are ignored.");
             form.textBoxEnc.TextChanged += FieldChanged;
             other.TextChanged += FieldChanged;
             form.checkBoxTwoRow.CheckedChanged += (_, _) =>
@@ -82,7 +94,6 @@ internal partial class FrmMatrix
                 if (rendering || !CanMove) return;
                 Draft.TwoRows = form.checkBoxTwoRow.Checked;
                 Draw();
-                RevealLayout();
             };
             form.tabControlSetting.SelectedIndexChanged += (_, _) =>
             {
@@ -94,31 +105,15 @@ internal partial class FrmMatrix
             form.Disposed += (_, _) =>
             {
                 Close();
+                setupFont.Dispose();
                 headingFont.Dispose();
                 nameFont.Dispose();
                 numberFont.Dispose();
             };
-            // Reserve enough width for status text and the four original monitors.
-            // Only the body scrolls on a short screen. Apply and Close stay put.
-            var area = Screen.FromControl(form).WorkingArea;
-            int line = form.Font.Height;
-            int width = Math.Max(form.ClientSize.Width, Math.Min(area.Width - 24, line * 47));
-            int height = Math.Max(form.ClientSize.Height, Math.Min(area.Height - 64, line * 35));
-            form.ClientSize = new Size(width, height);
+            form.RegisterDisabledOptionTips(sheet);
+            form.RegisterDisabledOptionTips(footer);
             tab.ResumeLayout(true);
             Draw();
-        }
-
-        // The surface is nested in the sheet, and the viewport also has to
-        // leave room for the fixed footer. Scroll only as far as necessary.
-        internal void RevealLayout()
-        {
-            var matrix = form.matrixSurface;
-            int first = Math.Max(0, matrix.Bottom - viewport.ClientSize.Height);
-            int last = Math.Max(first, matrix.Top);
-            int current = -viewport.AutoScrollPosition.Y;
-            int desired = Math.Clamp(current, first, last);
-            if (desired != current) viewport.AutoScrollPosition = new Point(0, desired);
         }
 
         internal void Start()
@@ -156,10 +151,8 @@ internal partial class FrmMatrix
             if (!different) { TickClocks(); return; }
             if (next.Comparison != null && before.Comparison == null)
             {
-                expanded = false;
                 form.checkBoxShowKey.Checked = false;
                 form.tabControlSetting.SelectedTab = form.tabPageMain;
-                viewport.AutoScrollPosition = Point.Empty;
             }
             if (!before.Slots.SequenceEqual(next.Slots) || before.Key != next.Key)
             {
@@ -167,12 +160,9 @@ internal partial class FrmMatrix
                 form.matrixSurface.FinishDrag(false);
                 form.matrixSurface.ClearSelection();
                 form.checkBoxShowKey.Checked = false;
-                if (!Draft.Dirty) expanded = false;
             }
             Draft.Refresh(next);
             Draw();
-            if (next.Notice != before.Notice && next.Notice.Length > 0 && !Draft.Editing)
-                viewport.AutoScrollPosition = Point.Empty;
         }
 
         internal void Reordered()
@@ -187,7 +177,10 @@ internal partial class FrmMatrix
             if (machine.LocalHost) Leave();
             else if (!Draft.Leaving && !string.IsNullOrEmpty(machine.MachineName))
             {
-                if (!Draft.Removed.Add(machine.MachineName)) Draft.Removed.Remove(machine.MachineName);
+                form.matrixSurface.ClearSelection();
+                Draft.ToggleRemoval(machine.MachineName);
+                error = "";
+                form.checkBoxShowKey.Checked = false;
                 Draw();
             }
         }
@@ -202,13 +195,11 @@ internal partial class FrmMatrix
             }
             Draft.ToggleLeave();
             error = "";
-            expanded = false;
             form.checkBoxShowKey.Checked = false;
             if (Draft.Leaving)
             {
                 controller?.Done();
                 controller?.Hide();
-                viewport.AutoScrollPosition = Point.Empty;
             }
             Draw();
         }
@@ -224,7 +215,7 @@ internal partial class FrmMatrix
 
         internal void Generate()
         {
-            if (!Draft.CanEdit || Saving || Draft.Joining) return;
+            if (!Draft.CanEdit || Saving || Draft.Joining || View.VisibleUntil > 0) return;
             form.textBoxEnc.Text = Encryption.CreateRandomKey();
             form.textBoxEnc.Focus();
             form.textBoxEnc.SelectAll();
@@ -238,30 +229,18 @@ internal partial class FrmMatrix
             Draw();
         }
 
-        private void ToggleManual()
-        {
-            expanded = !expanded;
-            form.checkBoxShowKey.Checked = false;
-            if (expanded)
-            {
-                controller?.Hide();
-                controller?.Done();
-            }
-            Poll();
-            Draw();
-            if (expanded) (Draft.Multiple ? form.textBoxEnc : other).Focus();
-        }
-
         internal bool Escape()
         {
             if (Saving) return true;
             if (View.Comparison != null) controller?.Confirm(false);
             else if (Draft.Leaving) Leave();
             else if (form.matrixSurface.ClearSelection()) return true;
-            else if (Draft.KeyChanged || Draft.Joining) UndoKey();
-            else if (expanded) ToggleManual();
             else if (View.ShowResults) controller?.Done();
+            else if (Draft.Removed.Count > 0) ResetDraft();
+            else if (Draft.KeyChanged || Draft.Joining) UndoKey();
             else if (Draft.Editing) ResetDraft();
+            else if (View.VisibleUntil > 0) controller?.Hide();
+            else if (View.Notice.Length > 0) controller?.Dismiss();
             else return false;
             Poll();
             return true;
@@ -288,8 +267,6 @@ internal partial class FrmMatrix
                     previousNames = View.Slots;
                     Draft.Reset(controller.Snapshot());
                     form.checkBoxShowKey.Checked = false;
-                    expanded = false;
-                    viewport.AutoScrollPosition = Point.Empty;
                 }
             }
             catch (Exception)
@@ -313,7 +290,12 @@ internal partial class FrmMatrix
             bool editing = Draft.Editing && !Draft.Leaving;
             if (advertisedEdit != editing)
             {
-                if (editing) controller.Hide();
+                if (editing)
+                {
+                    controller.Hide();
+                    controller.Done();
+                    controller.Dismiss();
+                }
                 controller.Editing(editing);
                 advertisedEdit = editing;
             }

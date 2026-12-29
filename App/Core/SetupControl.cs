@@ -17,7 +17,7 @@ internal sealed partial class SetupController
     // group access. A password holder may ask to join, not send group edits.
     private const byte Manual = 1, Members = 2;
     private sealed record Request(string Op, Guid From, Guid To, Guid Change,
-        SetupHello Hello = null, DeskProposal Plan = null, long Serial = 0);
+        SetupHello Hello = null, DeskProposal Plan = null, long Serial = 0, bool KeyChanged = false);
     private sealed record Reply(string Status, SetupHello Hello = null, DeskProposal Plan = null, Guid[] Active = null);
     private readonly SemaphoreSlim clients = new(6, 6);
     private TcpListener listener;
@@ -86,10 +86,16 @@ internal sealed partial class SetupController
                     !SetupDesk.Names.Equals(await channel.ReceiveAsync(ct), original.Name)) return;
                 var local = SetupHello.For(original, Guid.Empty, dataPort);
                 var peer = request.Hello;
-                if (!local.Compatible(peer) || peer.Count != 1 || original.Retained ||
-                    (peer.Retained && peer.FormerGroup != local.Group) ||
-                    (request.To != Guid.Empty && request.To != original.Device) ||
-                    (request.Change != Guid.Empty && request.Change != local.Group) ||
+                // An explicit name and key can start a new layout even when
+                // either side kept a key after leaving. Only a saved Reconnect
+                // request is bound to the original device and group.
+                if ((request.To != Guid.Empty && request.To != original.Device) ||
+                    (request.Change != Guid.Empty && request.Change != local.Group))
+                {
+                    await Send(channel, new("moved"), ct);
+                    return;
+                }
+                if (!local.Compatible(peer) || peer.Count != 1 ||
                     original.Desk.ByName(peer.Name) != null || original.Desk.ById(peer.Device) != null)
                 {
                     await Send(channel, new("invalid"), ct);
@@ -132,7 +138,7 @@ internal sealed partial class SetupController
                     break;
                 case "remove":
                 case "depart":
-                    if (!await ReceiveDepartureAsync(original, sender, request.Change, request.Op == "remove", ct)) return;
+                    if (!await ReceiveDepartureAsync(original, sender, request.Change, request.Op == "remove", ct, request.KeyChanged)) return;
                     break;
                 case "prepare":
                     bool accept;
@@ -152,7 +158,8 @@ internal sealed partial class SetupController
         finally { clients.Release(); }
     }
 
-    internal async Task<bool> ReceiveDepartureAsync(SetupBook original, DeskPeer sender, Guid generation, bool removed, CancellationToken ct)
+    internal async Task<bool> ReceiveDepartureAsync(SetupBook original, DeskPeer sender, Guid generation, bool removed, CancellationToken ct,
+        bool keyChanged = false)
     {
         // Never invalidate a vote after sending "ready". The coordinator may
         // have committed a change which already omits this departing member.
@@ -170,8 +177,9 @@ internal sealed partial class SetupController
                     if (current.Desk.Generation != generation) return false;
                     if (removed)
                     {
-                        Save(current.Detached(false));
-                        Note("Removed from the layout. You can reconnect with the saved key until it changes.");
+                        Save(current.Detached(false, keyChanged));
+                        Note(keyChanged ? "Removed from the layout. The group changed its key. Pair again or enter the new key." :
+                            "Removed from the layout. You can reconnect with the saved key until it changes.");
                     }
                     else
                     {
@@ -203,13 +211,13 @@ internal sealed partial class SetupController
         catch { socket.Dispose(); throw; }
     }
 
-    private async Task<bool> SignalAsync(SetupBook state, DeskPeer peer, string op, long number = 0)
+    private async Task<bool> SignalAsync(SetupBook state, DeskPeer peer, string op, long number = 0, bool keyChanged = false)
     {
         try
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stopping.Token);
             deadline.CancelAfter(TimeSpan.FromSeconds(4));
-            var request = new Request(op, state.Device, peer.Device, state.Desk.Generation, Serial: number);
+            var request = new Request(op, state.Device, peer.Device, state.Desk.Generation, Serial: number, KeyChanged: keyChanged);
             await using var channel = await ContactAsync(peer, state.Desk.Secret, request, deadline.Token);
             return (await ReplyFrom(channel, deadline.Token)).Status == "ok";
         }
@@ -292,7 +300,7 @@ internal sealed partial class SetupController
     internal void Reconnect()
     {
         var state = book;
-        if (state.Previous == null || editing || leaving || !Begin()) return;
+        if (!CanReturn(state) || editing || leaving || !Begin()) return;
         Hide();
         _ = Task.Run(async () =>
         {
@@ -301,6 +309,7 @@ internal sealed partial class SetupController
                 foreach (var peer in state.Previous.Contacts)
                 {
                     try { await JoinKnownAsync(state, peer, state.Key, true, stopping.Token); return; }
+                    catch (ContactMoved) { } // Another saved contact may still be in the original group.
                     catch (SocketException) { }
                     catch (OperationCanceledException) when (!stopping.IsCancellationRequested) { }
                 }
@@ -322,7 +331,6 @@ internal sealed partial class SetupController
         var stream = socket.GetStream();
         await stream.WriteAsync(new byte[] { Manual }, ct);
         var local = SetupHello.For(before, Guid.Empty, dataPort);
-        if (key != before.Key) local = local with { Retained = false };
         try
         {
             await using var channel = await PairChannel.OpenKnownAsync(stream, false, key, ct);
@@ -333,9 +341,11 @@ internal sealed partial class SetupController
             var response = await ReplyFrom(channel, ct);
             var peer = response.Hello;
             if (response.Status == "busy") throw new SetupError(Blocked);
+            if (returning && response.Status == "moved") throw new ContactMoved();
             if (response.Status != "hello" || !local.Compatible(peer) || !SetupDesk.Names.Equals(peer.Name, target.Name)
-                || (returning && before.Previous.Group != peer.Group))
-                throw new SetupError("Use Find PCs to pair with a new group. Check for duplicate PC names or a full layout.");
+                || (returning && (before.Previous.Group != peer.Group || target.Device != peer.Device)))
+                throw new SetupError(returning ? "Check the original group and available slots, or enter a PC name and key to join manually." :
+                    "Check for a duplicate PC name or a full layout. Leave the current group on the joining PC first.");
             await ReceivePlanAsync(channel, before, peer, true, ct, key);
         }
         catch (AuthenticationException)

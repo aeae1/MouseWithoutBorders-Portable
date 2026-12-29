@@ -23,9 +23,14 @@ public sealed class SetupRuntimeTests
         Assert.AreEqual(a.Book.Desk.Id, b.Book.Desk.Id);
         Assert.IsTrue(a.AllowsPeer("LENOVO"));
         Assert.IsFalse(a.AllowsPeer("net"));
-        Assert.IsFalse(a.AllowsPeer("studio"));
+        Assert.IsFalse(a.AllowsPeer("NET"));
+        Assert.IsFalse(a.AllowsPeer("bad name"));
+        Assert.IsFalse(a.AllowsPeer("192.168.0.10"));
+        Assert.IsFalse(a.AllowsPeer(""));
+        Assert.IsTrue(a.AllowsPeer("studio"));
         using var other = Host(SetupBook.Load("studio", key, ["studio", "net", "", ""], false, ""));
-        Assert.AreNotEqual(a.WireKey, other.WireKey);
+        Assert.AreEqual(a.WireKey, other.WireKey);
+        Assert.AreNotEqual(a.Book.Desk.Secret, other.Book.Desk.Secret);
         using var wrong = Host(SetupBook.Load("net", "DifferentKey", ["net", "lenovo", "", ""], false, ""));
         Assert.AreNotEqual(a.WireKey, wrong.WireKey);
         Assert.ThrowsException<InvalidDataException>(() => SetupBook.Load("net", key, ["NET", "net"], false, ""));

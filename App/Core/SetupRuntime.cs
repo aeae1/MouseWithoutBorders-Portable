@@ -58,20 +58,16 @@ internal sealed partial class SetupController
     // Keep this separate from both existing MWB listeners. Discovery only uses
     // UDP on 15102, plus a short-lived invitation listener on a random TCP port.
     internal static int ControlPort(int port) => port is 15101 or 15102 ? 15104 : 15102;
-    internal string WireKey
-    {
-        get
-        {
-            var snapshot = book;
-            return snapshot.Desk.Secret + "/" + snapshot.Key;
-        }
-    }
 
-    internal bool AllowsPeer(string name)
-    {
-        var snapshot = book;
-        return snapshot.Desk.ByName(name) is { } peer && peer.Device != snapshot.Device;
-    }
+    // Data connections use the shared key. A fixed prefix with a space keeps
+    // these credentials distinct from legacy raw keys (which exclude spaces).
+    // Group edits still require Desk.Secret and a current member ID.
+    internal string WireKey => "MWB/2 " + book.Key;
+
+    // An authenticated peer need not have a tile here. Outgoing routes and
+    // broadcasts still follow the saved layout, which a heartbeat cannot edit.
+    internal bool AllowsPeer(string name) =>
+        SetupDesk.ValidName(name) && !SetupDesk.Names.Equals(name, book.Name);
 
     internal void EndInvitations()
     {

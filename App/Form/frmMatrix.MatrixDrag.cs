@@ -78,7 +78,7 @@ internal partial class FrmMatrix
             order = (Machine[])owner.machines.Clone();
             Name = "computerMatrixSurface";
             AccessibleName = "Computer layout";
-            AccessibleDescription = "Drag monitors to arrange computers. Use arrow keys to select a monitor and Control plus arrow keys to move it. Escape cancels a drag.";
+            AccessibleDescription = "Drag a monitor or select two to swap. Use arrows and Space to select, or Ctrl + arrow to move. Escape cancels. Click Apply to save.";
             TabStop = true;
             BackColor = SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(248, 247, 245);
             Font = owner.groupBoxMachineMatrix.Font;
@@ -118,9 +118,9 @@ internal partial class FrmMatrix
             Bounds = bounds;
             order = (Machine[])owner.machines.Clone();
             int columns = owner.matrixOneRow ? 4 : 2;
-            int gap = Math.Max(4, Font.Height / 2);
+            int gap = Math.Max(3, Font.Height / 4);
             int width = Width / columns, height = owner.matrixOneRow ? Height : (Height - gap) / 2;
-            int tileWidth = Math.Max(1, Width / 4 - gap);
+            int tileWidth = Math.Max(1, width - 2 * gap);
             slots = new Rectangle[order.Length];
             for (int i = 0; i < order.Length; i++)
             {
@@ -132,10 +132,23 @@ internal partial class FrmMatrix
             Invalidate();
         }
 
-        private int ActionHeight => Draft.Multiple || Draft.Leaving ? Font.Height * 2 : 0;
-        private Rectangle NameBounds(Rectangle tile, Machine machine) => new(tile.Left,
-            tile.Bottom - ActionHeight - Font.Height - machine.NameEditor.PreferredHeight - 4,
-            tile.Width, machine.NameEditor.PreferredHeight);
+        // In two rows the display sits to the left of the name, status and
+        // action. Reserve the same vertical space even for an empty slot.
+        private int ActionHeight => Math.Max(1, Math.Min(Font.Height + 8,
+            slots[0].Height - order[0].NameEditor.PreferredHeight - Font.Height - 2));
+
+        private Rectangle NameBounds(Rectangle tile, Machine machine)
+        {
+            int field = machine.NameEditor.PreferredHeight;
+            int content = field + Font.Height + 2 + ActionHeight;
+            int top = owner.matrixOneRow ? tile.Height - content : (tile.Height - content) / 2;
+            int inset = owner.matrixOneRow ? 0 : tile.Width / 3;
+            return new Rectangle(tile.Left + inset, tile.Top + Math.Max(0, top), tile.Width - inset, field);
+        }
+
+        private Rectangle ArtworkBounds(Rectangle tile, Rectangle name) => owner.matrixOneRow
+            ? new Rectangle(tile.Left, tile.Top, tile.Width, Math.Max(1, name.Top - tile.Top - 2))
+            : new Rectangle(tile.Left, tile.Top, Math.Max(1, name.Left - tile.Left - 4), tile.Height);
 
         private void PlaceEditors()
         {
@@ -144,13 +157,14 @@ internal partial class FrmMatrix
                 var m = order[i];
                 var action = actions[m];
                 bool pending = Pending(m);
-                m.NameEditor.Bounds = NameBounds(slots[i], m);
+                var name = NameBounds(slots[i], m);
+                m.NameEditor.Bounds = name;
                 m.NameEditor.TabIndex = i * 2;
                 m.NameEditor.Visible = !dragging;
                 m.NameEditor.Enabled = m.MachineEnabled;
                 m.NameEditor.BackColor = SystemInformation.HighContrast ? SystemColors.Control :
                     pending ? Color.FromArgb(255, 242, 225) : m.LocalHost ? Color.FromArgb(230, 246, 237) : SystemColors.Control;
-                action.Bounds = new Rectangle(slots[i].Left, slots[i].Bottom - ActionHeight, slots[i].Width, ActionHeight);
+                action.Bounds = new Rectangle(name.Left, name.Bottom + Font.Height + 2, name.Width, ActionHeight);
                 action.TabIndex = i * 2 + 1;
                 action.Name = "tileAction" + i;
                 action.Text = pending ? "Undo" : m.LocalHost ? "Leave group" : "Remove";
@@ -158,7 +172,13 @@ internal partial class FrmMatrix
                 action.ForeColor = SystemInformation.HighContrast ? SystemColors.ControlText :
                     pending ? Color.FromArgb(0, 86, 135) : Color.FromArgb(137, 53, 39);
                 action.Enabled = CanMove || (m.LocalHost && Draft.Leaving && !owner.Setup.Saving);
-                action.Visible = !dragging && m.MachineEnabled && ActionHeight > 0;
+                action.Visible = !dragging && m.MachineEnabled && (Draft.Multiple || Draft.Leaving);
+                owner.toolTip.SetToolTip(m.NameEditor, !m.MachineEnabled ? "Empty slot. Use Find PCs to add a computer." :
+                    m.LocalHost ? $"{m.MachineName} is this computer." :
+                    $"{m.MachineName} belongs to this layout. Use Remove to take it out.");
+                owner.toolTip.SetToolTip(action, pending ? "Cancel this pending change before applying." :
+                    m.LocalHost ? "Leave this group on Apply. You can reconnect with the saved key." :
+                    $"Remove {m.MachineName} on Apply. Check Also change key to prevent reconnection with the old key.");
             }
         }
 
@@ -200,7 +220,7 @@ internal partial class FrmMatrix
         private void DrawTile(Graphics g, Machine m, Rectangle tile, bool drawEditors)
         {
             var name = NameBounds(tile, m);
-            var artBox = new Rectangle(tile.Left, tile.Top, tile.Width, Math.Max(1, name.Top - tile.Top - 2));
+            var artBox = ArtworkBounds(tile, name);
             var artwork = Pending(m) ? Properties.Images.MachineDisabled : m.Artwork;
             if (artwork != null)
             {
@@ -214,7 +234,7 @@ internal partial class FrmMatrix
             string status = !Pending(m) ? m.DisplayStatus :
                 !m.LocalHost ? "Pending removal" : Draft.Multiple ? "Leaving group" : "Reset pending";
             TextRenderer.DrawText(g, status, Font,
-                new Rectangle(tile.Left, name.Bottom + 2, tile.Width, Font.Height + 2), SystemInformation.HighContrast ? SystemColors.ControlText : Pending(m) ? Color.SaddleBrown : m.DisplayStatusColor,
+                new Rectangle(name.Left, name.Bottom + 1, name.Width, Font.Height + 1), SystemInformation.HighContrast ? SystemColors.ControlText : Pending(m) ? Color.SaddleBrown : m.DisplayStatusColor,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             if (!drawEditors) return;
             using var brush = new SolidBrush(m.NameEditor.Enabled ? SystemColors.Window : SystemColors.Control);
@@ -253,7 +273,8 @@ internal partial class FrmMatrix
             if (e.Button != MouseButtons.Left || held != null) return;
             for (int i = 0; i < slots.Length; i++)
             {
-                if (!slots[i].Contains(e.Location) || e.Y >= NameBounds(slots[i], order[i]).Top) continue;
+                if (!slots[i].Contains(e.Location)) continue;
+                if (owner.matrixOneRow && e.Y >= NameBounds(slots[i], order[i]).Top) continue;
                 Focus(); focusedSlot = i; held = order[i]; start = pointer = e.Location;
                 offset = new Point(e.X - slots[i].X, e.Y - slots[i].Y);
                 Capture = true;

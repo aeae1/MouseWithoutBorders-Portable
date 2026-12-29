@@ -187,7 +187,7 @@ public sealed class SetupLoopbackTests
     }
 
     [TestMethod]
-    public async Task TwoRemovedPCsNeedVerificationAndGetTheirOwnGroupKey()
+    public async Task TwoRemovedPCsGetAFreshKeyWhenPairingByDiscovery()
     {
         using var pcs = new Network(4);
         string oldKey = pcs[0].Book.Key;
@@ -198,7 +198,6 @@ public sealed class SetupLoopbackTests
         await pcs.Apply(1, new(retained, false));
         pcs.Check(oldKey, retained, false, 0, 1);
         Assert.IsTrue(pcs[2].Book.Retained && pcs[3].Book.Retained);
-        await pcs.Join(3, 2, success: false);
         await pcs.Compare(2, 3, approve: true);
         Assert.AreNotEqual(pcs[0].Book.Desk.Id, pcs[2].Book.Desk.Id);
         Assert.AreNotEqual(oldKey, pcs[2].Book.Key);

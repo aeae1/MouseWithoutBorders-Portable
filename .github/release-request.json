@@ -1,21 +1,22 @@
 {
-  "tag": "mwb-v1.4.0",
-  "title": "Mouse Without Borders Portable 1.4.0",
-  "prerelease": false,
-  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.0/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.0/MouseWithoutBorders.exe.sha256)\n\n**Update every PC together.** The new Machine Setup pairs up to four PCs and shares the layout automatically. Version 1.4.0 cannot connect to version 1.3.0.",
+  "tag": "mwb-v1.4.1-rc.1",
+  "title": "Mouse Without Borders Portable 1.4.1-rc.1 · Compact Machine Setup",
+  "prerelease": true,
+  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.1-rc.1/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.1-rc.1/MouseWithoutBorders.exe.sha256)\n\n**Use this build on every PC.** It changes how computers authenticate and cannot exchange input with 1.4.0. Finish transfers, exit MWB, and back up each computer’s own MouseWithoutBorders.prefs.json before replacing the EXE.",
   "changes": [
-    "Choose **Make this PC visible** on one computer and **Find PCs** on the other. Check the six digits and confirm on both screens. MWB transfers the key automatically.",
-    "Arrange the screens once and click **Apply**. Unpaired search results stay available so you can add the next PC.",
-    "Manual setup is still available. Generated keys now contain 12 mixed-case letters and digits. Custom keys get a quiet strength hint.",
-    "Leave a group independently, even during someone else’s edit. Removed PCs can reconnect with the retained key. Change the key when removing a PC to prevent that."
+    "Compact Machine Setup puts this PC’s name and connection buttons beside the masked key. Find PCs and the number check use that same space. Four tiles, status and Apply stay in view.",
+    "Click Connect and check all six digits on both screens. Only the PC you make visible can appear as a new search result. Hover over controls for help.",
+    "A matching key allows access even from a PC outside your layout. Layouts remain separate. Use different random keys for groups that should stay private.",
+    "Remove keeps the current key by default. Check Also change key before Apply to replace it on the remaining PCs. A PC with the replacement key can connect again."
   ],
   "testing": [
-    "Automated tests cover native settings, discovery, pairing, concurrent edits, offline removal, interrupted commits and recovery using up to four setup controllers. Physical multi-PC sleep and lock tests were not performed for this release.",
-    "Finish transfers and exit MWB on each PC. Back up each PC’s own preferences, replace the EXE and start the same version everywhere. Matching saved groups can reconnect.",
-    "[Setup and upgrade guide](https://github.com/aeae1/MouseWithoutBorders-Portable/blob/mwb-v1.4.0/docs/RELEASE_1.4.0.md)"
+    "Try one and two rows at your usual Windows display scale, including search, pairing, removal and Undo.",
+    "Test reconnecting with the old key after a normal removal, then test removing with Also change key. Keep the remaining PCs online.",
+    "To roll back, close MWB on every PC and restore 1.4.0 and each PC’s own saved preferences."
   ],
   "known_limitations": [
-    "Setup requires a trusted local private IPv4 network. Keep remaining PCs online when changing the group. An offline removed PC may need to leave its old group locally.",
-    "The EXE is unsigned. Windows may show a SmartScreen warning. Protected UAC prompts and sign-in screens remain unavailable."
+    "Use on a trusted private network. The shared key grants access to input and shared data. Use a different key for each independent group.",
+    "The pointer handoff change is being tested separately. This candidate retains the existing cursor behavior.",
+    "The EXE is unsigned. Windows may display a SmartScreen warning. Protected UAC prompts and sign-in screens remain unsupported."
   ]
 }

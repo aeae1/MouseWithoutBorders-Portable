@@ -480,7 +480,7 @@ public sealed class Rc8SettingsTests
                     Application.DoEvents();
                     var key = Descendants(setup).OfType<TextBox>().Single(t => t.Name == "textBoxEnc");
                     Assert.AreNotEqual('\0', key.PasswordChar);
-                    Assert.IsFalse(key.Visible, "The key stays behind the disclosure.");
+                    Assert.IsTrue(key.Visible, "The masked key stays visible in the compact layout.");
                     var tiles = Descendants(setup).OfType<FrmMatrix.MatrixSurface>().Single();
                     var remotes = tiles.Order.Where(m => !m.LocalHost).Take(2).ToArray();
                     foreach (var remote in remotes)
@@ -652,13 +652,13 @@ public sealed class Rc8SettingsTests
                     form.DrawToBitmap(preview, new Rectangle(Point.Empty, preview.Size));
                     if (scale == 100 || scaleGeometry) preview.Save(Path.Combine(previewDir, $"matrix-{(twoRows ? 2 : 1)}-{scale}.png"));
                 }
-                // The B1 sheet can scroll. Focusing it can move the surface,
-                // so establish the viewport before computing screen points.
+                // Focusing the surface must never move it or scroll the window.
+                var originalArea = surface.RectangleToScreen(surface.ClientRectangle);
                 surface.Focus();
-                form.Setup.RevealLayout();
                 Application.DoEvents();
                 var viewport = surface.Parent!.Parent!;
                 var area = surface.RectangleToScreen(surface.ClientRectangle);
+                Assert.AreEqual(originalArea, area);
                 Assert.IsTrue(viewport.RectangleToScreen(viewport.ClientRectangle).Contains(area),
                     $"The complete drag surface must be visible: {area} in {viewport.RectangleToScreen(viewport.ClientRectangle)}");
                 var initial = surface.Order;

@@ -18,14 +18,64 @@ internal sealed class SetupDraft
     internal bool TwoRows { get; set; }
     internal HashSet<string> Removed { get; } = new(Names);
     internal string Other { get; set; } = "";
-    internal string Key { get; set; }
+    private string key, pausedKey;
+    private bool autoRotation, requireChange;
+
+    internal string Key
+    {
+        get => key;
+        set
+        {
+            if (key == value) return;
+            key = value;
+            pausedKey = null;
+            autoRotation = false;
+        }
+    }
+
+    internal bool Rotate => Removed.Count > 0 && (requireChange || KeyChanged);
+
+    internal void ToggleRemoval(string name)
+    {
+        if (!CanEdit || string.IsNullOrEmpty(name) || Names.Equals(name, View.Name) || !Slots.Contains(name, Names)) return;
+        if (Removed.Add(name)) return;
+        Removed.Remove(name);
+        if (Removed.Count != 0) return;
+        // Cancel a generated replacement only when the user undoes the last
+        // removal. A separate manual edit still belongs to the user.
+        if (autoRotation) UndoKey();
+        requireChange = false;
+        pausedKey = null;
+    }
+
+    internal void SetRotation(bool enabled)
+    {
+        if (!CanEdit || Removed.Count == 0 || Rotate == enabled) return;
+        if (!enabled)
+        {
+            var manual = autoRotation || Normalized == View.Key ? null : Key;
+            UndoKey();
+            pausedKey = manual;
+            return;
+        }
+
+        requireChange = true;
+        autoRotation = pausedKey == null;
+        if (autoRotation)
+        {
+            do { key = Encryption.CreateRandomKey(); } while (key == View.Key);
+        }
+        else key = pausedKey;
+        pausedKey = null;
+    }
+
     internal bool Leaving { get; private set; }
     internal bool ResetKey { get; private set; }
     internal bool Multiple => View.Slots.Count(n => n.Length != 0) > 1;
     internal bool Locked => !string.IsNullOrEmpty(View.LockedBy);
     internal string Normalized => Regex.Replace(Key, @"\s+", "");
     internal bool Joining => Other.Length != 0;
-    internal bool KeyChanged => Key != View.Key && (Key.Length > 22 || Normalized != View.Key);
+    internal bool KeyChanged => Key != View.Key && (Key.Length > 22 || Key.Any(char.IsControl) || Normalized != View.Key);
     internal bool Editing => Joining || KeyChanged || Removed.Count != 0 || !Slots.SequenceEqual(View.Slots, Names) || TwoRows != View.TwoRows;
     internal bool Dirty => Editing || Leaving;
     internal bool CanEdit => !View.Busy && View.Comparison == null && !Locked && !Leaving;
@@ -47,7 +97,9 @@ internal sealed class SetupDraft
     internal void UndoKey()
     {
         Other = "";
-        Key = View.Key;
+        key = View.Key;
+        autoRotation = requireChange = false;
+        pausedKey = null;
     }
 
     internal void ToggleLeave()
@@ -91,7 +143,16 @@ internal sealed class SetupDraft
         }
         else Slots = (string[])next.Slots.Clone();
 
-        Removed.RemoveWhere(n => !next.Slots.Contains(n, Names));
+        // A peer leaving on its own does not cancel a requested rotation.
+        if (Removed.RemoveWhere(n => !next.Slots.Contains(n, Names)) > 0)
+        {
+            autoRotation = false;
+            if (Removed.Count == 0)
+            {
+                requireChange = false;
+                pausedKey = null;
+            }
+        }
         if (TwoRows == before.TwoRows) TwoRows = next.TwoRows;
         if (!KeyChanged && !Joining) Key = next.Key;
         View = next;
@@ -106,6 +167,7 @@ internal sealed class SetupDraft
         get
         {
             if (Leaving) return "";
+            if (Rotate && Normalized == View.Key) return "Enter a different key or uncheck Also change key.";
             if (Joining)
             {
                 if (Names.Equals(Other, View.Name)) return "Enter a different PC’s name.";
@@ -116,7 +178,7 @@ internal sealed class SetupDraft
             {
                 if (Key.Length > 22) return "Use at most 22 characters.";
                 if (Normalized.Length < Encryption.MinimumKeyLength) return "Enter at least 4 characters, excluding spaces.";
-                if (!SetupDesk.ValidKey(Normalized)) return "Remove control characters from the key.";
+                if (Key.Any(char.IsControl) || !SetupDesk.ValidKey(Normalized)) return "Remove control characters from the key.";
                 var leaving = View.Leaving.Where(n => Slots.Contains(n, Names) && !Removed.Contains(n)).ToArray();
                 if (leaving.Length > 0) return "To change the key now, choose Remove under " + string.Join(", ", leaving) + ".";
             }

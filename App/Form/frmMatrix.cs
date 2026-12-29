@@ -44,7 +44,9 @@ namespace MouseWithoutBorders
         private Timer helperTimer;
 #pragma warning restore CA2213
         private bool formShown;
+#if !PORTABLE_SINGLE_FILE
         private int formOrgHeight;
+#endif
         private bool matrixOneRow;
 
         internal FrmMatrix()
@@ -108,7 +110,9 @@ namespace MouseWithoutBorders
 #if PORTABLE_SINGLE_FILE
             if (machines[0] != null) return;
 #endif
+#if !PORTABLE_SINGLE_FILE
             formOrgHeight = Height;
+#endif
             matrixOneRow = Setting.Values.MatrixOneRow;
             CreateMachines();
             LoadSettingsToUI();
@@ -470,7 +474,9 @@ namespace MouseWithoutBorders
 
         private void ArrangeMachines()
         {
+#if !PORTABLE_SINGLE_FILE
             Height = matrixOneRow ? formOrgHeight : formOrgHeight + 60;
+#endif
             int dx = (groupBoxMachineMatrix.Width - 40) / 4;
             int yOffset = groupBoxMachineMatrix.Height / 3;
 

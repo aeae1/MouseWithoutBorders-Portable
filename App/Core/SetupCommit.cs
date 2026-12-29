@@ -210,7 +210,7 @@ internal sealed partial class SetupController
                 if (sessions[i] != null) await sessions[i].DisposeAsync();
             if (decided)
             {
-                var notices = await Task.WhenAll(removed.Select(p => SignalAsync(before, p, "remove")));
+                var notices = await Task.WhenAll(removed.Select(p => SignalAsync(before, p, "remove", keyChanged: before.Key != next.Key)));
                 var added = next.Others.FirstOrDefault(p => before.Desk.ById(p.Device) == null);
                 if (results.Contains(false))
                     Note("Saved here. A PC still needs to confirm the change. Keep both computers online.", true);

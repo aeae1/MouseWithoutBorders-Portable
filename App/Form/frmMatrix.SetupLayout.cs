@@ -22,9 +22,9 @@ internal partial class FrmMatrix
         private readonly Dictionary<string, Control> elements = new();
         private readonly HashSet<Control> used = new();
         private readonly Dictionary<Label, (string Prefix, long Until)> clocks = new();
-        private int line, gap, left, right, y;
+        private int line, gap, left, right;
         private int Width => right - left;
-        private int Row => line * 2 + 2;
+        private int Row => Math.Max(form.textBoxEnc.PreferredHeight + 1, line + gap * 2);
         private bool Full => View.Slots.All(n => n.Length != 0);
         private bool Ready => !Saving && Draft.CanEdit && !Draft.Dirty;
         private int Measure(string text, Font font = null) => TextRenderer.MeasureText(text, font ?? sheet.Font).Width;
@@ -52,7 +52,7 @@ internal partial class FrmMatrix
         {
             control.TabIndex = used.Count;
             used.Add(control);
-            control.SetBounds(x, top, Math.Max(1, width), height);
+            control.SetBounds(x, top, Math.Max(1, width), Math.Max(1, height));
             control.Visible = true;
         }
 
@@ -69,7 +69,7 @@ internal partial class FrmMatrix
             return label;
         }
 
-        private int ActionWidth(string text) => Measure(text) + 2 * line;
+        private int ActionWidth(string text) => Measure(text) + 3 * gap;
         private void Command(string id, string text, Action handler, bool enabled,
             int x, int top, int width, Color? color = null, bool flat = false)
         {
@@ -82,15 +82,16 @@ internal partial class FrmMatrix
             {
                 button.FlatStyle = FlatStyle.Flat;
                 button.FlatAppearance.BorderSize = 0;
-                button.TextAlign = ContentAlignment.MiddleLeft;
+                button.TextAlign = ContentAlignment.MiddleCenter;
             }
             else button.UseVisualStyleBackColor = true;
             Place(button, x, top, width, Row);
         }
 
-        private void Clock(string id, string prefix, long until, int x, int top, int width)
+        private void Clock(string id, string prefix, long until, int x, int top, int width, bool center = false)
         {
-            var label = Caption(id, "", x, top, width, line + 4, color: Green, alignment: ContentAlignment.MiddleRight);
+            var label = Caption(id, "", x, top, width, line + 3, color: Green,
+                alignment: center ? ContentAlignment.MiddleCenter : ContentAlignment.MiddleRight);
             clocks.Add(label, (prefix, until));
         }
 
@@ -103,28 +104,43 @@ internal partial class FrmMatrix
             }
         }
 
-        private void Rule(string id)
+        // The two top panes, matrix and notice each keep the same space in
+        // every state. Discovery and confirmation take the key pane's place.
+        private Rectangle identity, work, notice;
+        private int resultPage;
+        private bool paintAttached;
+        private Color identityColor, workColor, noticeColor, accent;
+
+        private void PaintPanes(object sender, PaintEventArgs e)
         {
-            var divider = Element<Label>(id);
-            divider.BackColor = SystemInformation.HighContrast ? SystemColors.ControlText : Color.FromArgb(207, 217, 214);
-            Place(divider, left, y, Width, 1);
-            y += gap;
+            using var face = new SolidBrush(identityColor);
+            using var card = new SolidBrush(workColor);
+            using var banner = new SolidBrush(noticeColor);
+            using var stripe = new SolidBrush(accent);
+            var g = e.Graphics;
+            g.FillRectangle(face, identity);
+            g.FillRectangle(card, work);
+            g.FillRectangle(banner, notice);
+            g.FillRectangle(stripe, notice.Left, notice.Top, Math.Max(2, gap / 2), notice.Height);
+            var rule = SystemInformation.HighContrast ? SystemColors.ControlText : Color.FromArgb(206, 215, 211);
+            ControlPaint.DrawBorder(g, identity, rule, ButtonBorderStyle.Solid);
+            ControlPaint.DrawBorder(g, work, rule, ButtonBorderStyle.Solid);
         }
 
-        private void Hint(string id, string text, int x, int end, Color? color = null, Font font = null)
+        private void Hint(string id, string text, Rectangle box, Color? color = null, Font font = null)
         {
             var label = Element<SetupHint>(id);
             label.Font = font ?? sheet.Font;
             label.ForeColor = color ?? Muted;
-            int width = Math.Max(1, end - x);
-            int height = label.SetMessage(text, width, View, previousNames, Draft.Other);
-            Place(label, x, y, width, height);
-            y += height;
+            int height = label.SetMessage(text, Math.Max(1, box.Width), View, previousNames, Draft.Other);
+            Place(label, box.X, box.Y + Math.Max(0, (box.Height - height) / 2), box.Width, Math.Min(box.Height, height));
+            label.AccessibleDescription = text;
+            form.toolTip.SetToolTip(label, text);
         }
 
         private void Draw()
         {
-            if (rendering || closed || form.Disposing || form.IsDisposed || sheet.Width < 150) return;
+            if (rendering || closed || form.Disposing || form.IsDisposed || sheet.Width < 150 || sheet.Height < 100) return;
             rendering = true;
             sheet.SuspendLayout();
             try
@@ -133,80 +149,51 @@ internal partial class FrmMatrix
                 used.Clear();
                 clocks.Clear();
                 line = sheet.Font.Height;
-                gap = Math.Max(4, line / 2);
-                left = line;
+                gap = Math.Max(3, line / 3);
+                left = gap * 2;
                 right = sheet.ClientSize.Width - left;
-                y = gap;
                 sheet.BackColor = footer.BackColor = SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(248, 247, 245);
                 footer.Height = Row + gap * 2;
                 int mid = footer.ClientSize.Width / 2;
-                form.buttonOK.SetBounds(mid - gap - 7 * line, gap, 7 * line, Row);
-                form.buttonCancel.SetBounds(mid + gap, gap, 7 * line, Row);
+                form.buttonOK.SetBounds(mid - gap * 2 - 5 * line, gap, 5 * line, Row);
+                form.buttonCancel.SetBounds(mid + gap * 2, gap, 5 * line, Row);
                 if (form.textBoxEnc.Text != Draft.Key) form.textBoxEnc.Text = Draft.Key;
                 if (other.Text.Trim() != Draft.Other) other.Text = Draft.Other;
-                Header();
-                if (Draft.Leaving) LeavePreview();
-                else
-                {
-                    if (View.Comparison != null) Comparison();
-                    else Discovery();
-                    Results();
-                    if (View.Comparison == null) Manual();
-                }
+
+                if (!paintAttached) { sheet.Paint += PaintPanes; paintAttached = true; }
+                int height = sheet.ClientSize.Height;
+                int panelHeight = height * 42 / 100 - gap;
+                int split = left + Width * 30 / 100;
+                identity = new Rectangle(left, gap, split - left + 1, panelHeight);
+                work = new Rectangle(split, gap, right - split, panelHeight);
+                int messageHeight = (line + 3) * 2;
+                notice = new Rectangle(left, height - messageHeight, Width, messageHeight);
+                identityColor = SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(239, 244, 242);
+                workColor = SystemColors.Window;
+                Discovery();
+                if (View.Comparison != null) Comparison();
+                else if (View.ShowResults && !Draft.Leaving) Results();
+                else Manual();
                 Desk();
+                MessageBar();
                 foreach (Control control in sheet.Controls)
                     if (!used.Contains(control)) control.Visible = false;
-                sheet.Height = y + gap;
+                foreach (var control in used)
+                {
+                    if (control is Label || control is CheckBox || control is Button { FlatStyle: FlatStyle.Flat })
+                        control.BackColor = control.Top >= notice.Top ? noticeColor :
+                            control.Top >= work.Bottom ? sheet.BackColor : control.Left < work.Left ? identityColor : workColor;
+                }
                 TickClocks();
                 UpdateApply();
+                SetTips();
+                sheet.Invalidate();
             }
             finally
             {
                 sheet.ResumeLayout(true);
                 rendering = false;
             }
-            // A vertical scrollbar may just have changed the available width.
-            if (right != sheet.ClientSize.Width - left && sheet.IsHandleCreated) sheet.BeginInvoke(Draw);
-        }
-
-        private void Header()
-        {
-            const string label = "This computer’s name";
-            int timeWidth = Measure("●  Visible for 2:00") + line;
-            int span = Math.Min(Math.Max(Measure(label), Measure(View.Name, nameFont)) + gap, Width - timeWidth);
-            Caption("localCaption", label, left, y, span, line + 2, color: Muted, alignment: ContentAlignment.MiddleCenter);
-            Caption("localName", View.Name, left, y + line + 2, span, nameFont.Height + 3, nameFont, Ink, ContentAlignment.MiddleCenter);
-            if (View.VisibleUntil > 0)
-                Clock("visibility", "●  Visible for ", View.VisibleUntil, right - timeWidth, y + gap * 2, timeWidth);
-            y += line + nameFont.Height + gap + 5;
-            Rule("headerRule");
-            if (error.Length != 0) Notice("localError", error, true, () => { error = ""; Draw(); });
-            else if (!string.IsNullOrEmpty(View.Notice) && View.Comparison == null)
-                Notice("setupNotice", View.Notice, View.Warning, () => controller?.Dismiss());
-            if (Saving || (View.Busy && View.Comparison == null))
-                Hint("busy", Saving ? "Applying changes…" : "Connecting…", left, right, Green);
-        }
-
-        private void Notice(string id, string text, bool warning, Action dismiss)
-        {
-            var label = Element<SetupHint>(id);
-            label.BackColor = SystemInformation.HighContrast ? SystemColors.Control :
-                warning ? Color.FromArgb(255, 241, 224) : Color.FromArgb(228, 244, 236);
-            int top = y;
-            Hint(id, text, left, right - Row, warning ? Red : Green);
-            Command(id + "Dismiss", "×", dismiss, true, right - Row, top, Row, Ink, true);
-            elements[id + "Dismiss"].AccessibleName = "Dismiss message";
-            y = Math.Max(y, top + Row) + gap;
-        }
-
-        private void LeavePreview()
-        {
-            string message = !Draft.Multiple ? "You’ve already been removed. Click Apply to reset this PC’s key or Undo to keep it." :
-                Draft.ResetKey ? "Click Apply to leave and reset only this PC’s key. You’ll need to pair again to reconnect." :
-                "Click Apply to leave this group. You can reconnect with the saved key.";
-            if (Draft.Editing) message += " This discards your unsaved edits on this PC.";
-            Hint("leavePreview", message, left, right, Red);
-            y += gap;
         }
 
         private void Discovery()
@@ -214,229 +201,292 @@ internal partial class FrmMatrix
             bool visible = View.VisibleUntil > 0;
             string show = visible ? "Hide this PC" : "Make this PC visible";
             string find = View.Searching ? "Searching…" : View.ShowResults ? "Search again" : "Find PCs";
-            int showWidth = ActionWidth("Make this PC visible");
-            int findWidth = Math.Max(8 * line, ActionWidth("Search again"));
             void Visibility()
             {
                 if (visible) controller?.Hide();
-                else { ConcealKey(); controller?.Show(); }
+                else { form.checkBoxShowKey.Checked = false; controller?.Show(); }
             }
-            void Find() { ConcealKey(); controller?.Find(); }
-            bool canShow = visible || (Ready && !Full);
-            bool canFind = Ready && !View.Searching;
-            if (Draft.Multiple)
+            void Find()
             {
-                Caption("addTitle", "Add a computer", left, y, Width, line + gap, headingFont);
-                y += line + gap;
-                Hint("addHelp", Full ? "All four slots are in use." :
-                    visible ? "Use Find PCs on the new computer." : "Make one PC visible for two minutes and search from the other.", left, right);
-                y += gap;
-                Command("visibilityAction", show, Visibility, canShow, left, y, showWidth);
-                Command("find", find, Find, canFind, left + showWidth + gap, y, findWidth);
-                y += Row + gap;
+                resultPage = 0;
+                controller?.Hide();
+                form.checkBoxShowKey.Checked = false;
+                controller?.Find();
             }
-            else
+            int x = identity.Left + gap * 2, span = identity.Width - 4 * gap;
+            int buttons = identity.Bottom - gap * 2 - Row * 2;
+            int timer = buttons - line - gap;
+            int title = identity.Top + Math.Max(1, (timer - identity.Top - line - nameFont.Height) / 2);
+            Caption("localCaption", "This computer’s name", identity.Left + gap, title, identity.Width - 2 * gap, line + 1,
+                color: Muted, alignment: ContentAlignment.MiddleCenter);
+            Caption("localName", View.Name, identity.Left + gap, title + line + 1, identity.Width - 2 * gap, nameFont.Height + 1,
+                nameFont, Ink, ContentAlignment.MiddleCenter);
+            if (visible) Clock("visibility", "● Visible for ", View.VisibleUntil, x, timer, span, true);
+            Command("visibilityAction", show, Visibility, visible || (Ready && !Full), x, buttons, span);
+            Command("find", find, Find, Ready && !View.Searching, x, buttons + Row + gap, span);
+        }
+
+        private void Manual()
+        {
+            bool modified = Draft.KeyChanged || Draft.Joining;
+            bool canEdit = Draft.CanEdit && !Saving && View.VisibleUntil == 0;
+            int x = work.Left + gap * 2, end = work.Right - gap * 2;
+            int span = end - x;
+            int top = work.Top + (Draft.Multiple ? gap * 2 : gap);
+            int keyY = work.Top + work.Height * (Draft.Multiple ? 44 : 51) / 100;
+            Caption("manualSetup", Draft.Multiple ? "Shared security key" : "Manual setup", x, top, span, headingFont.Height + 1, headingFont);
+            top += headingFont.Height + 1;
+            string help = View.VisibleUntil > 0 ? "Hide this PC to edit its key." :
+                !canEdit ? "The key is read-only during setup." :
+                Draft.Multiple ? "Type or generate a key. Click Apply to save it for the group." :
+                "Optional. Enter the other PC’s name and key to join.";
+            int label = Measure("Other PC") + gap;
+            int fieldY = Draft.Multiple ? keyY : keyY - Row - gap / 2;
+            Caption("keyHelp", help, x, top, span, fieldY - top, color: Muted);
+            if (!Draft.Multiple)
             {
-                if (!string.IsNullOrEmpty(View.ReconnectTo) && !View.ShowResults && !visible)
-                {
-                    int top = y;
-                    int room = View.KeyExpired ? 0 : ActionWidth("Reconnect") + gap;
-                    Hint("returning", View.KeyExpired ? "Your old key no longer matches. Pair again to reconnect." :
-                        $"Use your saved key to reconnect to {View.ReconnectTo}.", left, right - room);
-                    if (!View.KeyExpired) Command("reconnect", "Reconnect", () => controller?.Reconnect(), Ready,
-                        right - room + gap, top, room - gap, Green);
-                    y = Math.Max(y, top + Row) + gap;
-                }
-                int first = Step(1, visible ? "This PC is visible" : "On the first PC", showWidth,
-                    visible ? "Use Find PCs on the other computer." : "Let the other PC find this one for two minutes.");
-                Command("visibilityAction", show, Visibility, canShow, right - showWidth, first, showWidth, Green);
-                Rule("firstRule");
-                int second = Step(2, "On the second PC", showWidth,
-                    "Choose the first PC. Confirm matching numbers to transfer the key automatically.");
-                Command("find", find, Find, canFind, right - showWidth, second, showWidth);
+                Caption("otherTitle", "Other PC", x, fieldY, label, Row);
+                Place(other, x + label, fieldY + (Row - other.PreferredHeight) / 2, span - label, other.PreferredHeight);
+                other.ReadOnly = !canEdit;
+                Caption("keyTitle", "Key", x, keyY, label, Row);
             }
-        }
+            int field = Draft.Multiple ? x : x + label;
+            int generate = end - ActionWidth("Generate key");
+            int showWidth = form.checkBoxShowKey.PreferredSize.Width;
+            int show = generate - gap - showWidth;
+            int keyHeight = form.textBoxEnc.PreferredHeight;
+            Place(form.textBoxEnc, field, keyY + (Row - keyHeight) / 2, show - gap - field, keyHeight);
+            form.textBoxEnc.ReadOnly = !canEdit;
+            int showHeight = form.checkBoxShowKey.PreferredSize.Height;
+            Place(form.checkBoxShowKey, show, keyY + (Row - showHeight) / 2, showWidth, showHeight);
+            Place(form.buttonNewKey, generate, keyY, end - generate, Row);
+            form.buttonNewKey.Enabled = canEdit && !Draft.Joining;
 
-        private void ConcealKey()
-        {
-            expanded = false;
-            form.checkBoxShowKey.Checked = false;
-            Draw();
-        }
-
-        private int Step(int number, string title, int actionWidth, string help)
-        {
-            int top = y;
-            int indent = StepNumber(number);
-            Caption("stepTitle" + number, title, indent, y, right - indent - actionWidth, line + gap, headingFont);
-            y += line + gap;
-            Hint("stepHelp" + number, help, indent, right - actionWidth - gap);
-            int middle = (top + y - Row) / 2;
-            y += gap;
-            return middle;
-        }
-
-        private int StepNumber(int number)
-        {
-            var badge = Caption("step" + number, number.ToString(), left, y, line + gap, line + gap, headingFont,
-                SystemInformation.HighContrast ? SystemColors.HighlightText : Color.White, ContentAlignment.MiddleCenter);
-            badge.BackColor = SystemInformation.HighContrast ? SystemColors.Highlight : Green;
-            return left + line + gap * 2;
+            int statusY = keyY + Row;
+            if (modified)
+            {
+                int width = ActionWidth("Undo");
+                Command("undoKey", "Undo", UndoKey, !Saving && !View.Busy, end - width,
+                    statusY + Math.Max(0, (work.Bottom - statusY - Row) / 2), width, Link, true);
+                end -= width + gap;
+            }
+            string problem = Draft.Problem;
+            string status = problem.Length > 0 ? problem : Draft.Advice.Length > 0 ? Draft.Advice :
+                Draft.Joining ? $"Apply to join {Draft.Other} with this key." :
+                Draft.KeyChanged ? "The current key stays active until you click Apply." :
+                "Case-sensitive · 4–22 characters · Spaces are ignored";
+            Hint("keyStatus", status, new Rectangle(x, statusY, end - x, work.Bottom - statusY - 1),
+                problem.Length > 0 ? Red : Draft.Advice.Length > 0 ? ColorForAdvice : Muted);
         }
 
         private void Comparison()
         {
             var pair = View.Comparison;
-            int expiry = ActionWidth("Expires in 2:00");
-            Clock("compareTime", "Expires in ", pair.ExpiresAt, right - expiry, y, expiry);
-            Hint("compareTitle", $"Pair with {pair.Name}?", left, right - expiry, Ink, headingFont);
-            Hint("compareHelp", pair.Confirmed ? $"Waiting for confirmation on {pair.Name}." :
-                "Check all six digits on both screens. If any digit differs, reject the request.", left, right);
-            y += gap;
-            int end = right;
+            int x = work.Left + 2 * gap, end = work.Right - 2 * gap;
+            int top = work.Top + gap;
+            int expiry = Measure("Expires in 2:00") + gap;
+            Clock("compareTime", "Expires in ", pair.ExpiresAt, end - expiry, top, expiry);
+            Hint("compareTitle", $"Pair with {pair.Name}?", new Rectangle(x, top, end - expiry - x, line + gap), Ink, headingFont);
+            top += line + gap * 2;
+            int rowEnd = end;
             if (!pair.Confirmed)
             {
                 int match = ActionWidth("Numbers match");
                 Command("confirm", "Numbers match", () => controller?.Confirm(true),
-                    pair.ExpiresAt > Environment.TickCount64, end - match, y, match, Green);
-                end -= match + gap;
+                    pair.ExpiresAt > Environment.TickCount64, rowEnd - match, top, match, Green);
+                rowEnd -= match + gap;
             }
             int reject = ActionWidth("Cancel");
-            Command("reject", pair.Confirmed ? "Cancel" : "Reject", () => controller?.Confirm(false), true, end - reject, y, reject);
+            Command("reject", pair.Confirmed ? "Cancel" : "Reject", () => controller?.Confirm(false), true, rowEnd - reject, top, reject);
             string digits = pair.Digits.Length == 6 ? pair.Digits.Insert(3, " ") : pair.Digits;
-            Caption("compareDigits", digits, left, y, end - reject - left, Row + gap, numberFont, Green);
-            y += Row + gap;
-            Hint("compareDetail", pair.Detail, left, right);
-            y += gap;
+            Caption("compareDigits", digits, x, top - gap / 2, rowEnd - reject - x, Row + gap, numberFont, Green);
+            top += Row + gap;
+            int bottom = work.Bottom - gap;
+            var siblings = View.Results.Where(r => !SetupDraft.Names.Equals(r.Name, pair.Name)).ToArray();
+            if (siblings.Length > 0)
+            {
+                bottom -= line + gap;
+                int label = Measure("Also visible") + gap;
+                Caption("otherResults", "Also visible", x, bottom, label, line + gap, color: Muted);
+                int count = Math.Min(3, siblings.Length);
+                int width = (end - x - label) / count;
+                for (int i = 0; i < count; i++)
+                    Caption("result" + i + "Name", siblings[i].Name, x + label + i * width, bottom, width, line + gap, color: Green);
+            }
+            Hint("compareDetail", pair.Detail, new Rectangle(x, top, end - x, bottom - top));
         }
 
         private void Results()
         {
-            if (!View.ShowResults) return;
-            bool comparing = View.Comparison != null;
+            int x = work.Left + gap * 2, end = work.Right - gap * 2;
+            int top = work.Top + gap;
             bool known = View.AlreadyIncluded.Length > 0;
-            if (comparing && View.Results.Length == 0) return;
-            Rule("resultsRule");
-            string title = comparing ? "Other visible PCs" : View.Searching ? "Looking for visible PCs…" :
-                View.Results.Length > 0 ? "Visible computers" : known ? "Already included in your layout" : "No visible PCs found";
+            string title = View.Searching ? "Searching…" : View.Results.Length > 0 ? "Visible computers" :
+                known ? "Already included in your layout" : "No PCs found";
             int done = ActionWidth("Done");
-            Caption("resultsTitle", title, left, y, Width - done, Row, headingFont);
-            if (!comparing) Command("done", "Done", () => controller?.Done(), !View.Busy, right - done, y, done);
-            y += Row;
-            if (!View.Searching)
-                Hint("resultsHelp", comparing ? "Finish pairing to choose another PC." :
-                    Full ? "All four slots are in use." : View.Results.Length > 1 ? "Choose one PC at a time. The rest will stay here." :
-                    View.Results.Length != 0 ? "Select only a computer you recognize." : "To add a PC, make it visible and search again here.", left, right);
-            int action = ActionWidth("Compare numbers"), clock = ActionWidth("Visible for 2:00");
-            for (int i = 0; i < View.Results.Length; i++)
+            Command("done", "Done", () => controller?.Done(), !View.Busy, end - done, top, done);
+            int limit = end - done - gap;
+            const int perPage = 3;
+            int pages = Math.Max(1, (View.Results.Length + perPage - 1) / perPage);
+            resultPage = Math.Clamp(resultPage, 0, pages - 1);
+            if (pages > 1)
             {
-                var item = View.Results[i];
-                string id = "result" + i;
-                Caption(id + "Name", item.Name, left, y, Width - action - clock - line, Row, headingFont);
-                Clock(id + "Time", "Visible for ", item.ExpiresAt, right - action - gap - clock, y + gap, clock);
-                if (item.OtherGroup) Caption(id + "Group", "Another group", right - action, y, action, Row,
-                    color: Red, alignment: ContentAlignment.MiddleCenter);
-                else Command(id + "Choose", item.Reconnect ? "Reconnect" : "Compare numbers",
-                    () => controller?.Pair(item.Token), Ready && !Full && !View.Searching, right - action, y, action);
-                y += Row + gap;
+                int nav = Row;
+                int counter = Measure($"{pages}/{pages}") + gap;
+                Command("nextResults", "›", () => { resultPage++; Draw(); }, resultPage + 1 < pages, limit - nav, top, nav);
+                elements["nextResults"].AccessibleName = "Next results";
+                limit -= nav;
+                Caption("resultPage", $"{resultPage + 1}/{pages}", limit - counter, top, counter, Row, alignment: ContentAlignment.MiddleCenter);
+                limit -= counter;
+                Command("previousResults", "‹", () => { resultPage--; Draw(); }, resultPage > 0, limit - nav, top, nav);
+                elements["previousResults"].AccessibleName = "Previous results";
+                limit -= nav + gap;
             }
-            if (View.Results.Any(item => item.OtherGroup))
-                Hint("groupHelp", "A PC can belong to one group at a time. On the PC you want to move, choose Leave group under This computer and click Apply. Make it visible again and search here.", left, right);
-            if (known) Hint("included", (View.Results.Length > 0 ? "Already included in your layout  " : "") +
-                string.Join(", ", View.AlreadyIncluded), left, right, Green);
-            y += gap;
-        }
-
-        private void Manual()
-        {
-            Rule("manualRule");
-            string title = Draft.Multiple ? "Shared security key" : "Manual setup";
-            Command("manualSetup", (expanded ? "⌄  " : "›  ") + title, ToggleManual,
-                !Saving && !View.Busy, left, y, Width, Link, true);
-            elements["manualSetup"].AccessibleName = title + (expanded ? ", expanded" : ", collapsed");
-            y += Row + gap;
-            bool modified = Draft.KeyChanged || Draft.Joining;
-            if (!expanded && !modified) return;
-            bool canEdit = Draft.CanEdit && !Saving;
-            if (expanded)
+            int titleWidth = Math.Min(limit - x, Measure(title, headingFont) + gap);
+            Caption("resultsTitle", title, x, top, titleWidth, Row, headingFont);
+            if (known)
             {
-                Hint("keyHelp", Draft.Locked ? "This key is shared by the computers in your layout." :
-                    Draft.Multiple ? "Type your own key or generate one. The current key stays active until you click Apply." :
-                    "To join a PC, enter its name and key. To set your own key, leave the name blank.", left, right);
-                int label = Measure("Other PC’s name") + line;
-                int show = form.checkBoxShowKey.PreferredSize.Width + gap;
-                int field = Width - label - show;
-                int offset = (Row - other.PreferredHeight) / 2;
-                if (!Draft.Multiple)
+                bool ownRow = View.Results.Length == 0;
+                int start = ownRow ? x : x + titleWidth;
+                Hint("included", (ownRow ? "" : "In layout ") + string.Join(", ", View.AlreadyIncluded),
+                    new Rectangle(start, ownRow ? top + Row : top, limit - start, Row), Green);
+            }
+            top += Row + gap;
+            if (View.Results.Length == 0)
+            {
+                if (!View.Searching)
                 {
-                    Caption("otherTitle", "Other PC’s name", left, y, label, Row);
-                    Place(other, left + label, y + offset, field, other.PreferredHeight);
-                    other.ReadOnly = !canEdit;
-                    y += Row;
+                    if (known) top += Row;
+                    Hint("resultsHelp", Full ? "All four slots are in use." : "Make the other PC visible, then click Search again here.",
+                        new Rectangle(x, top, end - x, work.Bottom - top - gap));
                 }
-                Caption("keyTitle", "Security key", left, y, label, Row);
-                Place(form.textBoxEnc, left + label, y + offset, field, form.textBoxEnc.PreferredHeight);
-                form.textBoxEnc.ReadOnly = !canEdit;
-                Place(form.checkBoxShowKey, right - show + gap, y + offset, show - gap, Row - offset);
-                y += Row + gap;
+                return;
             }
-            int top = y, end = right;
-            if (expanded && !Draft.Joining && !Draft.Locked)
+            int pitch = (work.Bottom - top - gap) / perPage;
+            int action = Math.Max(ActionWidth("Reconnect"), Measure("Another group") + gap);
+            int clock = Measure("Visible for 2:00") + gap;
+            int index = resultPage * perPage;
+            for (int i = 0; i < perPage && i + index < View.Results.Length; i++)
             {
-                int width = ActionWidth("Generate key");
-                Place(form.buttonNewKey, end - width, y, width, Row);
-                form.buttonNewKey.Enabled = canEdit;
-                end -= width + gap;
+                var item = View.Results[index + i];
+                string id = "result" + i;
+                Caption(id + "Name", item.Name, x, top, end - action - clock - x - gap * 2, Row, headingFont);
+                Clock(id + "Time", "Visible for ", item.ExpiresAt, end - action - gap - clock, top + (Row - line - 4) / 2, clock);
+                if (item.OtherGroup)
+                    Caption(id + "Group", "Another group", end - action, top, action, Row, color: Red, alignment: ContentAlignment.MiddleCenter);
+                else Command(id + "Choose", item.Reconnect ? "Reconnect" : "Connect",
+                    () => controller?.Pair(item.Token), Ready && !Full && !View.Searching, end - action, top, action, Green);
+                top += pitch;
             }
-            if (modified)
-            {
-                int width = ActionWidth("Undo");
-                Command("undoKey", "Undo", UndoKey, !Saving && !View.Busy, end - width, y, width);
-                end -= width + gap;
-            }
-            string problem = Draft.Problem;
-            var targets = Draft.Slots.Where(n => n.Length > 0 && !Draft.Removed.Contains(n));
-            string status = Draft.Locked ? $"Read-only while {View.LockedBy} has unsaved changes." :
-                problem.Length > 0 ? problem :
-                (Draft.Key != Draft.Normalized ? "Spaces will be removed. " : "") +
-                (Draft.Joining ? $"Apply will try to join {Draft.Other} with this key." :
-                Draft.KeyChanged ? Draft.Advice + "Apply will change the key on " + string.Join(", ", targets) + "." :
-                "Case-sensitive · 4–22 characters · Spaces are ignored");
-            Hint("keyStatus", status, left, end, problem.Length > 0 ? Red : Draft.Advice.Length > 0 ? ColorForAdvice : Muted);
-            y = Math.Max(y, top + Row) + gap;
         }
 
         private static Color ColorForAdvice => SystemInformation.HighContrast ? SystemColors.ControlText : Color.FromArgb(125, 81, 16);
 
+        private void MessageBar()
+        {
+            int x = notice.Left + gap * 2, end = notice.Right - gap;
+            int top = notice.Top + (notice.Height - Row) / 2;
+            void ActionButton(string id, string text, Action action, bool danger = false)
+            {
+                int width = text == "×" ? Row : ActionWidth(text);
+                Command(id, text, action, !Saving, end - width, top, width, danger ? Red : Green, !danger);
+                if (text == "×") elements[id].AccessibleName = "Dismiss message";
+                end -= width + gap;
+            }
+            void Message(string id, string text, bool warn = false, bool success = false)
+            {
+                noticeColor = SystemInformation.HighContrast ? SystemColors.Control : warn ? Color.FromArgb(255, 241, 224) :
+                    success ? Color.FromArgb(228, 244, 236) : Color.FromArgb(230, 243, 249);
+                accent = warn ? ColorForAdvice : success ? Green : Link;
+                Hint(id, text, new Rectangle(x, notice.Top, end - x, notice.Height), warn ? ColorForAdvice : success ? Green : Ink);
+            }
+            if (Saving || (View.Busy && View.Comparison == null))
+                Message("busy", Saving ? "Applying changes…" : "Connecting…");
+            else if (View.Comparison != null)
+            {
+                var pair = View.Comparison;
+                Message("compareHelp", pair.Confirmed ? $"Waiting for confirmation on {pair.Name}." :
+                    "Check all six digits on both PCs. Reject if any differ or you didn’t request access.", true);
+            }
+            else if (error.Length > 0)
+            {
+                ActionButton("localErrorDismiss", "×", () => { error = ""; Draw(); });
+                Message("localError", error, true);
+            }
+            else if (Draft.Leaving)
+            {
+                ActionButton("undoLeave", "Undo", Leave);
+                Message("leavePreview", !Draft.Multiple ? "You were removed. Apply to reset this PC’s key, or Undo to keep it." :
+                    Draft.ResetKey ? "Apply to leave and reset only this PC’s key. Pair again to reconnect." :
+                    "Apply to leave the group. You can reconnect with the saved key.", true);
+            }
+            else if (Draft.Locked && Draft.Multiple)
+            {
+                ActionButton("leaveAnyway", "Leave anyway & reset key", Leave, true);
+                Message("locked", $"{View.LockedBy} has unsaved changes. Group edits are paused here.", true);
+            }
+            else if (View.Warning && !string.IsNullOrEmpty(View.Notice) && Draft.Removed.Count == 0)
+            {
+                ActionButton("setupNoticeDismiss", "×", () => controller?.Dismiss());
+                Message("setupNotice", View.Notice, true);
+            }
+            else if (Draft.Editing)
+            {
+                ActionButton("undoChanges", "Undo changes", ResetDraft);
+                if (Draft.Removed.Count > 0)
+                {
+                    int width = Math.Max(changeKey.PreferredSize.Width, Measure(changeKey.Text) + 2 * line);
+                    changeKey.Checked = Draft.Rotate;
+                    changeKey.Enabled = Draft.CanEdit && !Saving;
+                    Place(changeKey, end - width, top, width, Row);
+                    end -= width + gap;
+                    string names = string.Join(", ", Draft.Removed);
+                    if (Measure(names) > (end - x) / 2) names = Draft.Removed.Count + (Draft.Removed.Count == 1 ? " PC" : " PCs");
+                    string extra = !Draft.Rotate ? "PCs with the key can reconnect." :
+                        Draft.Problem.Length > 0 ? "Check the key field." : "The old key will stop working.";
+                    Message("pending", View.Warning && View.Notice.Length > 0 ?
+                        View.Notice : $"Apply to remove {names}. {extra}", true);
+                }
+                else Message("pending", Draft.Joining ? "Use the exact Windows name and shared key from the other PC." :
+                    Draft.KeyChanged ? "Click Apply to save the new key." : "Click Apply to update the layout on all connected PCs.");
+            }
+            else if (!string.IsNullOrEmpty(View.Notice))
+            {
+                ActionButton("setupNoticeDismiss", "×", () => controller?.Dismiss());
+                Message("setupNotice", View.Notice, false, true);
+            }
+            else if (View.VisibleUntil > 0)
+                Message("visibleHelp", $"On the other PC, click Find PCs. Choose {View.Name} and click Connect.", false, true);
+            else if (View.ShowResults && View.Results.Any(item => item.OtherGroup))
+                Message("groupHelp", "To move a PC from another group, choose Leave group on that PC, click Apply, then make it visible again.", true);
+            else if (View.ShowResults)
+                Message("searchHelp", Full ? "To add another PC, remove one from the layout and click Apply first." :
+                    View.Results.Length > 0 ? "Choose one computer at a time. Other visible PCs will stay in the results." :
+                    "Only PCs made visible on the same network can appear here.");
+            else if (!Draft.Multiple && !string.IsNullOrEmpty(View.ReconnectTo))
+            {
+                if (!View.KeyExpired) ActionButton("reconnect", "Reconnect", () => controller?.Reconnect());
+                Message("returning", View.KeyExpired ? "Your saved key no longer matches. Pair again or enter the new key." :
+                    $"Use your saved key to reconnect to {View.ReconnectTo}.", View.KeyExpired);
+            }
+            else Message("addHelp", Full ? "All four slots are in use. Apply layout changes once from any PC." :
+                "Make one PC visible for two minutes, then click Find PCs on the other.");
+        }
+
         private void Desk()
         {
-            Rule("layoutRule");
-            bool simple = !Draft.Multiple && !Draft.Leaving && View.Comparison == null;
-            int indent = simple ? StepNumber(3) : left;
             form.checkBoxTwoRow.Checked = Draft.TwoRows;
             form.matrixOneRow = !Draft.TwoRows;
             form.checkBoxTwoRow.Enabled = CanMove;
             int width = form.checkBoxTwoRow.PreferredSize.Width;
-            Caption("layoutTitle", Draft.Multiple ? "Computer layout" : "Match your desk",
-                indent, y, right - indent - width, line + gap, headingFont);
-            Place(form.checkBoxTwoRow, right - width, y, width, line + gap);
-            y += line + gap;
-            if (Draft.Locked && Draft.Multiple && !Draft.Leaving && View.Comparison == null)
-            {
-                const string action = "Leave anyway & reset key";
-                int top = y, room = ActionWidth(action);
-                Command("leaveAnyway", action, Leave, !Saving && !View.Busy, right - room, top, room, Red);
-                Hint("locked", $"{View.LockedBy} has unsaved changes. Group edits are paused here.", left, right - room - gap);
-                y = Math.Max(y, top + Row);
-            }
-            else
-            {
-                string help = Draft.Leaving ? "Choose Undo under this computer to cancel." :
-                    Draft.Multiple ? "Drag the tiles or select two to swap. Click Apply to update the group." :
-                    "Once paired, arrange the tiles and click Apply on either PC.";
-                Hint("layoutHelp", help, indent, right);
-            }
-            y += gap;
+            int top = work.Bottom;
+            int titleWidth = Measure("Computer layout", headingFont) + gap * 2;
+            Caption("layoutTitle", "Computer layout", left, top, titleWidth, Row, headingFont);
+            Caption("layoutHelp", Draft.Multiple ? "Drag tiles or select two to swap." : "Paired PCs appear here automatically.",
+                left + titleWidth, top, Width - titleWidth - width - gap, Row, color: Muted);
+            Place(form.checkBoxTwoRow, right - width, top + (Row - form.checkBoxTwoRow.PreferredSize.Height) / 2,
+                width, form.checkBoxTwoRow.PreferredSize.Height);
+            top += Row;
             for (int i = 0; i < form.machines.Length; i++)
             {
                 var machine = form.machines[i];
@@ -451,29 +501,10 @@ internal partial class FrmMatrix
                 machine.SetConnectionStatus(SocketStatus.NA, SocketStatus.NA);
             }
             var surface = form.matrixSurface;
-            int actions = Draft.Multiple || Draft.Leaving ? 2 * surface.Font.Height : 0;
-            int fields = form.machines[0].NameEditor.PreferredHeight + surface.Font.Height + 4 + actions;
-            int art = Math.Min(Width / 5, line * (Draft.TwoRows ? 5 : 8));
-            if (!Draft.TwoRows && !expanded && !View.ShowResults && View.Comparison == null)
-                art = Math.Clamp(viewport.ClientSize.Height - y - fields - gap - 2, Math.Min(6 * line, art), art);
-            int height = Draft.TwoRows ? 2 * (art + fields) + gap : art + fields;
             surface.TabIndex = used.Count;
             surface.Visible = true;
             used.Add(surface);
-            surface.Arrange(new Rectangle(left, y, Width, height));
-            y += height;
-            if (Draft.Editing && !Draft.Leaving)
-            {
-                const string undo = "Undo changes";
-                int top = y, room = ActionWidth(undo);
-                string pending = Draft.Removed.Count != 0 ?
-                    "Apply will remove " + string.Join(", ", Draft.Removed) + ". " +
-                    (Draft.KeyChanged ? "Removed PCs keep the old key." : "A PC with the shared key can reconnect.") :
-                    "Your changes are pending until you click Apply.";
-                Hint("pending", pending, left, right - room - gap, ColorForAdvice);
-                Command("undoChanges", undo, ResetDraft, !Saving && !View.Busy, right - room, top, room, Link);
-                y = Math.Max(y, top + Row);
-            }
+            surface.Arrange(new Rectangle(left, top, Width, Math.Max(1, notice.Top - top)));
         }
 
         private void ResetDraft()
@@ -509,7 +540,7 @@ internal partial class FrmMatrix
                 names.Remove("");
                 Text = message;
                 words.Clear();
-                int row = Font.Height + 6, space = Math.Max(3, Font.Height / 4);
+                int row = Font.Height + 3, space = Math.Max(3, Font.Height / 4);
                 int x = 0, top = 0;
                 foreach (string word in message.Split(' ', StringSplitOptions.RemoveEmptyEntries))
                 {

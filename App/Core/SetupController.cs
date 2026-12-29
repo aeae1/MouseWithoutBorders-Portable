@@ -60,8 +60,10 @@ internal sealed partial class SetupController : IDisposable
     private bool Held(DeskPeer p, bool exit) =>
         locks.TryGetValue(p.Device, out var entry) && entry.Leaving == exit && entry.Until > Environment.TickCount64;
 
-    private bool Returning(SetupOffer offer) => book.Previous != null &&
-        offer.GroupId == book.Previous.Group.ToString("N") && book.Retained &&
+    private bool CanReturn(SetupBook state) => state.Previous is { KeyChanged: false } && state.Retained && !expiredKey;
+
+    private bool Returning(SetupOffer offer) => CanReturn(book) &&
+        offer.GroupId == book.Previous.Group.ToString("N") &&
         book.Previous.Contacts.Any(p => SetupDesk.Names.Equals(p.Name, offer.Name));
 
     internal SetupView Snapshot()
@@ -78,7 +80,7 @@ internal sealed partial class SetupController : IDisposable
                 visible?.ExpiresAt ?? 0, searching, showResults, results,
                 included.Where(n => b.Desk.ByName(n) != null).ToArray(), comparison,
                 b.Others.FirstOrDefault(p => Held(p, false))?.Name ?? "",
-                previous?.Name ?? "", previous != null && (!b.Retained || expiredKey),
+                previous?.Name ?? "", previous != null && !CanReturn(b),
                 busy, notice, warning, revision, b.Others.Where(p => Held(p, true)).Select(p => p.Name).ToArray());
         }
     }
@@ -101,11 +103,13 @@ internal sealed partial class SetupController : IDisposable
     }
 
     private sealed class SetupError(string message) : Exception(message);
+    private sealed class ContactMoved : Exception { }
     private void Report(Exception error)
     {
         Note(error switch
         {
             SetupError known => known.Message,
+            ContactMoved => "That PC left the original group. Search again or enter its name and key to join manually.",
             AuthenticationException => "Pairing was declined or the keys don’t match. Check both PCs and try again.",
             OperationCanceledException => "Setup canceled or timed out. Check the other PC before trying again.",
             InvalidDataException => "The computer name, layout or setup version doesn’t match. Check both PCs.",
