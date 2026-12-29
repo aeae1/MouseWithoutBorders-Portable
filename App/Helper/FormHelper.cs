@@ -592,9 +592,7 @@ namespace MouseWithoutBorders
                     break;
 
                 case 0x407:
-                    Program.DotForm.SetPosition(m.WParam.ToInt32(), m.LParam.ToInt32());
-                    Program.DotForm.TopMost = true;
-                    Program.DotForm.Show();
+                    Program.DotForm.ShowAt(new Point(m.WParam.ToInt32(), m.LParam.ToInt32()));
                     // Request focus directly. Do not pump nested messages
                     // or synthesize input when Windows refuses activation.
                     m.Result = Program.DotForm.Visible && SetForeGround() ? new IntPtr(1) : IntPtr.Zero;

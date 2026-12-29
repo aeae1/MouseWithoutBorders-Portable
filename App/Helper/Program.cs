@@ -104,10 +104,18 @@ namespace MouseWithoutBorders
             Application.SetHighDpiMode(HighDpiMode.SystemAware);
             Application.SetCompatibleTextRenderingDefault(false);
 
-            dotForm = new FormDot();
-            Application.Run(FormHelper = new FormHelper());
-
-            etwTrace?.Dispose();
+            try
+            {
+                FormHelper = new FormHelper();
+                // Prepare the hidden window after DPI setup, before the first switch.
+                _ = DotForm.Handle;
+                Application.Run(FormHelper);
+            }
+            finally
+            {
+                dotForm?.Dispose();
+                etwTrace?.Dispose();
+            }
         }
     }
 }

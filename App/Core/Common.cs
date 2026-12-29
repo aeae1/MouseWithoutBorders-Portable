@@ -1264,11 +1264,13 @@ internal static class Common
             MachineStuff.PrimaryScreenBounds.Top + ((MachineStuff.PrimaryScreenBounds.Bottom - MachineStuff.PrimaryScreenBounds.Top) / 2));
     }
 
+    internal static Point CursorParkingPoint(MyRectangle bounds, bool hide) =>
+        new(bounds.Left + ((bounds.Right - bounds.Left) / 2),
+            hide ? 4 : bounds.Top + ((bounds.Bottom - bounds.Top) / 2));
+
     internal static void HideMouseCursor(bool byHideMouseMessage)
     {
-        Common.LastPos = new Point(
-            MachineStuff.PrimaryScreenBounds.Left + ((MachineStuff.PrimaryScreenBounds.Right - MachineStuff.PrimaryScreenBounds.Left) / 2),
-            Setting.Values.HideMouse ? 4 : MachineStuff.PrimaryScreenBounds.Top + ((MachineStuff.PrimaryScreenBounds.Bottom - MachineStuff.PrimaryScreenBounds.Top) / 2));
+        Common.LastPos = CursorParkingPoint(MachineStuff.PrimaryScreenBounds, Setting.Values.HideMouse);
 
         if ((MachineStuff.desMachineID != MachineID && MachineStuff.desMachineID != ID.ALL) || byHideMouseMessage)
         {
