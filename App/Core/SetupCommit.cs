@@ -18,6 +18,7 @@ internal sealed partial class SetupController
         var old = book;
         persist(next);
         book = next;
+        hasPaired |= next.Grouped;
         if (old.Desk.Change == next.Desk.Change && old.Key == next.Key) return;
         revision++;
         expiredKey = false;
@@ -134,8 +135,8 @@ internal sealed partial class SetupController
                     throw new SetupError("The group change was canceled. Your settings didn’t change.");
                 }
                 Save(before.Commit(plan));
-                Note(joining ? "Paired with " + plan.Desk.ById(sender).Name + ". Connecting…" :
-                    plan.Key != before.Key ? "The group key was updated." : "The computer layout was updated.");
+                if (joining) Paired(plan.Desk.ById(sender).Name);
+                else Note(plan.Key != before.Key ? "The group key was updated." : "The computer layout was updated.");
             }
             await Send(channel, new("saved"), ct);
         }
@@ -216,7 +217,7 @@ internal sealed partial class SetupController
                     Note("Saved here. A PC still needs to confirm the change. Keep both computers online.", true);
                 else if (notices.Contains(false))
                     Note("Removed here. An offline PC may still show its old layout. Choose Leave group on that PC.", true);
-                else if (added != null) Note("Paired with " + added.Name + ". Connecting…");
+                else if (added != null) Paired(added.Name);
                 else if (removed.Length > 0) Note(string.Join(", ", removed.Select(p => p.Name)) +
                     (before.Key == next.Key ? " removed. The key is unchanged." : " removed. Only the remaining PCs got the new key."));
                 else Note(before.Key == next.Key ? "Layout updated." : "Security key updated.");

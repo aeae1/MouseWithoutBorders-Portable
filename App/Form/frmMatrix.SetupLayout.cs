@@ -388,7 +388,8 @@ internal partial class FrmMatrix
             int top = notice.Top + (notice.Height - Row) / 2;
             void ActionButton(string id, string text, Action action, bool danger = false)
             {
-                int width = text == "×" ? Row : ActionWidth(text);
+                // Buttons display a literal ampersand, including in the emergency exit.
+                int width = text == "×" ? Row : ActionWidth(text.Replace("&", "&&")) + gap;
                 Command(id, text, action, !Saving, end - width, top, width, danger ? Red : Green, !danger);
                 if (text == "×") elements[id].AccessibleName = "Dismiss message";
                 end -= width + gap;
@@ -469,8 +470,13 @@ internal partial class FrmMatrix
                 Message("returning", View.KeyExpired ? "Your saved key no longer matches. Pair again or enter the new key." :
                     $"Use your saved key to reconnect to {View.ReconnectTo}.", View.KeyExpired);
             }
-            else Message("addHelp", Full ? "All four slots are in use. Apply layout changes once from any PC." :
-                "Make one PC visible for two minutes, then click Find PCs on the other.");
+            else if (!Draft.Multiple && !View.HasPaired)
+                Message("addHelp", "Make one PC visible for two minutes, then click Find PCs on the other.");
+            else
+            {
+                // Keep room for future feedback without moving the tiles or footer.
+                noticeColor = accent = sheet.BackColor;
+            }
         }
 
         private void Desk()

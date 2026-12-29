@@ -162,6 +162,28 @@ public sealed class SetupLoopbackTests
     }
 
     [TestMethod]
+    public async Task PairingSuccessExpiresOnBothPCsWithoutClearingNewWarnings()
+    {
+        using var pcs = new Network(2);
+        Assert.IsFalse(pcs[0].Snapshot().HasPaired);
+        long start = Environment.TickCount64;
+        await pcs.Join(1);
+        Assert.AreEqual("Paired with net.", pcs[0].Snapshot(start).Notice);
+        Assert.AreEqual("Paired with lenovo.", pcs[1].Snapshot(start).Notice);
+        Assert.IsTrue(pcs[0].Snapshot().HasPaired && pcs[1].Snapshot().HasPaired);
+        long later = Environment.TickCount64 + 5001;
+        Assert.AreEqual("", pcs[1].Snapshot(later).Notice);
+        Assert.AreEqual("", pcs[1].Snapshot().Notice);
+
+        await pcs.Apply(0, new(pcs[0].Snapshot().Slots, true), success: false, revision: -1);
+        var warning = pcs[0].Snapshot(later);
+        Assert.IsTrue(warning.Warning);
+        Assert.IsFalse(string.IsNullOrWhiteSpace(warning.Notice));
+        pcs[0].Dismiss();
+        Assert.AreEqual("", pcs[0].Snapshot().Notice);
+    }
+
+    [TestMethod]
     public async Task ComparisonCanBeRejectedAndRetriedWithTheFindersChosenKey()
     {
         using var pcs = new Network(2);

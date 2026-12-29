@@ -141,7 +141,7 @@ internal partial class FrmMatrix
         {
             var before = View;
             bool different = before.Revision != next.Revision || before.Key != next.Key || before.Name != next.Name ||
-                before.TwoRows != next.TwoRows || !before.Slots.SequenceEqual(next.Slots) ||
+                before.TwoRows != next.TwoRows || before.HasPaired != next.HasPaired || !before.Slots.SequenceEqual(next.Slots) ||
                 before.VisibleUntil != next.VisibleUntil || before.Searching != next.Searching ||
                 before.ShowResults != next.ShowResults || before.Comparison != next.Comparison ||
                 before.Busy != next.Busy || before.LockedBy != next.LockedBy || before.Notice != next.Notice ||

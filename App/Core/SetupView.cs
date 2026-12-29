@@ -10,6 +10,6 @@ internal sealed record SetupView(
     string Name, string Key, string[] Slots, bool TwoRows, string[] Online, long VisibleUntil,
     bool Searching, bool ShowResults, SetupResult[] Results, string[] AlreadyIncluded,
     SetupComparison Comparison, string LockedBy, string ReconnectTo, bool KeyExpired,
-    bool Busy, string Notice, bool Warning, long Revision, string[] Leaving);
+    bool Busy, string Notice, bool Warning, long Revision, string[] Leaving, bool HasPaired = false);
 internal sealed record SetupEdit(string[] Slots, bool TwoRows, string NewKey = null,
     string JoinName = null, bool Leave = false, bool ResetKey = false);

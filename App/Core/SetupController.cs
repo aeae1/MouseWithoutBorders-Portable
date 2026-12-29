@@ -28,6 +28,8 @@ internal sealed partial class SetupController : IDisposable
     private long revision = 1;
     private bool editing, leaving, busy, searching, showResults, warning;
     private string notice = "";
+    private long? noticeUntil;
+    private bool hasPaired;
     private SetupDiscovery visible;
     private SetupOffer[] offers = [];
     private string[] included = [];
@@ -43,6 +45,7 @@ internal sealed partial class SetupController : IDisposable
         Func<DeskPeer, CancellationToken, Task<TcpClient>> dial, Func<IPAddress, bool> allowed)
     {
         book = initial;
+        hasPaired = initial.Desk.Id != Guid.Empty || initial.Previous != null;
         this.dataPort = dataPort;
         this.persist = persist;
         this.changed = changed;
@@ -51,10 +54,17 @@ internal sealed partial class SetupController : IDisposable
         this.allowed = allowed;
     }
 
-    private void Note(string text, bool warn = false)
+    private void Note(string text, bool warn = false, bool temporary = false)
     {
-        lock (gate) { notice = text; warning = warn; }
+        lock (gate)
+        {
+            notice = text;
+            warning = warn;
+            noticeUntil = temporary && !warn ? Environment.TickCount64 + 5000 : null;
+        }
     }
+
+    private void Paired(string name) => Note($"Paired with {name}.", temporary: true);
 
     internal void Dismiss() => Note("");
     private bool Held(DeskPeer p, bool exit) =>
@@ -66,13 +76,17 @@ internal sealed partial class SetupController : IDisposable
         offer.GroupId == book.Previous.Group.ToString("N") &&
         book.Previous.Contacts.Any(p => SetupDesk.Names.Equals(p.Name, offer.Name));
 
-    internal SetupView Snapshot()
+    internal SetupView Snapshot() => Snapshot(Environment.TickCount64);
+
+    internal SetupView Snapshot(long now)
     {
         var connected = online();
         lock (gate)
         {
             var b = book;
-            var now = Environment.TickCount64;
+            // Expire only the current success. A later warning or action
+            // replaces the deadline, with no delayed callback to erase it.
+            if (noticeUntil is long until && now >= until) Dismiss();
             var previous = b.Previous?.Contacts.FirstOrDefault();
             var results = offers.Where(o => o.ExpiresAt > now && b.Desk.ByName(o.Name) == null)
                 .Select(o => new SetupResult(o.Name, o.Token, o.ExpiresAt, b.Grouped && o.InGroup, Returning(o))).ToArray();
@@ -81,7 +95,7 @@ internal sealed partial class SetupController : IDisposable
                 included.Where(n => b.Desk.ByName(n) != null).ToArray(), comparison,
                 b.Others.FirstOrDefault(p => Held(p, false))?.Name ?? "",
                 previous?.Name ?? "", previous != null && !CanReturn(b),
-                busy, notice, warning, revision, b.Others.Where(p => Held(p, true)).Select(p => p.Name).ToArray());
+                busy, notice, warning, revision, b.Others.Where(p => Held(p, true)).Select(p => p.Name).ToArray(), hasPaired);
         }
     }
 
@@ -92,7 +106,7 @@ internal sealed partial class SetupController : IDisposable
         {
             if (busy || stopping.IsCancellationRequested) return false;
             busy = true;
-            notice = "";
+            Dismiss();
             return true;
         }
     }

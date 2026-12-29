@@ -358,7 +358,17 @@ public sealed class B1SetupTests
             Assert.IsNull(form.Setup.Draft.Edit().NewKey);
             form.Find<Button>("undoChanges").PerformClick();
             Assert.IsFalse(rotate.Visible || apply.Enabled);
-            form.Setup.Refresh(Group with { Notice = "Paired with net. Connecting…" });
+            form.Setup.Refresh(Group with { Notice = "Paired with net." });
+            Assert.AreEqual("Paired with net.", form.Find<Label>("setupNotice").Text);
+            CheckLayout();
+            form.Setup.Refresh(Group);
+            Assert.IsFalse(form.Find<Label>("setupNotice").Visible);
+            form.Setup.Refresh(Solo);
+            Assert.IsTrue(form.Find<Label>("addHelp").Visible);
+            form.Setup.Refresh(Solo with { HasPaired = true });
+            Assert.IsFalse(form.Find<Label>("addHelp").Visible);
+            form.Setup.Refresh(Group);
+            Assert.IsFalse(form.Find<Label>("addHelp").Visible);
             CheckLayout();
             form.Setup.Refresh(Group with { VisibleUntil = Environment.TickCount64 + 120000 });
             Assert.IsTrue(key.ReadOnly);
