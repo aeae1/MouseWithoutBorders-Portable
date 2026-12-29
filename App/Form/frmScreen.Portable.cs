@@ -40,9 +40,46 @@ internal partial class FrmScreen
         MainMenu.Items.Add(received);
 
         MainMenu.Items.Add(new ToolStripSeparator());
+        MainMenu.Items.Add(CursorTestMenu());
         MainMenu.Items.Add(menuAbout);
         MainMenu.Items.Add(new ToolStripSeparator());
         MainMenu.Items.Add(menuExit);
+    }
+
+    internal static ToolStripMenuItem CursorTestMenu()
+    {
+        var menu = new ToolStripMenuItem("Cursor test")
+        {
+            ToolTipText = "Applies on this PC at the next crossing. Restarting restores A.",
+        };
+        menu.DropDown.ShowItemToolTips = true;
+        var standard = new ToolStripMenuItem("A · Standard")
+        {
+            Name = "cursorTestStandard",
+            ToolTipText = "Park at the top center as in 1.4.3.",
+        };
+        var bottom = new ToolStripMenuItem("G · Bottom center")
+        {
+            Name = "cursorTestBottom",
+            ToolTipText = "Park on the last row so most of the arrow extends below the screen.",
+        };
+        menu.DropDownItems.Add(standard);
+        menu.DropDownItems.Add(bottom);
+        void RefreshChecks()
+        {
+            bool available = Common.HasBottomEdge(MachineStuff.PrimaryScreenBounds, MachineStuff.DesktopBounds);
+            bool enabled = Class.Setting.Values.HideMouse;
+            bottom.Enabled = enabled && available;
+            bottom.Checked = bottom.Enabled && Common.BottomParking;
+            standard.Checked = !bottom.Checked;
+            bottom.Text = !enabled ? "G · Enable Hide mouse at screen edge first" :
+                !available ? "G · Another display extends lower" : "G · Bottom center";
+        }
+        standard.Click += (_, _) => { Common.BottomParking = false; RefreshChecks(); };
+        bottom.Click += (_, _) => { Common.BottomParking = true; RefreshChecks(); };
+        menu.DropDownOpening += (_, _) => RefreshChecks();
+        RefreshChecks();
+        return menu;
     }
 
     private void RefreshPortableMenu() { }

@@ -1264,9 +1264,20 @@ internal static class Common
             MachineStuff.PrimaryScreenBounds.Top + ((MachineStuff.PrimaryScreenBounds.Bottom - MachineStuff.PrimaryScreenBounds.Top) / 2));
     }
 
-    internal static Point CursorParkingPoint(MyRectangle bounds, bool hide) =>
-        new(bounds.Left + ((bounds.Right - bounds.Left) / 2),
-            hide ? 4 : bounds.Top + ((bounds.Bottom - bounds.Top) / 2));
+    // Session-only A/G test. The same fixed point is used by the hook,
+    // the switch worker and the existing transparent cursor window.
+    internal static volatile bool BottomParking;
+
+    internal static bool HasBottomEdge(MyRectangle primary, MyRectangle desktop) =>
+        primary.Bottom > primary.Top && primary.Bottom == desktop.Bottom;
+
+    internal static Point CursorParkingPoint(MyRectangle bounds, bool hide)
+    {
+        int y = hide ? 4 : bounds.Top + ((bounds.Bottom - bounds.Top) / 2);
+        if (hide && BottomParking && HasBottomEdge(bounds, MachineStuff.DesktopBounds))
+            y = bounds.Bottom - 1;
+        return new Point(bounds.Left + ((bounds.Right - bounds.Left) / 2), y);
+    }
 
     internal static void HideMouseCursor(bool byHideMouseMessage)
     {

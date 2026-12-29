@@ -1,19 +1,19 @@
 {
-  "tag": "mwb-v1.4.3",
-  "title": "Mouse Without Borders Portable 1.4.3",
-  "prerelease": false,
-  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.3/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.3/MouseWithoutBorders.exe.sha256)\n\n**Update every PC together.** Finish transfers and exit MWB. Back up each PC’s own MouseWithoutBorders.prefs.json, then replace the EXE and leave that PC’s preferences in place. No new pairing is needed for an existing 1.4.2 layout.",
+  "tag": "mwb-v1.4.6-rc.1",
+  "title": "Mouse Without Borders Portable 1.4.6-rc.1 · Bottom edge cursor test",
+  "prerelease": true,
+  "summary": "[Download the Windows x64 test EXE](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.6-rc.1/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.6-rc.1/MouseWithoutBorders.exe.sha256)\n\nExit MWB and run the test EXE from a separate folder with a copy of that PC’s own MouseWithoutBorders.prefs.json. Right-click the MWB tray icon and open **Cursor test**. Choose the same letter on each PC. Restarting restores A.",
   "changes": [
-    "Drag a PC tile to a new position, then click Apply. Clicking a tile no longer selects it or draws a blue box. Two clicks and keyboard shortcuts no longer swap computers.",
-    "Updated the layout hint and tooltip. Press Escape, right-click or release outside the layout to cancel a drag.",
-    "Cursor handoff is unchanged from 1.4.2."
+    "**A · Standard** starts with the top-center position used by stable 1.4.3.",
+    "**G · Bottom center** moves that fixed point to the final row of the primary screen. Most of a conventional arrow should be outside the desktop during a brief flash.",
+    "The mouse hook, crossing logic, input timing code and transparent helper window are back to the 1.4.3 versions. Earlier trials B–F are omitted."
   ],
   "testing": [
-    "Windows layout checks cover both row layouts, ordinary clicks, small movements, drag and drop, canceled drags, Remove and Undo."
+    "Draw a circle across the seam several times in both directions, first in A and then G. Compare its center and shape. Check downward movement, quick reversals and the first click after a crossing.",
+    "Watch for the pointer flash and any taskbar appearance or highlighting. Select A to switch back, or exit and run [stable 1.4.3](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/tag/mwb-v1.4.3)."
   ],
   "known_limitations": [
-    "The pointer may briefly flash at the top center of the screen you leave. This release contains no experimental cursor changes.",
-    "Use MWB on a trusted private network. A computer with the key can request to join an open slot.",
-    "The EXE is unsigned. Windows may show a SmartScreen warning. Protected UAC prompts and sign-in screens remain unsupported."
+    "G needs Hide mouse at screen edge enabled and no local display extending below the primary screen. Windows auto-hide taskbars may appear. A text cursor or a custom pointer can still flash.",
+    "This unsigned experimental build is for trusted private networks. Protected UAC prompts and the sign-in screen are unsupported."
   ]
 }

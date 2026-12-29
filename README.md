@@ -26,6 +26,14 @@
 
 Copy a link on your desktop, slide the pointer over to your laptop, and paste it. Drag a folder back the same way. Each PC keeps its own screen and apps.
 
+## Cursor experiment 1.4.6-rc.1
+
+[Get the separate Windows x64 test build](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/tag/mwb-v1.4.6-rc.1). The regular download stays on stable 1.4.3.
+
+Exit MWB. Run the test copy from a separate folder with a copy of that PC’s preferences. Right-click the tray icon and open **Cursor test**. Each launch starts in **A · Standard**. Choose **G · Bottom center** on both PCs to test a fixed parking point on the final row of pixels. Leave **Hide mouse at screen edge** on. G is unavailable if another local display extends below the primary screen.
+
+Draw repeated circles across the screens in both directions. Check for a drifting center, slow downward movement, taskbar activation and a visible flash. Switch back to A at any time.
+
 ## Getting started
 
 ### Choose how to run it
