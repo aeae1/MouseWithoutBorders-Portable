@@ -1,22 +1,20 @@
 {
-  "tag": "mwb-v1.4.1",
-  "title": "Mouse Without Borders Portable 1.4.1",
+  "tag": "mwb-v1.4.2",
+  "title": "Mouse Without Borders Portable 1.4.2",
   "prerelease": false,
-  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.1/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.1/MouseWithoutBorders.exe.sha256)\n\n**Update every PC together**, especially if you tried the compact setup preview. Finish transfers, exit MWB and back up each PC’s own MouseWithoutBorders.prefs.json. Replace the EXE and leave that PC’s preferences in place.",
+  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.2/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.2/MouseWithoutBorders.exe.sha256)\n\n**Update every PC together.** Finish transfers and exit MWB. Back up each PC’s own MouseWithoutBorders.prefs.json, then replace the EXE and leave that PC’s preferences in place. No new pairing is needed for an existing 1.4.1 layout.",
   "changes": [
-    "MWB hides the local pointer at the screen edge before moving it to the parking spot. Returning quickly cancels a pending move.",
-    "Compact Machine Setup keeps the PC name, connection controls, key and four tiles in view. Hover over controls for help. Pairing notices clear after five seconds and first-time guidance retires after pairing.",
-    "Make one PC visible and click Find PCs, then Connect on the other. Two groups of two with the same saved key can combine into one layout. Keep all four PCs online. The group you contact keeps its positions.",
-    "Offline PCs count toward the four slots. A fifth PC cannot join or start sharing input, clipboard data or files. Remove a PC to make room.",
-    "Remove frees a slot. To revoke the old key too, check Also change key before Apply. Keep the remaining computers online while saving."
+    "Restores the previous cursor handoff after reports that rapid crossings in 1.4.1 could put the pointer near the top of the receiving screen.",
+    "Keeps the transparent parking cursor that removed the small square.",
+    "Retains compact Machine Setup, the shorter pairing notice, same-key group joins, the four-PC limit and optional key rotation on removal."
   ],
   "testing": [
-    "Windows x64 checks cover cursor visibility before moving, rapid returns, pairing, group merges, rejected fifth PCs and stale connections.",
-    "For a physical handoff check, move back and forth across the edge in both directions, then try a keyboard switch and a file drag."
+    "The Windows build checks cursor transparency, cursor restoration, group setup, transfers, clipboard behavior, packaged app launch and clipboard helper recovery.",
+    "For a physical check, cross the edge near the bottom of the screen and reverse quickly several times. Check where the pointer lands on each PC."
   ],
   "known_limitations": [
-    "Use MWB on a trusted private network. Anyone with the key can request to join an available slot. Use separate random keys for independent groups.",
-    "Windows desktop tests cannot verify the absence of a one-frame flash on every display and graphics driver.",
+    "The pointer may still flash briefly at the top center of the screen you leave. This rollback addresses the rapid-switch regression. A physical two-PC retest is still needed.",
+    "Use MWB on a trusted private network. A computer with the key can request to join an open slot.",
     "The EXE is unsigned. Windows may show a SmartScreen warning. Protected UAC prompts and sign-in screens remain unsupported."
   ]
 }

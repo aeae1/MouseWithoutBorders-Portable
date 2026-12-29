@@ -1268,25 +1268,18 @@ internal static class Common
         new(bounds.Left + ((bounds.Right - bounds.Left) / 2),
             hide ? 4 : bounds.Top + ((bounds.Bottom - bounds.Top) / 2));
 
-    internal static void SyncCursorOrigin() => _ = NativeMethods.GetCursorPos(ref lastPos);
-
-    private static volatile bool parking;
-    internal static Point MotionOrigin()
+    internal static void HideMouseCursor(bool byHideMouseMessage)
     {
-        Point origin = LastPos;
-        if (parking) _ = NativeMethods.GetCursorPos(ref origin);
-        return origin;
-    }
+        Common.LastPos = CursorParkingPoint(MachineStuff.PrimaryScreenBounds, Setting.Values.HideMouse);
 
-    internal static void MoveParkedCursor(Point center)
-    {
-        parking = true;
-        try
+        if ((MachineStuff.desMachineID != MachineID && MachineStuff.desMachineID != ID.ALL) || byHideMouseMessage)
         {
-            _ = NativeMethods.SetCursorPos(center.X, center.Y);
-            SyncCursorOrigin();
+            _ = NativeMethods.SetCursorPos(Common.LastPos.X, Common.LastPos.Y);
+            _ = NativeMethods.GetCursorPos(ref Common.lastPos);
+            Logger.LogDebug($"+++++ HideMouseCursor, byHideMouseMessage = {byHideMouseMessage}");
         }
-        finally { parking = false; }
+
+        CustomCursor.ShowFakeMouseCursor(int.MinValue, int.MinValue);
     }
 
     internal static string GetText(IntPtr hWnd)

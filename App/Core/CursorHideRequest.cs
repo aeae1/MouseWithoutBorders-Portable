@@ -27,21 +27,6 @@ internal sealed class CursorHideRequest
         }
     }
 
-    internal int StartCover()
-    {
-        lock (gate)
-        {
-            visible = true;
-            pending = false;
-            return ++generation;
-        }
-    }
-
-    internal bool IsCurrent(int ticket)
-    {
-        lock (gate) return visible && !pending && generation == ticket;
-    }
-
     internal void Post(Action<Action> dispatch, Action hide)
     {
         int ticket;

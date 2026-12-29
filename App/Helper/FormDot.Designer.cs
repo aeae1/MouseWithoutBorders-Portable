@@ -49,6 +49,7 @@ namespace MouseWithoutBorders
             this.StartPosition = System.Windows.Forms.FormStartPosition.Manual;
             this.TopMost = true;
             this.FormClosing += new System.Windows.Forms.FormClosingEventHandler(this.FormDot_FormClosing);
+            this.Click += new System.EventHandler(this.FormDot_Click);
             this.ResumeLayout(false);
 
         }

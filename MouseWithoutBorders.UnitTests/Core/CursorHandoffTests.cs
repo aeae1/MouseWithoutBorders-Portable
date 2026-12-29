@@ -69,23 +69,6 @@ public sealed class CursorHandoffTests
         }
     }
 
-    [TestMethod]
-    public void AReturnOrNewTargetInvalidatesQueuedParkingImmediately()
-    {
-        var requests = new CursorHideRequest();
-        int first = requests.StartCover();
-        Assert.IsTrue(requests.IsCurrent(first));
-        Action? queued = null;
-        requests.Post(a => queued = a, () => Assert.Fail("Late return hid the next handoff."));
-        Assert.IsFalse(requests.IsCurrent(first));
-        int second = requests.StartCover();
-        Assert.IsNotNull(queued, "The return should be queued before starting the next handoff.");
-        queued();
-        Assert.IsTrue(requests.IsCurrent(second));
-        requests.Visible = false;
-        Assert.IsFalse(requests.IsCurrent(second));
-    }
-
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern bool GetLayeredWindowAttributes(IntPtr hwnd, out uint key, out byte alpha, out uint flags);
 
@@ -127,38 +110,6 @@ public sealed class CursorHandoffTests
                 dot.Hide();
                 Assert.AreNotEqual(blank, Cursor.Current?.Handle ?? IntPtr.Zero, $"Return {i}");
                 Application.DoEvents();
-            }
-            using var handoff = new CursorParking();
-            var target = new Point(450, 4);
-            for (int i = 0; i < 24; i++)
-            {
-                var from = new Point(220 + i, 180);
-                Cursor.Position = from;
-                Application.DoEvents();
-                int moves = 0;
-                Assert.IsTrue(handoff.Park(target, () => true, to =>
-                {
-                    Assert.AreEqual(from, Cursor.Position);
-                    Assert.IsTrue(handoff.Blank, "Pointer still visible before parking.");
-                    moves++;
-                    Cursor.Position = to;
-                }));
-                Assert.AreEqual(1, moves);
-                Application.DoEvents();
-                Assert.IsTrue(handoff.Blank);
-                Assert.AreEqual(target, Cursor.Position);
-                Assert.IsTrue(handoff.Park(target, () => true, _ => Assert.Fail("Redundant parking.")));
-                handoff.Hide();
-                Assert.IsFalse(handoff.Active);
-                Assert.IsFalse(handoff.Blank);
-                Cursor.Position = from;
-                Application.DoEvents();
-                int checks = 0;
-                Assert.IsFalse(handoff.Park(target, () => ++checks == 1, _ => Assert.Fail("Late move.")));
-                Assert.AreEqual(2, checks);
-                Assert.AreEqual(from, Cursor.Position);
-                Assert.IsFalse(handoff.Active);
-                Assert.IsFalse(handoff.Blank);
             }
             // A late handoff message must not blank the pointer at its new location.
             dot.ShowAt(new Point(350, 250));

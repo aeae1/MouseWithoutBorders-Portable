@@ -624,14 +624,7 @@ public sealed class ClipboardProtocolTests
         control(ClipboardRun.Stop, resumed, 2, ClipboardIssue.Connection << 8 | 1);
         WaitUntil(() => !ClipboardRun.Active, "Stop reason from peer");
         StringAssert.Contains(ClipboardRun.StopDetail, "Peer Step 2");
-        // Windows can return an empty string while another process has the
-        // clipboard open. Retry only a read of the original, unmodified copy.
-        WaitUntil(() =>
-        {
-            Assert.AreEqual(reportSequence, SharedClipboard.GetClipboardSequenceNumber(), "Resume replaced the clipboard.");
-            return WindowsClipboard.GetText() == copiedReport;
-        }, "Read report after stopping");
-        Assert.AreEqual(reportSequence, SharedClipboard.GetClipboardSequenceNumber());
+        Assert.AreEqual(copiedReport, ClipboardTestDesktop.ReadNonemptyText(reportSequence));
 
         control(ClipboardRun.Request, Run, local, Remote);
         Assert.AreEqual(Remote, Expect(ClipboardRun.Accept).Y);
@@ -819,6 +812,26 @@ public sealed class ClipboardProtocolTests
 // WinForms error dialog on unattended Windows desktops.
 internal static class ClipboardTestDesktop
 {
+    // WinForms may report an empty string while another process has the
+    // clipboard open. Retry reads only. A replaced copy, different nonempty
+    // text, or a persistently empty clipboard must still fail the test.
+    internal static string ReadNonemptyText(uint sequence)
+    {
+        Assert.AreNotEqual(0U, sequence);
+        for (int attempt = 0; ; attempt++)
+        {
+            Assert.AreEqual(sequence, SharedClipboard.GetClipboardSequenceNumber(), "Clipboard changed before read.");
+            try
+            {
+                string text = WindowsClipboard.GetText(TextDataFormat.UnicodeText);
+                Assert.AreEqual(sequence, SharedClipboard.GetClipboardSequenceNumber(), "Clipboard changed during read.");
+                if (text.Length != 0 || attempt == 8) return text;
+            }
+            catch (System.Runtime.InteropServices.ExternalException) when (attempt < 8) { }
+            System.Threading.Thread.Sleep(12);
+        }
+    }
+
     internal static Task Run(Action test)
     {
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

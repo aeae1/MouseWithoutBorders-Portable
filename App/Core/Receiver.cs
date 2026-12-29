@@ -409,6 +409,7 @@ internal static class Receiver
 
             case PackageType.HideMouse:
                 Clipboard.HasSwitchedMachineSinceLastCopy = true;
+                Common.HideMouseCursor(true);
                 Helper.MainFormDotEx(false);
                 break;
 

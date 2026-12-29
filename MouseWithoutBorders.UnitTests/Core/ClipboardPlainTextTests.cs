@@ -60,14 +60,14 @@ public sealed class ClipboardPlainTextTests
                 uint sequence = Write(owner, text, empty.Sequence);
                 Assert.AreNotEqual(empty.Sequence, sequence);
                 Assert.AreEqual(owner, GetClipboardOwner());
-                Assert.AreEqual(text, WindowsClipboard.GetText(TextDataFormat.UnicodeText), $"Step {i + 1}");
+                Assert.AreEqual(text, ClipboardTestDesktop.ReadNonemptyText(sequence), $"Step {i + 1}");
                 Application.DoEvents();
                 Assert.AreEqual(sequence, SharedClipboard.GetClipboardSequenceNumber(), $"Step {i + 1}");
             }
             // A surrogate pair straddles the native writer's copy chunks.
             string unicode = new string('a', 8191) + "🚲 café e\u0301 日本語\r\nمرحبا";
             uint final = Write(first, unicode, SharedClipboard.GetClipboardSequenceNumber());
-            Assert.AreEqual(unicode, WindowsClipboard.GetText());
+            Assert.AreEqual(unicode, ClipboardTestDesktop.ReadNonemptyText(final));
             Assert.AreEqual(final, SharedClipboard.GetClipboardSequenceNumber());
         }
         finally { Setting.Values.ShareClipboard = sharing; }

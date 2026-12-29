@@ -8,6 +8,11 @@ using System.Runtime.InteropServices;
 using MouseCursor = System.Windows.Forms.Cursor;
 using System.Windows.Forms;
 
+#if PORTABLE_SINGLE_FILE
+using NativeMethods = MouseWithoutBorders.HelperHost.NativeMethods;
+using Program = MouseWithoutBorders.HelperHost.Program;
+#endif
+
 namespace MouseWithoutBorders
 {
     internal sealed partial class FormDot : System.Windows.Forms.Form
@@ -22,10 +27,6 @@ namespace MouseWithoutBorders
 
         [DllImport("user32.dll", ExactSpelling = true)]
         private static extern IntPtr WindowFromPoint(Point point);
-
-        internal bool Passive { get; init; }
-
-        protected override bool ShowWithoutActivation => Passive;
 
         internal FormDot()
         {
@@ -60,23 +61,15 @@ namespace MouseWithoutBorders
 
             // The pointer may already be stationary here. Don't wait for the
             // next WM_SETCURSOR, or change the pointer over another window.
-            _ = TryBlank();
+            if (blank != null && Visible && WindowFromPoint(MouseCursor.Position) == Handle)
+            {
+                MouseCursor.Current = blank;
+            }
         }
-
-        internal bool Covers(Point p) => blank != null && Visible && WindowFromPoint(p) == Handle;
-
-        internal bool TryBlank()
-        {
-            if (!Covers(MouseCursor.Position)) return false;
-            MouseCursor.Current = blank;
-            return MouseCursor.Current?.Handle == blank.Handle;
-        }
-
-        internal bool HasBlankCursor => blank != null && MouseCursor.Current?.Handle == blank.Handle;
 
         private void RestoreCursor()
         {
-            if (HasBlankCursor)
+            if (blank != null && MouseCursor.Current?.Handle == blank.Handle)
             {
                 MouseCursor.Current = Cursors.Default;
             }
@@ -106,6 +99,12 @@ namespace MouseWithoutBorders
             {
                 e.Cancel = true;
             }
+        }
+
+        private void FormDot_Click(object sender, EventArgs e)
+        {
+            IntPtr foreGroundWindow = NativeMethods.GetForegroundWindow();
+            Program.FormHelper.SendLog($"{nameof(FormDot_Click)}.Foreground window ({foreGroundWindow}) is " + (foreGroundWindow == Handle ? string.Empty : "not ") + $"the dot form: {Program.DotForm.Handle}.");
         }
     }
 }

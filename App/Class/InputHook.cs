@@ -274,13 +274,12 @@ namespace MouseWithoutBorders.Class
                                     hookCallbackMouseData.Y = (MachineStuff.SwitchLocation.Y * Common.ScreenHeight / 65535) + MachineStuff.PrimaryScreenBounds.Top;
                                 }
 
-                                Common.SyncCursorOrigin();
+                                Common.HideMouseCursor(false);
                             }
                             else
                             {
-                                var origin = Common.MotionOrigin();
-                                dx = mouseHookStruct.Pt.x - origin.X;
-                                dy = mouseHookStruct.Pt.y - origin.Y;
+                                dx = mouseHookStruct.Pt.x - Common.LastPos.X;
+                                dy = mouseHookStruct.Pt.y - Common.LastPos.Y;
 
                                 hookCallbackMouseData.X += dx;
                                 hookCallbackMouseData.Y += dy;

@@ -30,6 +30,16 @@ namespace MouseWithoutBorders
 
         internal static FormHelper FormHelper;
 
+        private static FormDot dotForm;
+
+        internal static FormDot DotForm
+        {
+            get
+            {
+                return dotForm != null && !dotForm.IsDisposed ? dotForm : (dotForm = new FormDot());
+            }
+        }
+
         /// <summary>
         /// The main entry point for the application.
         /// </summary>
@@ -97,10 +107,13 @@ namespace MouseWithoutBorders
             try
             {
                 FormHelper = new FormHelper();
+                // Prepare the hidden window after DPI setup, before the first switch.
+                _ = DotForm.Handle;
                 Application.Run(FormHelper);
             }
             finally
             {
+                dotForm?.Dispose();
                 etwTrace?.Dispose();
             }
         }

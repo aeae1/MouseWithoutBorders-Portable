@@ -14,6 +14,10 @@ Do not treat this as a greenfield rewrite. Prefer small compatibility layers and
 - Use short-lived branches from `main` for focused changes, then remove them after merging.
 - Review upstream changes directly from `microsoft/PowerToys`; do not merge the full PowerToys tree into this repository.
 
+## Build numbering
+
+Give each new build distributed to the user its own patch version, including small fixes and rollbacks. After 1.4.2, the next such build is 1.4.3. Keep the version, release request, tag and README in sync. Never replace an already published binary. Internal validation of the same build can reuse its pending version.
+
 ## Compatibility-sensitive behavior
 
 Unless the requested feature deliberately changes it, preserve:
