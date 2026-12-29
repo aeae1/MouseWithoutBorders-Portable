@@ -9,12 +9,17 @@ namespace MouseWithoutBorders.UnitTests.Core;
 [DoNotParallelize]
 public sealed class FolderTransferTests
 {
-    private string root, source, destination;
-    [TestInitialize]
-    public void Setup()
+    private readonly string root, source, destination;
+
+    public FolderTransferTests()
     {
         root = Path.Combine(Path.GetTempPath(), "mwb-folders-" + Guid.NewGuid().ToString("N"));
         source = Path.Combine(root, "source", "Project"); destination = Path.Combine(root, "receiver");
+    }
+
+    [TestInitialize]
+    public void Setup()
+    {
         Directory.CreateDirectory(source); Directory.CreateDirectory(destination);
         DurableTransfers.ConfigureForTests(Path.Combine(root, "journal.json"));
         DurableTransfers.RememberDrop(37, "PEER", destination);
@@ -178,6 +183,7 @@ public sealed class FolderTransferTests
     {
         string outside = Path.Combine(root, "outside"), link = Path.Combine(source, "Linked"); Directory.CreateDirectory(outside); File.WriteAllText(Path.Combine(outside, "private.txt"), "outside");
         using var process = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{outside}\"") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true });
+        Assert.IsNotNull(process, "Could not start the junction creation command.");
         process.WaitForExit(); Assert.AreEqual(0, process.ExitCode);
         try
         {

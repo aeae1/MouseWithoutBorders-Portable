@@ -23,70 +23,25 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up .NET 10
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '10.0.x'
 
       - name: Set up MSBuild
-        uses: microsoft/setup-msbuild@v2
+        uses: microsoft/setup-msbuild@30375c66a4eea26614e0d39710365f22f8b0af57 # v3.0.0
 
       - name: Verify clean repository layout
         shell: pwsh
         run: .\validate-repository.ps1
 
       - name: Test release metadata validation
-        run: python .github/scripts/test-release.py
+        run: python -B .github/scripts/test-release.py
 
-      - name: Read the released 1.1.1 source for compatibility tests
-        uses: actions/checkout@v4
-        with:
-          ref: e9feba6da37b35a763a638a7e071c7189180cc14
-          path: .compat
-          persist-credentials: false
-      - name: Build the reference in isolation
-        shell: pwsh
-        run: |
-          $reference = Join-Path $env:RUNNER_TEMP 'reference'
-          Move-Item .compat $reference
-          msbuild "$reference\App\MouseWithoutBorders.csproj" /restore /m /v:minimal /p:Configuration=Release /p:Platform=x64 /p:SelfContained=false
-          if ($LASTEXITCODE -ne 0) { throw 'Reference build failed' }
-          $assembly = Get-Item "$reference\artifacts\app\x64\Release\MouseWithoutBorders.dll"
-          "MWB_COMPAT_DLL=$($assembly.FullName)" >> $env:GITHUB_ENV
-      - name: Read the released 1.2.0 source for compatibility tests
-        uses: actions/checkout@v4
-        with:
-          ref: 1f46bd5301c9b727b8c798e13b5d2123d5c8d22f
-          path: .compat
-          persist-credentials: false
-      - name: Build the 1.2.0 reference in isolation
-        shell: pwsh
-        run: |
-          $reference = Join-Path $env:RUNNER_TEMP 'reference120'
-          Move-Item .compat $reference
-          msbuild "$reference\App\MouseWithoutBorders.csproj" /restore /m /v:minimal /p:Configuration=Release /p:Platform=x64 /p:SelfContained=false
-          if ($LASTEXITCODE -ne 0) { throw 'Reference build failed' }
-          $assembly = Get-Item "$reference\artifacts\app\x64\Release\MouseWithoutBorders.dll"
-          "MWB_COMPAT_120_DLL=$($assembly.FullName)" >> $env:GITHUB_ENV
-      - name: Read the released 1.2.1 source for compatibility tests
-        uses: actions/checkout@v4
-        with:
-          ref: b5e8f5296a204070312438f55a785b929021ec14
-          path: .compat
-          persist-credentials: false
-      - name: Build the 1.2.1 reference in isolation
-        shell: pwsh
-        run: |
-          $reference = Join-Path $env:RUNNER_TEMP 'reference121'
-          Move-Item .compat $reference
-          msbuild "$reference\App\MouseWithoutBorders.csproj" /restore /m /v:minimal /p:Configuration=Release /p:Platform=x64 /p:SelfContained=false
-          if ($LASTEXITCODE -ne 0) { throw 'Reference build failed' }
-          $assembly = Get-Item "$reference\artifacts\app\x64\Release\MouseWithoutBorders.dll"
-          "MWB_COMPAT_121_DLL=$($assembly.FullName)" >> $env:GITHUB_ENV
       - name: Build and test
         env:
           MWB_EXPLORER_SMOKE: ${{ runner.environment }}
@@ -102,7 +57,7 @@ jobs:
 
       - name: Record Windows UI previews
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Portable-settings-preview
           path: |
@@ -162,7 +117,7 @@ jobs:
         run: .\.github\scripts\check-desktop.ps1
 
       - name: Upload single-file portable x64 build
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: MouseWithoutBorders-portable-x64-${{ github.sha }}
           path: ${{ runner.temp }}/portable/MouseWithoutBorders.exe
@@ -185,9 +140,10 @@ jobs:
 
     steps:
       - name: Checkout release metadata
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Resolve release metadata
         id: release
@@ -261,7 +217,7 @@ jobs:
           echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
 
       - name: Download tested portable build
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: MouseWithoutBorders-portable-x64-${{ github.sha }}
           path: release

@@ -10,9 +10,9 @@ namespace MouseWithoutBorders.UnitTests.Core;
 [DoNotParallelize]
 public sealed class DurableTransferTests
 {
-    private string folder;
+    private readonly string folder = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
     [TestInitialize]
-    public void Setup() { folder = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")); Directory.CreateDirectory(folder); }
+    public void Setup() => Directory.CreateDirectory(folder);
     [TestCleanup]
     public void Cleanup() { DurableTransfers.ResetAfterTests(); Directory.Delete(folder, true); }
 

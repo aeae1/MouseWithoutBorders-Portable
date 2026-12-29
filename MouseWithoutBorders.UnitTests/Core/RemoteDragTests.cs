@@ -95,7 +95,7 @@ public sealed class RemoteDragTests
         Assert.AreEqual(1, released);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
     public void TimeoutOrInterruptReleasesExactlyOnceAndPreservesAFreshPress(bool timeout)

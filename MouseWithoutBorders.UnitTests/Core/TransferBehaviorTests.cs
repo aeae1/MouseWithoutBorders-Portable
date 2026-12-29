@@ -9,16 +9,16 @@ namespace MouseWithoutBorders.UnitTests.Core;
 [TestClass, DoNotParallelize]
 public sealed class TransferBehaviorTests
 {
-    private DirectoryInfo folder;
-    private TransferJob job;
+    private readonly DirectoryInfo folder = new(Path.Combine(Path.GetTempPath(), "mwb-cancel-" + Guid.NewGuid().ToString("N")));
+    private TransferJob job = new() { Peer = "PC", Name = "sample.bin", Length = 8192, Protocol = 2 };
     private long transferred;
 
     [TestInitialize]
     public void Setup()
     {
         transferred = LinkMetrics.Bytes;
-        folder = Directory.CreateTempSubdirectory("mwb-cancel-");
-        job = new TransferJob { Peer = "PC", Name = "sample.bin", Folder = folder.FullName, Length = 8192, Protocol = 2 };
+        folder.Create();
+        job.Folder = folder.FullName;
         DurableTransfers.ConfigureForTests(Path.Combine(folder.FullName, "journal.json"), job);
     }
 

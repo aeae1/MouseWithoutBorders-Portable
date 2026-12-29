@@ -211,6 +211,8 @@ public sealed class Rc14DragTests
     {
         using var folderIcon = DragPreviewIcons.Load("folder", true);
         using var otherIcon = DragPreviewIcons.Load("picture.jpg", false);
+        var captionFont = SystemFonts.CaptionFont;
+        Assert.IsNotNull(captionFont);
         using var sheet = new Bitmap(900, 620); using var g = Graphics.FromImage(sheet); g.Clear(Color.WhiteSmoke);
         for (int i = 0; i < 4; i++)
         {
@@ -220,7 +222,7 @@ public sealed class Rc14DragTests
             int x = i % 2 * 450, y = i / 2 * 310;
             using var background = new SolidBrush(i % 2 == 0 ? Color.WhiteSmoke : Color.FromArgb(35, 39, 43));
             g.FillRectangle(background, x, y, 450, 310);
-            g.DrawString(dpi + " DPI", SystemFonts.CaptionFont, i % 2 == 0 ? Brushes.Black : Brushes.White, x + 12, y + 8);
+            g.DrawString(dpi + " DPI", captionFont, i % 2 == 0 ? Brushes.Black : Brushes.White, x + 12, y + 8);
             g.DrawImageUnscaled(frame, x + 12, y + 25);
         }
         string folder = Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP") ?? Path.GetTempPath(), "mwb-ui-previews"); Directory.CreateDirectory(folder);

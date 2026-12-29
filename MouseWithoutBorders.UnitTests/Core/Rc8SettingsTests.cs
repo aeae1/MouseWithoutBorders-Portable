@@ -178,6 +178,12 @@ public sealed class Rc8SettingsTests
                 Application.DoEvents();
                 var controls = Descendants(tabs).ToArray();
                 var tips = (ToolTip)typeof(MouseWithoutBorders.FrmMatrix).GetField("toolTip", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(settings)!;
+                string RequiredTip(Control control)
+                {
+                    string? tip = tips.GetToolTip(control);
+                    Assert.IsNotNull(tip, $"Missing tooltip for {control.Name}.");
+                    return tip;
+                }
                 Assert.AreEqual(750, tips.InitialDelay);
                 Assert.AreEqual(500, tips.ReshowDelay);
                 Assert.AreEqual(8000, tips.AutoPopDelay);
@@ -191,7 +197,7 @@ public sealed class Rc8SettingsTests
                 var relative = controls.Single(c => c.Name == "checkBoxMouseMoveRelatively");
                 Assert.AreSame(relative.Parent, automatic.Parent);
                 Assert.IsTrue(automatic.Top >= relative.Bottom && automatic.Visible);
-                StringAssert.Contains(tips.GetToolTip(automatic)!, "Clicks, drags");
+                StringAssert.Contains(RequiredTip(automatic), "Clicks, drags");
                 Assert.IsTrue(automatic.Checked);
                 automatic.Checked = false;
                 Assert.IsFalse(Setting.Values.LiteUdp);
@@ -207,10 +213,10 @@ public sealed class Rc8SettingsTests
                 Assert.IsTrue(divider.Bottom <= shortcuts.Top, "The divider must separate options from shortcuts.");
                 var twoRows = controls.Single(c => c.Name == "checkBoxTwoRow");
                 Assert.AreEqual("Two rows", twoRows.Text);
-                Assert.IsFalse(tips.GetToolTip(twoRows).Contains("Default", StringComparison.OrdinalIgnoreCase));
+                Assert.IsFalse(RequiredTip(twoRows).Contains("Default", StringComparison.OrdinalIgnoreCase));
                 var mappings = controls.OfType<TextBox>().Single(c => c.Name == "textBoxMachineName2IP");
-                Assert.IsFalse(tips.GetToolTip(mappings).Contains("Default:", StringComparison.OrdinalIgnoreCase));
-                Assert.IsTrue(tips.GetToolTip(mappings).Contains("OFFICE-PC 192.168.1.20"));
+                Assert.IsFalse(RequiredTip(mappings).Contains("Default:", StringComparison.OrdinalIgnoreCase));
+                Assert.IsTrue(RequiredTip(mappings).Contains("OFFICE-PC 192.168.1.20"));
                 var mappingsPage = tabs.TabPages.Cast<TabPage>().Single(t => t.Text == "IP Mappings");
                 tabs.SelectedTab = mappingsPage; Application.DoEvents();
                 Assert.IsTrue(mappings.Visible && mappings.Multiline);
@@ -240,9 +246,9 @@ public sealed class Rc8SettingsTests
                 Assert.IsFalse(transfer.Checked); Assert.IsFalse(Setting.Values.TransferFile);
                 transfer.Checked = true; share.Checked = false;
                 Assert.IsTrue(Setting.Values.TransferFile); Assert.IsFalse(transfer.Enabled);
-                StringAssert.Contains(tips.GetToolTip(transfer), "Drag files and folders between PCs");
-                Assert.IsTrue(tips.GetToolTip(transfer).Contains("Requires Share Clipboard"));
-                Assert.IsTrue(tips.GetToolTip(transfer).Contains("Default: On"));
+                StringAssert.Contains(RequiredTip(transfer), "Drag files and folders between PCs");
+                Assert.IsTrue(RequiredTip(transfer).Contains("Requires Share Clipboard"));
+                Assert.IsTrue(RequiredTip(transfer).Contains("Default: On"));
                 // A disabled checkbox's parent must still expose its hover help.
                 var hover = new MouseEventArgs(MouseButtons.None, 0, transfer.Left + 5, transfer.Top + 5, 0);
                 typeof(Control).GetMethod("OnMouseMove", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(transfer.Parent, new object[] { hover });
@@ -253,7 +259,7 @@ public sealed class Rc8SettingsTests
                 Assert.IsTrue(tabs.TabPages.Cast<TabPage>().Any(t => t.Text == "Installation"));
                 var open = Descendants(other).OfType<CheckBox>().Single(c => c.Name == "openReceivedFolder");
                 Assert.IsTrue(open.Visible && open.Enabled && open.Checked);
-                StringAssert.Contains(tips.GetToolTip(open)!, "Default: On");
+                StringAssert.Contains(RequiredTip(open), "Default: On");
                 open.Checked = false;
                 Assert.IsFalse(PortableSettingsStore.Read(path).Properties.OpenReceivedFolder);
                 open.Checked = true;
@@ -261,9 +267,9 @@ public sealed class Rc8SettingsTests
                 var escape = Descendants(other).OfType<CheckBox>().Single(c => c.Name == "emergencyReturn");
                 Assert.IsTrue(escape.Visible && escape.Enabled);
                 Assert.AreEqual("Return to this PC (Ctrl+Alt+Home)", escape.Text);
-                StringAssert.Contains(tips.GetToolTip(escape)!, "on this keyboard");
-                StringAssert.Contains(tips.GetToolTip(escape)!, "other keyboard shortcuts are off");
-                StringAssert.Contains(tips.GetToolTip(escape)!, "Default: Off");
+                StringAssert.Contains(RequiredTip(escape), "on this keyboard");
+                StringAssert.Contains(RequiredTip(escape), "other keyboard shortcuts are off");
+                StringAssert.Contains(RequiredTip(escape), "Default: Off");
                 Assert.IsFalse(escape.Checked);
                 escape.Checked = true;
                 Assert.IsTrue(PortableSettingsStore.Read(path).Properties.EmergencyReturnEnabled);
@@ -287,7 +293,9 @@ public sealed class Rc8SettingsTests
                     if (!string.IsNullOrWhiteSpace(preview)) bitmap.Save(preview, System.Drawing.Imaging.ImageFormat.Png);
                 }
                 host.ClientSize = new Size(900, 760);
-                using var bigger = new Font(SystemFonts.MessageBoxFont.FontFamily, 14);
+                var messageFont = SystemFonts.MessageBoxFont;
+                Assert.IsNotNull(messageFont);
+                using var bigger = new Font(messageFont.FontFamily, 14);
                 host.Font = bigger; tabs.Font = bigger; host.PerformLayout(); Application.DoEvents();
                 foreach (var page in tabs.TabPages.Cast<TabPage>().Where(t => t.Text != "Machine Setup"))
                 {
@@ -387,7 +395,7 @@ public sealed class Rc8SettingsTests
         Assert.IsFalse(view.Controls["newerConnections"]!.Enabled);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(100)]
     [DataRow(125)]
     [DataRow(150)]
@@ -611,7 +619,7 @@ public sealed class Rc8SettingsTests
         });
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false, 100, false)]
     [DataRow(true, 100, false)]
     [DataRow(false, 150, false)]
@@ -795,7 +803,7 @@ public sealed class Rc8SettingsTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(100)]
     [DataRow(150)]
     [DataRow(200)]
@@ -939,7 +947,7 @@ public sealed class Rc8SettingsTests
 
     // Diagnostic on a hosted Windows desktop. Real modal loop, real top-level
     // windows, test transfers only. Never capture a developer's desktop.
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("tray")]
     [DataRow("settings-button")]
     [DataRow("legacy-drop")]

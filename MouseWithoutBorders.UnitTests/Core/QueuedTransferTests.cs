@@ -50,8 +50,9 @@ public sealed class QueuedTransferTests
             using var decrypted = new CryptoStream(incoming, aes.CreateDecryptor(), CryptoStreamMode.Read);
             using var replies = new MemoryStream();
             using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
-            FileTransferSession[] shown = null;
+            FileTransferSession[]? shown = null;
             QueuedFileTransfer.ReceiveInto(socket, replies, decrypted, folder, () => { }, sessions => shown = sessions);
+            Assert.IsNotNull(shown, "The receiver should display the transfer sessions.");
             Assert.AreEqual(3, shown.Length);
             Assert.IsTrue(shown.All(s => s.Snapshot.Succeeded && s.CleanupCompleted.IsCompleted));
             Assert.AreEqual("same (1).bin", shown[0].DisplayName);
@@ -83,8 +84,10 @@ public sealed class QueuedTransferTests
             using var truncated = new MemoryStream(full.ToArray()[..^100]);
             using var replies = new MemoryStream();
             using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
-            FileTransferSession[] shown = null;
+            FileTransferSession[]? shown = null;
             QueuedFileTransfer.ReceiveInto(socket, replies, truncated, folder, () => { }, sessions => shown = sessions);
+            Assert.IsNotNull(shown, "The receiver should display the transfer sessions.");
+            Assert.AreEqual(2, shown.Length);
             Assert.IsTrue(shown[0].Snapshot.Succeeded);
             Assert.IsFalse(shown[1].Snapshot.Succeeded);
             Assert.IsTrue(shown.All(s => s.CleanupCompleted.IsCompleted));
@@ -159,7 +162,7 @@ public sealed class QueuedTransferTests
         first.ReceiveTimeout = second.ReceiveTimeout = 10000;
         var secondShown = new TaskCompletionSource<FileTransferSession[]>(TaskCreationOptions.RunContinuationsAsynchronously);
         Task firstReceive = Task.Run(() => QueuedFileTransfer.ReceiveInto(firstPeer.Client, firstPeer.GetStream(), firstPeer.GetStream(), folder, () => { }, _ => { }));
-        Task secondReceive = null;
+        Task? secondReceive = null;
         try
         {
             var one = first.GetStream();

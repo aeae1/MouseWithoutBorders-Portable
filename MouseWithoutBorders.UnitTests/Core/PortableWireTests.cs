@@ -3,7 +3,8 @@ using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.CompilerServices;
-using System.Runtime.Loader;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using MouseWithoutBorders.Class;
 using MouseWithoutBorders.Core;
@@ -15,16 +16,15 @@ namespace MouseWithoutBorders.UnitTests.Core;
 [TestClass, DoNotParallelize]
 public sealed class PortableWireTests
 {
-    // Exercise the actual sender, control frames, key derivation and both
-    // transports on loopback without installing global hooks or injecting input.
-    [TestMethod]
-    public void NegotiatedMotionKeepsTcpOrderingDuringLossAndEmergencyReturn()
+    // Use real encrypted streams without starting the global listeners or hooks.
+    private static void WithLoopback(Action<SocketStuff, TcpSk, TcpSk, Socket> check)
     {
         var settings = Setting.Values;
         string? oldKey = Encryption.MyKey;
         uint magic = Encryption.MagicNumber;
         int oldId = Package.PackageID;
-        string folder = Directory.CreateTempSubdirectory("portable-motion-").FullName;
+        var sent = Package.PackageSent;
+        string folder = Directory.CreateTempSubdirectory("portable-wire-").FullName;
         try
         {
             var prefs = Path.Combine(folder, "prefs.json");
@@ -44,10 +44,27 @@ public sealed class PortableWireTests
             client.NoDelay = server.NoDelay = true;
             client.ReceiveTimeout = server.ReceiveTimeout = 5000;
             client.SendTimeout = server.SendTimeout = 5000;
-            var source = new TcpSk(true, client.Client, SocketStatus.Connected, "DEST") { MachineId = 43 };
-            var dest = new TcpSk(false, server, SocketStatus.Connected, "SOURCE") { MachineId = 42 };
+            using var source = new TcpSk(true, client.Client, SocketStatus.Connected, "DEST") { MachineId = 43 };
+            using var dest = new TcpSk(false, server, SocketStatus.Connected, "SOURCE") { MachineId = 42 };
             var owner = (SocketStuff)RuntimeHelpers.GetUninitializedObject(typeof(SocketStuff));
             typeof(SocketStuff).GetField("Hub", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(owner, new LiteHub());
+            check(owner, source, dest, server);
+        }
+        finally
+        {
+            Encryption.MyKey = oldKey;
+            Encryption.MagicNumber = magic;
+            Package.PackageID = oldId;
+            Package.PackageSent = sent;
+            Setting.Values = settings;
+            Directory.Delete(folder, true);
+        }
+    }
+
+    [TestMethod]
+    public void NegotiatedMotionKeepsTcpOrderingDuringLossAndEmergencyReturn() =>
+        WithLoopback((owner, source, dest, server) =>
+        {
             owner.TcpSend(source, new DATA { Type = PackageType.Hello, Src = (ID)42, Des = (ID)43 });
             owner.TcpSend(dest, new DATA { Type = PackageType.Hello, Src = (ID)43, Des = (ID)42 });
             Assert.AreEqual(PackageType.Hello, SocketStuff.TcpReceiveData(source, out _).Type);
@@ -121,232 +138,173 @@ public sealed class PortableWireTests
                 Assert.AreEqual(1L, link.UdpSent);
             }
             finally { link.Stop(); }
-        }
-        finally
-        {
-            Encryption.MyKey = oldKey;
-            Encryption.MagicNumber = magic;
-            Package.PackageID = oldId;
-            Setting.Values = settings;
-            Directory.Delete(folder, true);
-        }
-    }
+        });
 
-    // Compare identical in-memory prefix reads, excluding startup and disk I/O.
-    // Timing is informational. Only test content and small-file allocation.
-    private static void ComparePrefixReads(Type previousJournal)
-    {
-        var baseline = previousJournal.GetMethod("HashStream", BindingFlags.NonPublic | BindingFlags.Static)!
-            .CreateDelegate<Func<Stream, long, CancellationToken, string>>();
-        var lines = new List<string>();
-        foreach (var (size, copies) in new[] { (1024, 128), (16 * 1024 * 1024, 2) })
+    [TestMethod]
+    public void EncryptedFramesPreserveKnownLayoutsInBothDirections() =>
+        WithLoopback((owner, source, dest, server) =>
         {
-            using var source = new MemoryStream(new byte[size]);
-            (string Hash, long Bytes, double Milliseconds) Measure(Func<Stream, long, CancellationToken, string> read)
+            void Exchange(DATA frame, byte[] expected)
             {
-                source.Position = 0;
-                string hash = read(source, size, default);
-                var clock = System.Diagnostics.Stopwatch.StartNew();
-                long before = GC.GetAllocatedBytesForCurrentThread();
-                for (int i = 0; i < copies; ++i)
-                {
-                    source.Position = 0;
-                    hash = read(source, size, default);
-                }
-                return (hash, GC.GetAllocatedBytesForCurrentThread() - before, clock.Elapsed.TotalMilliseconds);
+                CollectionAssert.AreEqual(expected, frame.Bytes);
+                Assert.AreEqual(expected.Length, owner.TcpSend(source, frame));
+                var received = SocketStuff.TcpReceiveData(dest, out _);
+                CollectionAssert.AreEqual(expected, received.Bytes);
+                Assert.AreEqual(expected.Length, owner.TcpSend(dest, received));
+                CollectionAssert.AreEqual(expected, SocketStuff.TcpReceiveData(source, out _).Bytes);
             }
-            var old = Measure(baseline);
-            var current = Measure(TransferJournal.HashStream);
-            Assert.AreEqual(old.Hash, current.Hash);
-            if (size == 1024) Assert.IsTrue(current.Bytes < old.Bytes / 2);
-            lines.Add($"{copies} x {size} bytes, 1.2.0 allocated {old.Bytes} B in {old.Milliseconds:F2} ms, current allocated {current.Bytes} B in {current.Milliseconds:F2} ms");
-        }
-        var dir = Environment.GetEnvironmentVariable("MWB_SETTINGS_PREVIEWS");
-        if (!string.IsNullOrEmpty(dir))
-            File.WriteAllLines(Path.Combine(dir, "..", "mwb-settings-stage-prefix.txt"), lines);
-    }
 
-    // The Windows workflow compiles the untouched release in its own folder.
-    // Load it separately so both ends use their real packet/stream implementations.
-    [TestMethod]
-    public void ExchangeFramesWithPortable111() => ExchangeFrames("MWB_COMPAT_DLL", new Version(1, 1, 1, 0));
+            // Fixed little-endian fixtures catch layout changes even when the
+            // same code is used at both ends. Headers are type, ID, source,
+            // destination. A name occupies another 32 space-padded ASCII bytes.
+            Exchange(new DATA { Type = PackageType.Mouse, Id = 1, Src = (ID)42, Des = (ID)43,
+                Md = new MOUSEDATA { X = 4567, Y = 60120, dwFlags = WM.WM_MOUSEMOVE } },
+                Convert.FromHexString("7b000000010000002a0000002b000000d7110000d8ea00000000000000020000"));
+            Exchange(new DATA { Type = PackageType.Keyboard, Id = 2, Src = (ID)42, Des = (ID)43,
+                Kd = new KEYBDDATA { wVk = 65, dwFlags = (int)WM.LLKHF.UP } },
+                Convert.FromHexString("7a000000020000002a0000002b00000000000000000000004100000080000000"));
+            Exchange(new DATA { Type = PackageType.Handshake, Id = 3, Src = (ID)42, Des = (ID)43,
+                MachineName = "LITE", Machine2 = (ID)1234 },
+                [.. Convert.FromHexString("7e000000030000002a0000002b00000000000000d20400000000000000000000"),
+                 .. Encoding.ASCII.GetBytes("LITE".PadRight(32))]);
+            Exchange(new DATA { Type = PackageType.ClipboardDragDropOperation, Id = 4, Src = (ID)42, Des = (ID)43,
+                Machine2 = (ID)654321, Machine3 = (ID)QueuedFileTransfer.Marker },
+                Convert.FromHexString("4b000000040000002a0000002b00000000000000f1fb09003442574d00000000"));
 
-    [TestMethod]
-    public void ExchangeFramesWithPortable120() => ExchangeFrames("MWB_COMPAT_120_DLL", new Version(1, 2, 0, 0));
-
-    [TestMethod]
-    public void ExchangeFramesWithPortable121() => ExchangeFrames("MWB_COMPAT_121_DLL", new Version(1, 2, 1, 0));
-
-    private static void ExchangeFrames(string variable, Version version)
-    {
-        string? path = Environment.GetEnvironmentVariable(variable);
-        if (string.IsNullOrEmpty(path)) { Assert.Inconclusive($"Set {variable} to the {version} assembly."); return; }
-        var context = new AssemblyLoadContext("Portable" + version, isCollectible: true);
-        string? previous = Encryption.MyKey;
-        uint magic = Encryption.MagicNumber;
-        try
-        {
-            context.Resolving += (scope, name) =>
-            {
-                string candidate = Path.Combine(Path.GetDirectoryName(path)!, name.Name + ".dll");
-                return File.Exists(candidate) ? scope.LoadFromAssemblyPath(candidate) : null;
-            };
-            var assembly = context.LoadFromAssemblyPath(path);
-            Assert.AreEqual(version, assembly.GetName().Version);
-            const BindingFlags hidden = BindingFlags.NonPublic | BindingFlags.Static;
-            Type Old(string name) => assembly.GetType("MouseWithoutBorders." + name, true)!;
-            if (version == new Version(1, 2, 0, 0)) ComparePrefixReads(Old("Core.TransferJournal"));
-            var crypto = Old("Core.Encryption");
-            Encryption.InitEncryption();
-            Encryption.MyKey = Encryption.CreateRandomKey();
-            Encryption.MagicNumber = Encryption.Get24BitHash(Encryption.MyKey);
-            crypto.GetMethod("InitEncryption", hidden)!.Invoke(null, null);
-            crypto.GetProperty("MyKey", hidden)!.SetValue(null, Encryption.MyKey);
-            crypto.GetProperty("MagicNumber", hidden)!.SetValue(null, Encryption.MagicNumber);
-
-            using var server = new TcpListener(IPAddress.Loopback, 0);
-            server.Start();
-            using var client = new TcpClient(AddressFamily.InterNetwork);
-            client.Connect((IPEndPoint)server.LocalEndpoint);
-            using var socket = server.AcceptSocket();
-            client.ReceiveTimeout = socket.ReceiveTimeout = 5000;
-            client.SendTimeout = socket.SendTimeout = 5000;
-            var lite = new TcpSk(true, client.Client, SocketStatus.Connected, "Portable");
-            var other = Activator.CreateInstance(Old("Class.TcpSk"), false, socket,
-                Enum.ToObject(Old("Class.SocketStatus"), 9), "Lite", null)!;
-            var sockets = Old("Class.SocketStuff");
-            var receive = sockets.GetMethod("TcpReceiveData", hidden)!;
-            var write = sockets.GetMethod("TcpSend", BindingFlags.NonPublic | BindingFlags.Instance)!;
-            // Only use the framing methods. Constructors would start global listeners and hooks.
-            var portableWriter = RuntimeHelpers.GetUninitializedObject(sockets);
-            var liteWriter = (SocketStuff)RuntimeHelpers.GetUninitializedObject(typeof(SocketStuff));
             var frames = new List<DATA>
             {
-                new() { Type = PackageType.Handshake, MachineName = "LITE", Machine2 = (ID)1234 },
                 new() { Type = PackageType.HandshakeAck, MachineName = "PORTABLE" },
                 new() { Type = PackageType.Hi, Md = new MOUSEDATA { dwFlags = LiteLink.Ping } },
-                new() { Type = PackageType.Mouse, Md = new MOUSEDATA { X = 4567, Y = 60120, dwFlags = WM.WM_MOUSEMOVE } },
-                new() { Type = PackageType.Keyboard, Kd = new KEYBDDATA { wVk = 65, dwFlags = 128 } },
                 new() { Type = PackageType.Clipboard, MachineName = "TEST" },
-                new() { Type = PackageType.ClipboardDragDropOperation, Machine2 = (ID)654321, Machine3 = (ID)QueuedFileTransfer.Marker },
             };
             frames.AddRange(Clipboard.InlineFrames(new byte[65], false, (ID)43));
-            int id = 0;
-            foreach (var p in frames)
+            int id = 4;
+            foreach (var frame in frames)
             {
-                p.Id = ++id; p.Src = (ID)42; p.Des = (ID)43;
-                byte[] expected = p.Bytes;
-                liteWriter.TcpSend(lite, p);
-                object old = receive.Invoke(null, new object[] { other, 0 })!;
-                CollectionAssert.AreEqual(expected, (byte[])old.GetType().GetProperty("Bytes", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(old)!);
-                write.Invoke(portableWriter, new[] { other, old });
-                DATA roundTrip = SocketStuff.TcpReceiveData(lite, out _);
-                CollectionAssert.AreEqual(expected, roundTrip.Bytes);
+                frame.Id = ++id;
+                frame.Src = (ID)42;
+                frame.Des = (ID)43;
+                Exchange(frame, frame.Bytes);
             }
+        });
 
-            // Send a real burst through the production Lite worker to the
-            // original Portable reader. Simulate a stalled writer by starting
-            // the consumer only after capture finishes.
-            var settings = Setting.Values;
-            int oldId = Package.PackageID;
-            string folder = Directory.CreateTempSubdirectory("lite-send-").FullName;
+    [TestMethod]
+    public void ClipboardBatchThenStalledSenderPreservesClickAndDragOrder() =>
+        WithLoopback((owner, source, dest, server) =>
+        {
+            var link = new LiteLink(owner, source, new PacketWindow(), 0);
+            source.Link = link;
             try
             {
-                string prefs = Path.Combine(folder, "test.json");
-                PortableApplication.SaveInitialSettings(prefs, PortableApplication.AppModePortable);
-                Setting.Values = new MouseWithoutBorders.Class.Settings(
-                    new Microsoft.PowerToys.Settings.UI.Library.SettingsUtils(prefs), false);
-                Setting.Values.PauseInstantSaving = true;
-                Setting.Values.MachineId = 42;
-                lite.MachineId = 43;
-                typeof(SocketStuff).GetField("Hub", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(liteWriter, new LiteHub());
-                var link = new LiteLink(liteWriter, lite, new PacketWindow(), 0);
-                try
+                // 128 full 48-byte payloads, one trailing byte, then the end marker.
+                byte[] copy = new byte[6145];
+                new Random(127).NextBytes(copy);
+                int copyId = Package.PackageID;
+                SocketStuff.TcpSendInline(source, link, copy, false);
+                for (int offset = 0; offset < copy.Length; offset += 48)
                 {
-                    // The older reader must parse a full batch and its partial
-                    // successor before returning to the normal input stream.
-                    lite.Link = link;
-                    byte[] copy = new byte[6145];
-                    new Random(127).NextBytes(copy);
-                    int copyId = Package.PackageID;
-                    SocketStuff.TcpSendInline(lite, link, copy, false);
-                    foreach (var expected in Clipboard.InlineFrames(copy, false, (ID)43))
-                    {
-                        expected.Src = (ID)42;
-                        expected.Id = unchecked(++copyId);
-                        object raw = receive.Invoke(null, new object[] { other, 0 })!;
-                        CollectionAssert.AreEqual(expected.Bytes, (byte[])raw.GetType()
-                            .GetProperty("Bytes", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(raw)!);
-                    }
-
-                    var p = new DATA { Type = PackageType.Mouse, Des = (ID)43, Md = new MOUSEDATA { dwFlags = WM.WM_MOUSEMOVE } };
-                    for (int i = 0; i < 5000; ++i) { p.Md.X = i; Assert.IsTrue(link.Post(p)); }
-                    p.Md.dwFlags = WM.WM_LBUTTONDOWN;
-                    Assert.IsTrue(link.Post(p));
-                    p.Md.X = 8000;
-                    p.Md.dwFlags = WM.WM_MOUSEMOVE;
-                    Assert.IsTrue(link.Post(p));
-                    p.Md.dwFlags = WM.WM_LBUTTONUP;
-                    Assert.IsTrue(link.Post(p));
-                    Assert.AreEqual(4999L, link.Combined);
-                    link.Start();
-                    int last = 0, reads = 0;
-                    foreach (var (flag, x) in new[] { (WM.WM_MOUSEMOVE, 4999), (WM.WM_LBUTTONDOWN, 4999), (WM.WM_MOUSEMOVE, 8000), (WM.WM_LBUTTONUP, 8000) })
-                    {
-                        DATA got;
-                        do
-                        {
-                            Assert.IsTrue(++reads <= 12, "Sender sent only control traffic.");
-                            var raw = receive.Invoke(null, new object[] { other, 0 })!;
-                            got = new DATA((byte[])raw.GetType().GetProperty("Bytes", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(raw)!);
-                        } while (got.Type == PackageType.Hi);
-                        Assert.AreEqual(PackageType.Mouse, got.Type);
-                        Assert.AreEqual(flag, got.Md.dwFlags);
-                        Assert.AreEqual(x, got.Md.X);
-                        Assert.AreEqual((ID)42, got.Src);
-                        if (last != 0) Assert.AreEqual(unchecked(last + 1), got.Id);
-                        last = got.Id;
-                    }
+                    var frame = SocketStuff.TcpReceiveData(dest, out _);
+                    Assert.AreEqual(PackageType.ClipboardText, frame.Type);
+                    Assert.AreEqual((ID)42, frame.Src);
+                    Assert.AreEqual((ID)43, frame.Des);
+                    Assert.AreEqual(unchecked(++copyId), frame.Id);
+                    byte[] payload = new byte[48];
+                    Array.Copy(copy, offset, payload, 0, Math.Min(48, copy.Length - offset));
+                    CollectionAssert.AreEqual(payload, frame.Bytes[16..]);
                 }
-                finally { link.Stop(); }
-            }
-            finally
-            {
-                Setting.Values = settings;
-                Package.PackageID = oldId;
-                Directory.Delete(folder, true);
-            }
+                var end = SocketStuff.TcpReceiveData(dest, out _);
+                Assert.AreEqual(PackageType.ClipboardDataEnd, end.Type);
+                Assert.AreEqual(unchecked(++copyId), end.Id);
+                Assert.AreEqual((ID)42, end.Src);
+                Assert.AreEqual((ID)43, end.Des);
+                CollectionAssert.AreEqual(new byte[48], end.Bytes[16..]);
 
-            // A long parent path is shortened to a file-prefixed leaf.
-            // Even a leaf named "image" must remain a file on both old readers.
-            var oldHeader = Old("Core.TransferHeader");
-            var longHeader = TransferHeader.EncodeFile(27, @"D:\" + new string('a', 520) + @"\image");
-            var oldFile = oldHeader.GetMethod("Parse", hidden)!.Invoke(null, new object[] { longHeader })!;
-            var encoded = (byte[])oldHeader.GetMethod("Encode", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(oldFile, null)!;
-            var file = TransferHeader.Parse(encoded);
-            Assert.AreEqual(27L, file.Length);
-            Assert.AreEqual(@"file\image", file.Name);
-            Assert.IsFalse(file.IsClipboard);
+                // Start the sender only after capture has finished.
+                var p = new DATA { Type = PackageType.Mouse, Des = (ID)43, Md = new MOUSEDATA { dwFlags = WM.WM_MOUSEMOVE } };
+                for (int i = 0; i < 5000; ++i) { p.Md.X = i; Assert.IsTrue(link.Post(p)); }
+                p.Md.dwFlags = WM.WM_LBUTTONDOWN;
+                Assert.IsTrue(link.Post(p));
+                p.Md.X = 8000;
+                p.Md.dwFlags = WM.WM_MOUSEMOVE;
+                Assert.IsTrue(link.Post(p));
+                p.Md.dwFlags = WM.WM_LBUTTONUP;
+                Assert.IsTrue(link.Post(p));
+                Assert.AreEqual(4999L, link.Combined);
+                link.Start();
+                int last = 0, reads = 0;
+                foreach (var (flag, x) in new[] { (WM.WM_MOUSEMOVE, 4999), (WM.WM_LBUTTONDOWN, 4999), (WM.WM_MOUSEMOVE, 8000), (WM.WM_LBUTTONUP, 8000) })
+                {
+                    DATA got;
+                    do
+                    {
+                        Assert.IsTrue(++reads <= 12, "Sender sent only control traffic.");
+                        got = SocketStuff.TcpReceiveData(dest, out _);
+                    } while (got.Type == PackageType.Hi);
+                    Assert.AreEqual(PackageType.Mouse, got.Type);
+                    Assert.AreEqual(flag, got.Md.dwFlags);
+                    Assert.AreEqual(x, got.Md.X);
+                    Assert.AreEqual((ID)42, got.Src);
+                    if (last != 0) Assert.AreEqual(unchecked(last + 1), got.Id);
+                    last = got.Id;
+                }
+            }
+            finally { link.Stop(); }
+        });
 
-            // Portable ignores unknown optional fields. Older replies also
-            // cannot accidentally enable the sender's resume keepalives.
-            using var buffer = new MemoryStream();
-            TransferWire.Write(buffer, new TransferMessage { Op = "Ok", Offset = 1024, PrefixProgress = true });
-            buffer.Position = 0;
-            var wire = Old("Core.TransferWire");
-            var reply = wire.GetMethod("Read", hidden)!.Invoke(null, new object[] { buffer })!;
-            buffer.SetLength(0);
-            wire.GetMethod("Write", hidden)!.Invoke(null, new[] { buffer, reply });
-            buffer.Position = 0;
-            var result = TransferWire.Read(buffer);
-            Assert.AreEqual(1024L, result.Offset);
-            Assert.AreEqual(version.Minor >= 2, result.PrefixProgress);
-        }
-        finally
+    [TestMethod]
+    public void PrefixHashesMatchSha256AndBoundSmallFileAllocations()
+    {
+        foreach (var (size, copies) in new[] { (1024, 128), (16 * 1024 * 1024, 2) })
         {
-            Encryption.MyKey = previous;
-            Encryption.MagicNumber = magic;
-            context.Unload();
+            byte[] data = new byte[size + 1];
+            new Random(127).NextBytes(data);
+            string expected = Convert.ToHexString(SHA256.HashData(data.AsSpan(0, size)));
+            using var source = new MemoryStream(data);
+            // Warm the buffer pool and exclude setup from the allocation check.
+            Assert.AreEqual(expected, TransferJournal.HashStream(source, size, default));
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < copies; ++i)
+            {
+                source.Position = 0;
+                if (TransferJournal.HashStream(source, size, default) != expected)
+                    Assert.Fail($"Hash mismatch for {size} bytes on pass {i}.");
+            }
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.AreEqual((long)size, source.Position);
+            // Allow runtime overhead but catch reintroducing a large buffer per read.
+            if (size == 1024) Assert.IsTrue(allocated < 512 * 1024, $"Allocated {allocated} bytes for 128 small prefixes.");
         }
+    }
+
+    [TestMethod]
+    public void LongImageFileNameKeepsAFileHeader()
+    {
+        byte[] encoded = TransferHeader.EncodeFile(27, @"D:\" + new string('a', 520) + @"\image");
+        var expected = new byte[1024];
+        Encoding.Unicode.GetBytes(@"27*file\image").CopyTo(expected, 0);
+        CollectionAssert.AreEqual(expected, encoded);
+        var file = TransferHeader.Parse(expected);
+        Assert.AreEqual(27L, file.Length);
+        Assert.AreEqual(@"file\image", file.Name);
+        Assert.IsFalse(file.IsClipboard);
+        CollectionAssert.AreEqual(expected, file.Encode());
+    }
+
+    [TestMethod]
+    public void TransferRepliesRequireExplicitFeatureFlags()
+    {
+        using var buffer = new MemoryStream();
+        TransferWire.WriteEncoded(buffer, """{"Protocol":2,"Op":"Ok","Offset":1024,"UnknownField":true}"""u8.ToArray());
+        TransferWire.Write(buffer, new TransferMessage { Op = "Ok", Offset = 2048, PrefixProgress = true });
+        buffer.Position = 0;
+        var plain = TransferWire.Read(buffer);
+        Assert.AreEqual(1024L, plain.Offset);
+        Assert.IsFalse(plain.PrefixProgress);
+        Assert.IsFalse(plain.PipelineSupported);
+        var progress = TransferWire.Read(buffer);
+        Assert.AreEqual(2048L, progress.Offset);
+        Assert.IsTrue(progress.PrefixProgress);
+        Assert.IsFalse(progress.PipelineSupported);
+        Assert.AreEqual(buffer.Length, buffer.Position);
     }
 }

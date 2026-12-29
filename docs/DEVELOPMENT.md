@@ -28,7 +28,7 @@ Large clipboard data and legacy single-file drops share a socket. Only text and 
 
 On two PCs, copy files and folders, switch screens both ways, and check that local paste still works and no new file or transfer appears. Test text, screenshots and large images, then drag a file and a folder in each direction. Check both settings for opening Explorer, minimize and reopen File Transfers, and repeat after lock, sleep and reconnect. Compare the live tray hover list with the brief delay before the icon changes color on final disconnect.
 
-The single Windows x64 EXE includes the .NET 10 desktop runtime. The [transfer guide](FILE_TRANSFERS.md) explains folder groups, undo history and recovery. Windows CI checks host and clipboard helper startup, helper recovery, OLE file capture at a screen edge, and bidirectional frame exchange with 1.1.1, 1.2.0 and 1.2.1 in separate load contexts. For local interop tests, set `MWB_COMPAT_DLL`, `MWB_COMPAT_120_DLL` and `MWB_COMPAT_121_DLL` to the corresponding previously built application DLLs. Use two Windows desktops for physical input, sleep/wake and actual Explorer drop tests.
+The single Windows x64 EXE includes the .NET 10 desktop runtime. The [transfer guide](FILE_TRANSFERS.md) explains folder groups, undo history and recovery. Windows CI checks host and clipboard helper startup, helper recovery, OLE file capture at a screen edge and encrypted frame exchange over loopback. Packet fixtures check the byte layout independently of the reader. The transfer tests cover queued motion, clipboard batches, resume headers and memory use when checking file prefixes. Use two Windows desktops for physical input, sleep/wake and actual Explorer drop tests.
 
 ## Branch convention
 
@@ -170,7 +170,7 @@ The machine matrix uses separate 360×288 images with transparency in `App/Icon/
 
 ## Build validation
 
-The [Windows x64 workflow](../.github/workflows/build.yml) runs on pushes to the main and release branches, matching tags, pull requests to main and manual dispatch. It builds the pinned 1.1.1, 1.2.0 and 1.2.1 references outside the project checkout and uses their assemblies in encrypted loopback tests. The hosted Windows job also exercises Explorer, records UI previews with synthetic settings, checks the published EXE version and embedded runtime, and launches the packaged app and clipboard helper when an active console is available.
+The [Windows x64 workflow](../.github/workflows/build.yml) runs on pushes to the main and release branches, matching tags, pull requests to main and manual dispatch. It builds the current app and test project together. The loopback tests exercise the current transport. They do not establish interoperability with earlier releases. The setup tests cover group membership, admission and reconnects separately. The hosted Windows job also exercises Explorer, records UI previews with synthetic settings, checks the published EXE version and embedded runtime, and launches the packaged app and clipboard helper when an active console is available.
 
 ### GitHub release publishing
 

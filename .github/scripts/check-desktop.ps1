@@ -30,7 +30,6 @@ $exe = Get-Item "$work\MouseWithoutBorders.exe"
 $title = "Mouse Without Borders $($exe.VersionInfo.ProductVersion) - Settings"
 $env:DOTNET_ROOT = Join-Path $env:RUNNER_TEMP 'no-shared-runtime'
 $env:DOTNET_ROOT_X64 = $env:DOTNET_ROOT
-$env:DOTNET_MULTILEVEL_LOOKUP = '0'
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $app = Start-Process $exe.FullName -WorkingDirectory $work -PassThru
 try {

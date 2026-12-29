@@ -75,10 +75,11 @@ public sealed class CursorHandoffTests
         var requests = new CursorHideRequest();
         int first = requests.StartCover();
         Assert.IsTrue(requests.IsCurrent(first));
-        Action queued = null;
+        Action? queued = null;
         requests.Post(a => queued = a, () => Assert.Fail("Late return hid the next handoff."));
         Assert.IsFalse(requests.IsCurrent(first));
         int second = requests.StartCover();
+        Assert.IsNotNull(queued, "The return should be queued before starting the next handoff.");
         queued();
         Assert.IsTrue(requests.IsCurrent(second));
         requests.Visible = false;

@@ -203,7 +203,7 @@ public sealed class TransferWindowTests
         });
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(100)]
     [DataRow(150)]
     [DataRow(200)]
