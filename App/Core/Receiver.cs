@@ -113,6 +113,7 @@ internal static class Receiver
 
                 if (package.Des == Common.MachineID || package.Des == ID.ALL)
                 {
+                    CursorTrial.InputFrom(package.Src);
                     ID previous = MachineStuff.desMachineID;
                     if (previous != Common.MachineID)
                     {
@@ -297,6 +298,8 @@ internal static class Receiver
                 break;
 
             case PackageType.MachineSwitched:
+                if (package.Des == Common.MachineID && MachineStuff.NewDesMachineID == Common.MachineID)
+                    CursorTrial.Uncover();
                 if (Clipboard.clipboardCopiedTime > 0 && Common.GetTick() - Clipboard.clipboardCopiedTime < Clipboard.BIG_CLIPBOARD_DATA_TIMEOUT && (package.Des == Common.MachineID))
                 {
                     Clipboard.clipboardCopiedTime = 0;
@@ -409,9 +412,7 @@ internal static class Receiver
 
             case PackageType.HideMouse:
                 Clipboard.HasSwitchedMachineSinceLastCopy = true;
-                CursorTrial.Prepare();
-                Common.HideMouseCursor(true);
-                Helper.MainFormDotEx(false);
+                CursorTrial.HideReceiver(package.Src);
                 break;
 
             default:

@@ -61,8 +61,9 @@ internal static class Event
 #pragma warning restore SA1307
 
     [SuppressMessage("Microsoft.Maintainability", "CA1502:AvoidExcessiveComplexity", Justification = "Dotnet port with style preservation")]
-    internal static void MouseEvent(MOUSEDATA e, int dx, int dy, bool firstRemoteEvent)
+    internal static bool MouseEvent(MOUSEDATA e, int dx, int dy, bool firstRemoteEvent)
     {
+        bool consumed = false;
         try
         {
             Common.PaintCount = 0;
@@ -88,7 +89,7 @@ internal static class Event
                     myLastX = e.X;
                     myLastY = e.Y;
 
-                    PrepareToSwitchToMachine(MachineStuff.newDesMachineIdEx, p);
+                    consumed = PrepareToSwitchToMachine(MachineStuff.newDesMachineIdEx, p, new Point(e.X, e.Y));
                 }
             }
 
@@ -142,6 +143,7 @@ internal static class Event
         {
             Logger.Log(ex);
         }
+        return consumed;
     }
 
     // Windows applies a button or wheel event at the current cursor, ignoring
@@ -162,14 +164,14 @@ internal static class Event
             ((EasyMouseOption)Setting.Values.EasyMouse == EasyMouseOption.Enable || InputHook.EasyMouseKeyDown);
     }
 
-    internal static void PrepareToSwitchToMachine(ID newDesMachineID, Point desMachineXY)
+    internal static bool PrepareToSwitchToMachine(ID newDesMachineID, Point desMachineXY, Point? exit = null)
     {
         Logger.LogDebug($"PrepareToSwitchToMachine: newDesMachineID = {newDesMachineID}, desMachineXY = {desMachineXY}");
 
         if (!EmergencyReturn.CanSwitch || ((Common.GetTick() - MachineStuff.lastJump < 100) && (Common.GetTick() - MachineStuff.lastJump > 0)) || MachineStuff.desMachineID == ID.ALL)
         {
             Logger.LogDebug("PrepareToSwitchToMachine: lastJump");
-            return;
+            return false;
         }
 
         MachineStuff.lastJump = Common.GetTick();
@@ -187,6 +189,7 @@ internal static class Event
         {
             ID previous = Common.DesMachineID;
             if (newDesMachineID != Common.MachineID) DragDrop.CancelPendingReturn();
+            bool consumed = CursorTrial.BeginSwitch(previous, newDesMachineID, exit);
             MachineStuff.newDesMachineID = newDesMachineID;
             MachineStuff.SwitchLocation.X = desMachineXY.X;
             MachineStuff.SwitchLocation.Y = desMachineXY.Y;
@@ -217,8 +220,10 @@ internal static class Event
             if (EmergencyReturn.CanSwitch && MachineStuff.NewDesMachineID == newDesMachineID)
             {
                 CompleteSwitch(previous, newDesMachineID, handoff: true);
+                return consumed;
             }
         }
+        return false;
     }
 
     internal static bool CanSelect(ID target, ID local, bool canSwitch, Func<ID, bool> connected) =>

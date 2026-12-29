@@ -52,33 +52,55 @@ internal partial class FrmScreen
         var menu = new ToolStripMenuItem("Cursor test")
         {
             Name = "cursorTest",
-            ToolTipText = "Compare how the pointer disappears on this PC. Restarting MWB resets the choice to A.",
+            ToolTipText = "Choose how the pointer disappears on this PC at the next crossing. Restarting MWB resets it to A.",
         };
-        var standard = new ToolStripMenuItem("A · Standard")
-        {
-            Name = "cursorTestStandard",
-            ToolTipText = "Use the usual cursor behavior on this PC. Choose A to switch back at any time.",
-        };
-        var early = new ToolStripMenuItem("B · Early cover")
-        {
-            Name = "cursorTestEarly",
-            ToolTipText = "Prepare the invisible cursor earlier to reduce the flash when you leave this screen.",
-        };
-        menu.DropDownItems.Add(standard);
-        menu.DropDownItems.Add(early);
         menu.DropDown.ShowItemToolTips = true;
+        var stats = new ToolStripLabel { Name = "cursorTestStats" };
+        AddChoice(CursorMode.Standard, "A · Standard",
+            "Use the usual top-center position. Choose A at any time to return to the stable behavior.");
+        AddChoice(CursorMode.Early, "B · Early cover",
+            "Keep the usual position and ask MWB to hide the pointer sooner.");
+        AddChoice(CursorMode.Edge4, "C · Edge (4 px)",
+            "Hide the pointer 4 pixels inside the edge you crossed.");
+        AddChoice(CursorMode.Edge16, "D · Edge (16 px)",
+            "Hide the pointer 16 pixels inside the edge you crossed.");
+        AddChoice(CursorMode.Freeze, "E · Freeze at exit",
+            "Hide the pointer where it stopped on this PC. The pointer on the other PC keeps moving.");
+        AddChoice(CursorMode.Hybrid, "F · Hybrid",
+            "Use the 4-pixel edge when the mouse is attached to this PC. Otherwise, hide the pointer in place.");
 
-        void RefreshChecks()
+        menu.DropDownItems.Add(new ToolStripSeparator());
+        menu.DropDownItems.Add(stats);
+
+        void AddChoice(CursorMode mode, string label, string hint)
         {
-            bool useEarly = CursorTrial.Early;
-            standard.Checked = !useEarly;
-            early.Checked = useEarly;
+            var choice = new ToolStripMenuItem(label)
+            {
+                Name = "cursorTest" + mode,
+                Tag = mode,
+                ToolTipText = hint,
+            };
+            choice.Click += (_, _) =>
+            {
+                CursorTrial.Mode = mode;
+                RefreshChoices();
+            };
+            menu.DropDownItems.Add(choice);
         }
 
-        standard.Click += (_, _) => { CursorTrial.Early = false; RefreshChecks(); };
-        early.Click += (_, _) => { CursorTrial.Early = true; RefreshChecks(); };
-        menu.DropDownOpening += (_, _) => RefreshChecks();
-        RefreshChecks();
+        void RefreshChoices()
+        {
+            var selected = CursorTrial.Mode;
+            foreach (ToolStripItem item in menu.DropDownItems)
+            {
+                if (item is ToolStripMenuItem choice && choice.Tag is CursorMode mode)
+                    choice.Checked = mode == selected;
+            }
+            stats.Text = CursorTrial.Stats;
+        }
+
+        menu.DropDownOpening += (_, _) => RefreshChoices();
+        RefreshChoices();
         return menu;
     }
 

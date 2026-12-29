@@ -595,6 +595,12 @@ namespace MouseWithoutBorders
                     Program.DotForm.Prepare(new Point(unchecked((int)m.WParam.ToInt64()), 4), m.LParam.ToInt64());
                     break;
 
+                case Core.CursorTrial.CoverMessage:
+                    // A return can beat this message. Never chase the cursor
+                    // or steal focus at a position it has already left.
+                    if (!Core.CursorTrial.StillAt(new Point(m.WParam.ToInt32(), m.LParam.ToInt32()))) break;
+                    goto case 0x407;
+
                 case 0x407:
                     Program.DotForm.ShowAt(new Point(m.WParam.ToInt32(), m.LParam.ToInt32()));
                     // Request focus directly. Do not pump nested messages

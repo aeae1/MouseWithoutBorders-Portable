@@ -26,6 +26,23 @@
 
 Copy a link on your desktop, slide the pointer over to your laptop, and paste it. Drag a folder back the same way. Each PC keeps its own screen and apps.
 
+## Cursor test build 1.4.5-rc.1
+
+[Get the experimental Windows x64 build](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/tag/mwb-v1.4.5-rc.1) to compare cursor behavior. The download at the top of this page stays on stable 1.4.3.
+
+Exit MWB first. Run the test copy in its own folder beside a copy of that PC’s preferences. Right-click the tray icon and open **Cursor test** on each PC. Keep **Hide mouse at screen edge** on. The choice applies locally at the next crossing and resets to A on launch.
+
+| Mode | What happens when the pointer leaves |
+| --- | --- |
+| A | Standard top-center parking |
+| B | Standard parking with an earlier request to hide the pointer |
+| C | Park 4 pixels inside the departure edge |
+| D | Park 16 pixels inside the departure edge |
+| E | Hide where the pointer last stopped |
+| F | Use C on the PC with the physical mouse and E on a receiving PC |
+
+The last-exit counter counts calls to reposition the local pointer. Zero is expected for freezing. A selected mode may fall back to standard behavior during dragging or keyboard switching. Try reversing quickly and clicking just after crossing. If the pointer feels wrong, select A or exit the test copy and run your stable EXE.
+
 ## Getting started
 
 ### Choose how to run it

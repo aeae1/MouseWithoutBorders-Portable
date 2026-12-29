@@ -29,7 +29,7 @@ namespace MouseWithoutBorders.Class
 {
     internal class InputHook
     {
-        internal delegate void MouseEvHandler(MOUSEDATA e, int dx, int dy, bool firstRemoteEvent);
+        internal delegate bool MouseEvHandler(MOUSEDATA e, int dx, int dy, bool firstRemoteEvent);
 
         internal delegate void KeybdEvHandler(KEYBDDATA e);
 
@@ -230,6 +230,7 @@ namespace MouseWithoutBorders.Class
                     if (MachineStuff.NewDesMachineID == Common.MachineID || MachineStuff.NewDesMachineID == ID.ALL)
                     {
                         local = true;
+                        CursorTrial.InputFrom(ID.NONE);
                         if (Common.MainFormVisible && !DragDrop.IsDropping)
                         {
                             Helper.PostMainFormDot();
@@ -274,7 +275,7 @@ namespace MouseWithoutBorders.Class
                                     hookCallbackMouseData.Y = (MachineStuff.SwitchLocation.Y * Common.ScreenHeight / 65535) + MachineStuff.PrimaryScreenBounds.Top;
                                 }
 
-                                Common.HideMouseCursor(false);
+                                Common.HideMouseCursor(false, CursorTrial.Controller);
                             }
                             else
                             {
@@ -307,7 +308,11 @@ namespace MouseWithoutBorders.Class
                             }
                         }
 
-                        MouseEvent(hookCallbackMouseData, dx, dy, firstRemoteEvent);
+                        // Only consume the actual edge move accepted by C-F.
+                        // Passing it through would overwrite the anchor on
+                        // return from this hook. Never consume a local click.
+                        if (MouseEvent(hookCallbackMouseData, dx, dy, firstRemoteEvent) && wParam == WM.WM_MOUSEMOVE)
+                            local = false;
 
                         DragDrop.DragDropStep01(wParam);
                         DragDrop.DragDropStep09(wParam, new System.Drawing.Point(mouseHookStruct.Pt.x, mouseHookStruct.Pt.y));

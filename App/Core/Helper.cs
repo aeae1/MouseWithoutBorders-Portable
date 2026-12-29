@@ -97,11 +97,15 @@ internal static class Helper
 
                 if (MachineStuff.NewDesMachineID != Common.MachineID && MachineStuff.NewDesMachineID != ID.ALL)
                 {
-                    Common.HideMouseCursor(false);
-                    Helper.MainFormDotEx(true);
+                    var pass = CursorTrial.Controller;
+                    if (pass != null && pass.Target != MachineStuff.NewDesMachineID) continue;
+                    Common.HideMouseCursor(false, pass);
+                    if (pass == CursorTrial.Controller && (pass == null || pass.Target == MachineStuff.NewDesMachineID))
+                        Helper.MainFormDotEx(pass);
                 }
                 else
                 {
+                    CursorTrial.Uncover();
                     if (MachineStuff.SwitchLocation.Count > 0)
                     {
                         MachineStuff.SwitchLocation.Count--;
@@ -138,7 +142,7 @@ internal static class Helper
         Logger.LogDebug("^^^Helper Thread exiting...^^^");
     }
 
-    internal static void MainFormDotEx(bool bCheckTS)
+    internal static void MainFormDotEx(CursorPass pass)
     {
         Logger.LogDebug("***** MainFormDotEx:");
 
@@ -150,8 +154,14 @@ internal static class Helper
             {
                 // The helper may request focus for its own window. A refused
                 // request must never cause an arbitrary click on this desktop.
-                Point center = Common.CursorParkingPoint(MachineStuff.PrimaryScreenBounds, hide: true);
-                _ = SendMessageToHelper(0x407, new IntPtr(center.X), new IntPtr(center.Y), wait: false);
+                Point center = pass?.Anchor ?? Common.CursorParkingPoint(MachineStuff.PrimaryScreenBounds, hide: true);
+                int message = 0x407;
+                if (pass?.Anchor != null)
+                {
+                    CursorTrial.MarkCovered();
+                    message = CursorTrial.CoverMessage;
+                }
+                _ = SendMessageToHelper(message, new IntPtr(center.X), new IntPtr(center.Y), wait: false);
             }
         }
 

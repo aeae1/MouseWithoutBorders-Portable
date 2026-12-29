@@ -1039,6 +1039,7 @@ internal static class MachineStuff
         if (byShortcut) InitAndCleanup.ReleaseAllKeys();
         if (previous != id) ReleasePreviousInput(previous);
         if (id != Common.MachineID) DragDrop.CancelPendingReturn();
+        CursorTrial.BeginSwitch(previous, id, null);
         NewDesMachineID = id;
         Event.CompleteSwitch(previous, id, handoff: byShortcut);
         SwitchLocation.X = Event.XY_BY_PIXEL + primaryScreenBounds.Left + ((primaryScreenBounds.Right - primaryScreenBounds.Left) / 2);
@@ -1046,7 +1047,7 @@ internal static class MachineStuff
         SwitchLocation.ResetCount();
         Common.UpdateMultipleModeIconAndMenu();
         if (id != Common.MachineID) CursorTrial.Prepare();
-        Common.HideMouseCursor(false);
+        Common.HideMouseCursor(false, CursorTrial.Controller);
         _ = Common.EvSwitch.Set();
         return true;
     }
@@ -1065,6 +1066,7 @@ internal static class MachineStuff
 
     internal static void SwitchToMultipleMode(bool multipleMode, bool centerScreen)
     {
+        CursorTrial.Uncover();
         ID next = multipleMode ? ID.ALL : Common.MachineID;
         if (multipleMode)
         {

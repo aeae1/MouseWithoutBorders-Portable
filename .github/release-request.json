@@ -1,20 +1,24 @@
 {
-  "tag": "mwb-v1.4.4-rc.1",
-  "title": "Mouse Without Borders Portable 1.4.4-rc.1 · Cursor A/B test",
+  "tag": "mwb-v1.4.5-rc.1",
+  "title": "Mouse Without Borders Portable 1.4.5-rc.1 · Six cursor tests",
   "prerelease": true,
-  "summary": "[Download the Windows x64 test EXE](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.4-rc.1/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.4-rc.1/MouseWithoutBorders.exe.sha256)\n\nExit MWB and keep a copy of your stable EXE and preferences before testing. Right-click the MWB tray icon on the PC you are leaving and open **Cursor test**. Switching choices takes effect on the next crossing without restarting or pairing again.",
+  "summary": "[Download the Windows x64 test EXE](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.5-rc.1/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.5-rc.1/MouseWithoutBorders.exe.sha256)\n\nExit MWB on each PC. Run the test EXE in a separate folder with a copy of that PC’s own MouseWithoutBorders.prefs.json. Keep your original files. In the tray, right-click MWB and choose **Cursor test**. The selection applies on that PC at the next crossing and resets to A on restart.",
   "changes": [
-    "**A · Standard** uses the stable 1.4.3 handoff. Each launch starts in A.",
-    "**B · Early cover** asks the existing helper to prepare its transparent window as soon as a switch is accepted. The message cannot move the pointer. A delayed hint expires and the ordinary handoff still runs.",
-    "The choice affects only this PC. The drag-only layout and connection behavior are the same as 1.4.3."
+    "**A · Standard** uses the usual 1.4.3 top-center parking.",
+    "**B · Early cover** requests the transparent window sooner at the same position.",
+    "**C · Edge (4 px)** parks four pixels inside the departure edge.",
+    "**D · Edge (16 px)** gives the mouse more room at the edge.",
+    "**E · Freeze at exit** hides the pointer where it last stopped.",
+    "**F · Hybrid** uses C on the PC driving the mouse and E on a receiving PC.",
+    "The last-exit counter shows how many times MWB asked Windows to reposition the local pointer. A freeze normally reads zero."
   ],
   "testing": [
-    "Keep Hide mouse at screen edge enabled. Try A first. Cross near the top, middle and bottom, then quickly reverse several times. Repeat with B. Try both directions by selecting the mode on each PC.",
-    "Compare the landing height first, then any extra delay or flash. Check ordinary dragging and a keyboard switch. Avoid testing with important files.",
-    "If anything feels off, select A or restart. To finish the test, exit MWB and replace the EXE with [stable 1.4.3](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/tag/mwb-v1.4.3)."
+    "Keep Hide mouse at screen edge enabled. Select the same letter on both PCs. Try A first, then F, C, D, E and B.",
+    "Compare quick reversals near the top, middle and bottom. Watch the landing height, continued movement away from the edge, the first click and scrolling. Try a drag with an expendable file.",
+    "If anything feels off, return to A or restart. To finish testing, exit the test copy and run [stable 1.4.3](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/tag/mwb-v1.4.3)."
   ],
   "known_limitations": [
-    "This is a visual timing experiment. A flash may still occur, especially if the helper is busy. A screen recording may omit the hardware pointer.",
-    "The EXE is unsigned. Use only on a trusted private network. Protected UAC prompts and sign-in screens remain unsupported."
+    "Edge motion may feel different or the flash may persist. Drags and keyboard switches can use standard parking. A receiver far from an edge can hide in place.",
+    "This unsigned experimental build is for trusted private networks. Protected UAC prompts and sign-in screens remain unsupported."
   ]
 }

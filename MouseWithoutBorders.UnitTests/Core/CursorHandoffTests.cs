@@ -83,7 +83,7 @@ public sealed class CursorHandoffTests
     [STATestMethod]
     public void CursorTrialStartsStandardAndCanSwitchBackWithoutRestart()
     {
-        Assert.IsFalse(CursorTrial.Early);
+        Assert.AreEqual(CursorMode.Standard, CursorTrial.Mode);
         using var menu = FrmScreen.CursorTestMenu();
         var standard = (ToolStripMenuItem)menu.DropDownItems["cursorTestStandard"]!;
         var early = (ToolStripMenuItem)menu.DropDownItems["cursorTestEarly"]!;
@@ -91,11 +91,11 @@ public sealed class CursorHandoffTests
         {
             Assert.IsTrue(standard.Checked && !early.Checked);
             early.PerformClick();
-            Assert.IsTrue(CursorTrial.Early && early.Checked && !standard.Checked);
+            Assert.IsTrue(CursorTrial.Mode == CursorMode.Early && early.Checked && !standard.Checked);
             standard.PerformClick();
-            Assert.IsTrue(!CursorTrial.Early && !early.Checked && standard.Checked);
+            Assert.IsTrue(CursorTrial.Mode != CursorMode.Early && !early.Checked && standard.Checked);
         }
-        finally { CursorTrial.Early = false; }
+        finally { CursorTrial.Mode = CursorMode.Standard; }
     }
 
     private sealed class HintReceiver : System.Windows.Forms.Form

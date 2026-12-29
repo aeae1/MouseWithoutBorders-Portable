@@ -1268,12 +1268,21 @@ internal static class Common
         new(bounds.Left + ((bounds.Right - bounds.Left) / 2),
             hide ? 4 : bounds.Top + ((bounds.Bottom - bounds.Top) / 2));
 
-    internal static void HideMouseCursor(bool byHideMouseMessage)
+    internal static void HideMouseCursor(bool byHideMouseMessage, CursorPass pass)
     {
+        if (pass?.Anchor != null)
+        {
+            // Already measured and parked synchronously by the trial.
+            // A wake-up on another thread must never reset the origin.
+            CustomCursor.ShowFakeMouseCursor(int.MinValue, int.MinValue);
+            return;
+        }
+
         Common.LastPos = CursorParkingPoint(MachineStuff.PrimaryScreenBounds, Setting.Values.HideMouse);
 
         if ((MachineStuff.desMachineID != MachineID && MachineStuff.desMachineID != ID.ALL) || byHideMouseMessage)
         {
+            pass?.CountMove();
             _ = NativeMethods.SetCursorPos(Common.LastPos.X, Common.LastPos.Y);
             _ = NativeMethods.GetCursorPos(ref Common.lastPos);
             Logger.LogDebug($"+++++ HideMouseCursor, byHideMouseMessage = {byHideMouseMessage}");
