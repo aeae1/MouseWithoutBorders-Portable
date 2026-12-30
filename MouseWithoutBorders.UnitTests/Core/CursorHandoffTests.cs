@@ -15,15 +15,45 @@ namespace MouseWithoutBorders.UnitTests.Core;
 public sealed class CursorHandoffTests
 {
     [TestMethod]
-    public void HandoffPreservesTheRelativeMotionOriginAndHideDisabledPosition()
+    public void ParkingUsesLastRowWhenExposedAndCenterWhenHidingIsOff()
     {
-        var primary = new MyRectangle { Left = 0, Top = 0, Right = 1920, Bottom = 1080 };
-        Assert.AreEqual(new Point(960, 4), Common.CursorParkingPoint(primary, hide: true));
-        Assert.AreEqual(new Point(960, 540), Common.CursorParkingPoint(primary, hide: false));
+        var desktop = MachineStuff.desktopBounds;
+        try
+        {
+            var primary = new MyRectangle { Right = 1920, Bottom = 1080 };
+            MachineStuff.desktopBounds = primary;
+            Assert.AreEqual(new Point(960, 1079), Common.CursorParkingPoint(primary, hide: true));
+            Assert.AreEqual(new Point(960, 540), Common.CursorParkingPoint(primary, hide: false));
 
-        var offset = new MyRectangle { Left = -1919, Top = -100, Right = 0, Bottom = 979 };
-        Assert.AreEqual(new Point(-960, 4), Common.CursorParkingPoint(offset, hide: true));
-        Assert.AreEqual(new Point(-960, 439), Common.CursorParkingPoint(offset, hide: false));
+            var offset = new MyRectangle { Left = -1919, Top = -100, Right = 0, Bottom = 979 };
+            MachineStuff.desktopBounds = offset;
+            Assert.AreEqual(new Point(-960, 978), Common.CursorParkingPoint(offset, hide: true));
+            Assert.AreEqual(new Point(-960, 439), Common.CursorParkingPoint(offset, hide: false));
+        }
+        finally { MachineStuff.desktopBounds = desktop; }
+    }
+
+    [TestMethod]
+    public void ParkingTracksDisplayChangesAndFallsBackForLowerScreens()
+    {
+        var desktop = MachineStuff.desktopBounds;
+        try
+        {
+            var primary = new MyRectangle { Right = 1920, Bottom = 1080 };
+            var level = new MyRectangle { Left = -1920, Top = -900, Right = 1920, Bottom = 1080 };
+            var lower = new MyRectangle { Left = -1920, Right = 1920, Bottom = 1081 };
+            for (int n = 0; n < 100; n++)
+            {
+                MachineStuff.desktopBounds = lower;
+                Assert.AreEqual(new Point(960, 4), Common.CursorParkingPoint(primary, hide: true));
+                Assert.AreEqual(new Point(960, 540), Common.CursorParkingPoint(primary, hide: false));
+                MachineStuff.desktopBounds = level;
+                Assert.AreEqual(new Point(960, 1079), Common.CursorParkingPoint(primary, hide: true));
+            }
+            MachineStuff.desktopBounds = new MyRectangle();
+            Assert.AreEqual(new Point(0, 4), Common.CursorParkingPoint(new MyRectangle(), hide: true));
+        }
+        finally { MachineStuff.desktopBounds = desktop; }
     }
 
     [STATestMethod]
@@ -35,7 +65,7 @@ public sealed class CursorHandoffTests
         Assert.IsTrue(dot.TopMost);
         Assert.IsFalse(dot.ShowInTaskbar);
         Assert.AreEqual(1, (int)(255 * dot.Opacity));
-        foreach (Point center in new[] { new Point(960, 4), new Point(-960, 4), new Point(1920, 4) })
+        foreach (Point center in new[] { new Point(960, 1079), new Point(-960, 978), new Point(960, 4), new Point(-960, 4), new Point(1920, 4) })
         {
             dot.SetPosition(center);
             Assert.AreEqual(new Rectangle(center.X - 2, center.Y - 2, 4, 4), dot.Bounds);

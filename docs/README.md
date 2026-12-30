@@ -4,7 +4,9 @@ The `main` branch contains a portable Windows build of Mouse Without Borders der
 
 ## Current stable release
 
-**[Portable 1.4.0](RELEASE_1.4.0.md)** introduces opt-in discovery, confirmed pairing and a shared layout. Update all PCs together. The Windows x64 EXE includes .NET 10 and the clipboard helper.
+**[Portable 1.4.7](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/tag/mwb-v1.4.7)** reduces the pointer flash when switching PCs by parking the pointer at the bottom center. If another display on the same PC extends below the primary screen, MWB uses the previous top-center position. The Windows x64 EXE includes .NET 10 and the clipboard helper.
+
+- [Pairing and shared layouts](RELEASE_1.4.0.md)
 
 - [Setup, screenshots and downloads](../README.md)
 - [Transfer speed](RELEASE_1.3.0.md#transfer-speed) · [Cancellation](RELEASE_1.3.0.md#cancellation-and-recovery) · [Transfer tests](RELEASE_1.2.9.md#transfer-tests) · [Upgrading](RELEASE_1.4.0.md#upgrading)
@@ -12,7 +14,7 @@ The `main` branch contains a portable Windows build of Mouse Without Borders der
 - [Adding an IP mapping](RELEASE_1.2.7.md#adding-a-mapping)
 - [Network readings](RELEASE_1.2.6.md#reading-the-network-tab)
 - [File transfers and recovery](FILE_TRANSFERS.md) · [Undo a clear](FILE_TRANSFERS.md#undo-a-clear)
-- [Previous stable release](RELEASE_1.3.0.md) · [Old clipboard copies](RELEASE_1.2.5.md#old-clipboard-copies)
+- [Previous stable release](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/tag/mwb-v1.4.3) · [Old clipboard copies](RELEASE_1.2.5.md#old-clipboard-copies)
 - [Development guide](DEVELOPMENT.md) and [upstream tracking](UPSTREAM_SYNC.md)
 - [Original 1.0 extraction notes](EXTRACTION_HISTORY.md) and [1.1.1 release notes](RELEASE_1.1.1.md)
 

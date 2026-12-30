@@ -1264,9 +1264,16 @@ internal static class Common
             MachineStuff.PrimaryScreenBounds.Top + ((MachineStuff.PrimaryScreenBounds.Bottom - MachineStuff.PrimaryScreenBounds.Top) / 2));
     }
 
-    internal static Point CursorParkingPoint(MyRectangle bounds, bool hide) =>
-        new(bounds.Left + ((bounds.Right - bounds.Left) / 2),
-            hide ? 4 : bounds.Top + ((bounds.Bottom - bounds.Top) / 2));
+    // Keep a fixed origin for relative motion. The last row clips most of
+    // the arrow while the helper hides it. Keep the original parking spot
+    // if another local display extends below the primary one.
+    internal static Point CursorParkingPoint(MyRectangle bounds, bool hide)
+    {
+        int y = hide ? 4 : bounds.Top + ((bounds.Bottom - bounds.Top) / 2);
+        if (hide && bounds.Bottom > bounds.Top && bounds.Bottom == MachineStuff.DesktopBounds.Bottom)
+            y = bounds.Bottom - 1;
+        return new Point(bounds.Left + ((bounds.Right - bounds.Left) / 2), y);
+    }
 
     internal static void HideMouseCursor(bool byHideMouseMessage)
     {
