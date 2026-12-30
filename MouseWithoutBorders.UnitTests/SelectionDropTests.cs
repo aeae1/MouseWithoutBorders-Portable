@@ -57,6 +57,12 @@ public sealed class SelectionDropTests
         var moved = Start();
         moved.Feedback(DragDropEffects.Copy, Point.Empty, WindowA, 13);
         Assert.IsTrue(moved.Cancelled);
+        var queued = Start();
+        queued.Feedback(DragDropEffects.Copy, Destination, WindowA, 13, Point.Empty);
+        Assert.AreEqual(DragAction.Continue, queued.Query(false, 0, Destination, WindowA, 14, Destination));
+        queued.Feedback(DragDropEffects.Copy, Destination, WindowA, 15, Destination);
+        Assert.AreEqual(DragAction.Continue, queued.Query(false, 0, Destination, WindowA, 16, Point.Empty));
+        Assert.AreEqual(DragAction.Cancel, queued.Query(false, 0, Destination, WindowA, 500, Destination));
         var refused = Start();
         refused.Feedback(DragDropEffects.None, Destination, WindowA, 13);
         Assert.IsTrue(refused.Cancelled);
@@ -171,6 +177,13 @@ public sealed class SelectionDropTests
         var content = SelectionContent.TryCapture(data, pictures: false);
         Assert.IsNotNull(content);
         string? received = null;
+        Color? pixel = null;
+        using var original = new Bitmap(50, 40);
+        original.SetPixel(12, 17, Color.OrangeRed);
+        var pictureData = new DataObject();
+        pictureData.SetData(DataFormats.Bitmap, false, original);
+        var picture = SelectionContent.TryCapture(pictureData, true);
+        Assert.IsNotNull(picture);
         int clicks = 0, drops = 0, entries = 0, overs = 0, leaves = 0;
         DragDropEffects allowed = DragDropEffects.None;
         target.MouseDown += (_, _) => clicks++;
@@ -185,7 +198,12 @@ public sealed class SelectionDropTests
         target.DragLeave += (_, _) => leaves++;
         target.DragDrop += (_, e) =>
         {
-            received = e.Data?.GetData(DataFormats.UnicodeText) as string;
+            if (e.Data?.GetDataPresent(DataFormats.Bitmap, false) == true)
+            {
+                using var image = e.Data.GetData(DataFormats.Bitmap, false) as Bitmap;
+                pixel = image?.GetPixel(12, 17);
+            }
+            else received = e.Data?.GetData(DataFormats.UnicodeText) as string;
             drops++;
             e.Effect = DragDropEffects.Copy;
         };
@@ -213,8 +231,11 @@ public sealed class SelectionDropTests
             Assert.AreEqual(target.Handle, WindowFromPoint(location));
             Assert.AreEqual(MouseButtons.None, Control.MouseButtons);
             var foreground = GetForegroundWindow();
-            foreach (var (cancel, move) in new[] { (true, false), (false, false), (false, true) })
+            for (int iteration = 0; iteration < 10; iteration++)
             {
+                bool cancel = iteration % 4 == 0;
+                bool move = iteration % 3 == 2 || iteration == 9;
+                bool image = iteration == 9;
                 if (move)
                 {
                     Cursor.Position = blank.PointToScreen(new Point(40, 120));
@@ -224,9 +245,9 @@ public sealed class SelectionDropTests
                 int before = entries;
                 int previousDrops = drops;
                 var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-                current = SelectionDrop.TryStart(content, preview: !cancel, success => done.TrySetResult(success));
+                current = SelectionDrop.TryStart(image ? picture : content, preview: iteration % 4 != 3, success => done.TrySetResult(success));
                 Assert.IsNotNull(current);
-                string Details() => $"cancel={cancel}, move={move}, entered={entries - before}, overs={overs}, " +
+                string Details() => $"iteration={iteration}, cancel={cancel}, move={move}, entered={entries - before}, overs={overs}, " +
                     $"leaves={leaves}, drops={drops}, ready={current.Ready}, done={done.Task.IsCompleted}, " +
                     $"target={target.Handle}, hit={WindowFromPoint(Cursor.Position)}, pointer={Cursor.Position}, " +
                     $"foreground={GetForegroundWindow()}, {current.Diagnostics}";
@@ -253,6 +274,8 @@ public sealed class SelectionDropTests
                 Assert.AreEqual(location, Cursor.Position);
             }
             Assert.AreEqual(sample, received);
+            Assert.IsTrue(pixel.HasValue, "No bitmap was delivered.");
+            Assert.AreEqual(Color.OrangeRed.ToArgb(), pixel.Value.ToArgb());
         }
         finally
         {
