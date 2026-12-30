@@ -50,9 +50,20 @@ internal sealed class SelectionGhost : System.Windows.Forms.Form
         }
     }
 
+    private Rectangle bounds;
     internal void Follow(Point cursor)
     {
-        int offset = 16 * DeviceDpi / 96;
-        Location = new Point(cursor.X + offset, cursor.Y + offset);
+        if (!bounds.Contains(cursor)) bounds = Screen.FromPoint(cursor).Bounds;
+        Location = Place(cursor, bounds, Size, 16 * DeviceDpi / 96);
+    }
+
+    // Moving left onto another PC puts the pointer at its right edge.
+    // Keep the preview visible in both directions, including negative origins.
+    internal static Point Place(Point cursor, Rectangle screen, Size size, int gap)
+    {
+        int x = cursor.X + gap, y = cursor.Y + gap;
+        if (x + size.Width > screen.Right) x = cursor.X - gap - size.Width;
+        if (y + size.Height > screen.Bottom) y = cursor.Y - gap - size.Height;
+        return new Point(Math.Max(screen.Left, x), Math.Max(screen.Top, y));
     }
 }

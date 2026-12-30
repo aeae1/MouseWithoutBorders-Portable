@@ -1,4 +1,5 @@
 // Licensed under the MIT license.
+using System.Drawing;
 using System.Runtime.CompilerServices;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using MouseWithoutBorders.Core;
@@ -10,6 +11,22 @@ namespace MouseWithoutBorders.UnitTests.Core;
 public sealed class SelectionBridgeTests
 {
     private static LiteLink Stream() => (LiteLink)RuntimeHelpers.GetUninitializedObject(typeof(LiteLink));
+
+    [TestMethod]
+    public void GhostRemainsVisibleAtAllFourEdgesAndDoesNotCoverThePointer()
+    {
+        foreach (var screen in new[] { new Rectangle(0, 0, 1920, 1080), new Rectangle(-1280, -550, 1280, 800) })
+        foreach (int gap in new[] { 16, 24, 32 })
+        foreach (var size in new[] { new Size(194, 30), new Size(150, 100) })
+        foreach (int x in new[] { screen.Left, screen.Left + 237, screen.Right - 1 })
+        foreach (int y in new[] { screen.Top, screen.Top + 213, screen.Bottom - 1 })
+        {
+            var point = new Point(x, y);
+            var ghost = new Rectangle(SelectionGhost.Place(point, screen, size, gap), size);
+            Assert.IsTrue(screen.Contains(ghost));
+            Assert.IsFalse(ghost.Contains(point));
+        }
+    }
 
     [TestMethod]
     public void NoBroadcastThirdComputerOrStaleSocket()

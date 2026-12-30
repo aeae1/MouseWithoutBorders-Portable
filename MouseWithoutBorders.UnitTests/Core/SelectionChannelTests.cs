@@ -105,7 +105,7 @@ public sealed class SelectionChannelTests
         {
             var link = dest.Link;
             var channel = link.Selections;
-            using var menu = SelectionTrial.CreateMenu(SelectionBridge.ModeChanged);
+            using var menu = SelectionTrial.CreateMenu(SelectionBridge.Cancel);
             var options = menu.DropDownItems.OfType<ToolStripMenuItem>().ToArray();
             var before = options.Single(item => item.Checked);
             void ExpectAdvertisement(int expected)
