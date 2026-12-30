@@ -1,19 +1,18 @@
 {
-  "tag": "mwb-v1.4.3",
-  "title": "Mouse Without Borders Portable 1.4.3",
+  "tag": "mwb-v1.4.7",
+  "title": "Mouse Without Borders Portable 1.4.7",
   "prerelease": false,
-  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.3/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.3/MouseWithoutBorders.exe.sha256)\n\n**Update every PC together.** Finish transfers and exit MWB. Back up each PC’s own MouseWithoutBorders.prefs.json, then replace the EXE and leave that PC’s preferences in place. No new pairing is needed for an existing 1.4.2 layout.",
+  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.7/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.7/MouseWithoutBorders.exe.sha256)\n\nThis release reduces the brief pointer flash on the PC you leave when switching screens.",
   "changes": [
-    "Drag a PC tile to a new position, then click Apply. Clicking a tile no longer selects it or draws a blue box. Two clicks and keyboard shortcuts no longer swap computers.",
-    "Updated the layout hint and tooltip. Press Escape, right-click or release outside the layout to cancel a drag.",
-    "Cursor handoff is unchanged from 1.4.2."
+    "With **Hide mouse at screen edge** enabled, MWB now parks the pointer at the bottom center of the primary display. Most of a standard arrow sits below the visible screen while Windows hides it.",
+    "This is the G option from 1.4.6-rc.1, now automatic. The cursor test menu is gone. Mouse movement and switching timing remain the same as in 1.4.3."
   ],
   "testing": [
-    "Windows layout checks cover both row layouts, ordinary clicks, small movements, drag and drop, canceled drags, Remove and Undo."
+    "The Windows checks exercise circular movement in both directions, cursor hiding and release, and changes to the monitor layout.",
+    "Finish transfers and exit MWB on each PC. For a portable copy, replace only MouseWithoutBorders.exe and keep each PC’s own MouseWithoutBorders.prefs.json. Existing 1.4.x setups keep their pairing."
   ],
   "known_limitations": [
-    "The pointer may briefly flash at the top center of the screen you leave. This release contains no experimental cursor changes.",
-    "Use MWB on a trusted private network. A computer with the key can request to join an open slot.",
-    "The EXE is unsigned. Windows may show a SmartScreen warning. Protected UAC prompts and sign-in screens remain unsupported."
+    "If another monitor attached to the same PC extends below the primary screen, MWB keeps the previous top-center position. Custom pointers may still flash briefly.",
+    "Use MWB on a trusted private network. The EXE is unsigned. Protected UAC prompts and sign-in screens remain unsupported."
   ]
 }
