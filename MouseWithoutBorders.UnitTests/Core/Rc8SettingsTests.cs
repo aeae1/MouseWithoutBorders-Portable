@@ -687,6 +687,13 @@ public sealed class Rc8SettingsTests
                     slider.Value = slider.Maximum;
                     Assert.AreEqual((int)value.Maximum, ActiveValue());
                     Assert.AreEqual(value.Maximum, value.Value);
+                    if (i == 0 && preset == EdgeMode.Firm)
+                    {
+                        values[2].Value = 1;
+                        Assert.AreEqual(1, EdgeLab.Current.ResetMs);
+                        inspect(page, mode, "edge-lab-range");
+                        values[2].Value = EdgeProfile.Default(preset).ResetMs;
+                    }
                     value.Value = value.Minimum;
                     Assert.AreEqual((int)value.Minimum, ActiveValue());
                     Assert.AreEqual((int)value.Minimum, slider.Value);
@@ -819,7 +826,7 @@ public sealed class Rc8SettingsTests
                     Inspect(setup, Descendants(setup).Single(c => c.Name == "manualSetup"), "setup");
                     var discover = Descendants(setup).OfType<Button>().Single(b => b.Name == "visibilityAction");
                     StringAssert.Contains(discover.Text, "discoverable");
-                    Assert.IsTrue(TextRenderer.MeasureText(discover.Text, discover.Font).Width + 4 <= discover.Width,
+                    Assert.IsTrue(TextRenderer.MeasureText(discover.Text, discover.Font).Width + 18 <= discover.Width,
                         $"Discovery label is too wide at {scalePercent}%: {discover.Text} in {discover.Width} px");
                     if (scalePercent == 100)
                     {

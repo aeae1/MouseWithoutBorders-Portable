@@ -166,14 +166,17 @@ internal partial class FrmMatrix
                 if (!paintAttached) { sheet.Paint += PaintPanes; paintAttached = true; }
                 int height = sheet.ClientSize.Height;
                 int panelHeight = height * 42 / 100 - gap;
-                int split = left + Width * 30 / 100;
+                // Native buttons reserve space around the glyphs beyond the
+                // measured text. Keep the split fixed when the countdown starts.
+                int discoverWidth = Measure(DiscoverAction) + Math.Max(20, gap * 4);
+                int split = left + Math.Clamp(discoverWidth + 2 * gap, Width * 30 / 100, Width * 34 / 100);
                 identity = new Rectangle(left, gap, split - left + 1, panelHeight);
                 work = new Rectangle(split, gap, right - split, panelHeight);
                 int messageHeight = (line + 3) * 2;
                 notice = new Rectangle(left, height - messageHeight, Width, messageHeight);
                 identityColor = SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(239, 244, 242);
                 workColor = SystemColors.Window;
-                Discovery();
+                Discovery(discoverWidth);
                 if (View.Comparison != null) Comparison();
                 else if (View.ShowResults && !Draft.Leaving) Results();
                 else Manual();
@@ -199,10 +202,11 @@ internal partial class FrmMatrix
             }
         }
 
-        private void Discovery()
+        private const string DiscoverAction = "Make this PC discoverable";
+
+        private void Discovery(int discoverWidth)
         {
             bool visible = View.VisibleUntil > 0;
-            const string discover = "Make this PC discoverable";
             string find = View.Searching ? "Searching…" : View.ShowResults ? "Search again" : "Find PCs";
             void Visibility()
             {
@@ -217,10 +221,9 @@ internal partial class FrmMatrix
                 controller?.Find();
             }
             // Reserve the same space for both states so the buttons never jump.
-            int required = Measure(discover) + 8;
-            int inset = Math.Clamp((identity.Width - required) / 2, gap, 2 * gap);
+            int inset = Math.Clamp((identity.Width - discoverWidth) / 2, gap, 2 * gap);
             int x = identity.Left + inset, span = identity.Width - 2 * inset;
-            string show = visible ? "Hide this PC" : span >= required ? discover : "Make discoverable";
+            string show = visible ? "Hide this PC" : span >= discoverWidth ? DiscoverAction : "Make discoverable";
             int buttons = identity.Bottom - gap * 2 - Row * 2;
             int timer = buttons - line - gap;
             int title = identity.Top + Math.Max(1, (timer - identity.Top - line - nameFont.Height) / 2);
