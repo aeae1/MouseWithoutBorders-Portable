@@ -62,7 +62,7 @@ if ($RunTests) {
 
     $testProject = Join-Path $PSScriptRoot 'MouseWithoutBorders.UnitTests\MouseWithoutBorders.UnitTests.csproj'
     Write-Host 'Running the native selection drag preflight'
-    & $dotnet.Source test $testProject --no-build --no-restore -c $Configuration "-p:Platform=$Platform" -- --filter "FullyQualifiedName~SelectionDropTests"
+    & $dotnet.Source test $testProject --no-build --no-restore -c $Configuration "-p:Platform=$Platform" -- --filter "FullyQualifiedName~SelectionDropTests|FullyQualifiedName~SelectionChannelTests"
     if ($LASTEXITCODE -ne 0) { throw "Selection preflight failed (exit code $LASTEXITCODE)." }
     Write-Host 'Running unit tests'
     & $dotnet.Source test $testProject --no-build --no-restore -c $Configuration "-p:Platform=$Platform"

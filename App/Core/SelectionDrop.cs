@@ -16,6 +16,14 @@ internal sealed class SelectionDrop
     private static SelectionDrop active;
     private readonly Gesture gesture = new(Environment.TickCount64);
     private volatile Action signal;
+    private string trace = "";
+    [DllImport("user32.dll")] private static extern int GetMessagePos();
+    private void Trace(string phase, Point cursor)
+    {
+        int pos = GetMessagePos();
+        trace += $" {phase}({gesture.Status} @{cursor.X},{cursor.Y} msg={(short)pos},{(short)(pos >> 16)})";
+        if (trace.Length > 500) trace = trace[^500..];
+    }
     private volatile int queries, feedback, pulses, moves, failedPosts;
     private volatile string stage = "created";
     private volatile DragDropEffects lastEffect;
@@ -26,7 +34,7 @@ internal sealed class SelectionDrop
 
     internal bool Ready => gesture.Ready;
     internal string Diagnostics => $"stage={stage}, state={gesture.Status}, queries={queries}, feedback={feedback}, " +
-        $"effect={lastEffect}, pulses={pulses}, moves={moves}, failedPosts={failedPosts}, capture={lastCapture}, point={lastPoint}";
+        $"effect={lastEffect}, pulses={pulses}, moves={moves}, failedPosts={failedPosts}, capture={lastCapture}, point={lastPoint}, trace={trace}";
 
     internal static SelectionDrop TryStart(SelectionContent content, bool preview, Action<bool> finished)
     {
@@ -136,8 +144,10 @@ internal sealed class SelectionDrop
         {
             queries++;
             CheckInput();
+            lastCapture = GetCapture();
             Point cursor = default;
             if (!NativeMethods.GetCursorPos(ref cursor)) Cancel();
+            Trace("Q", cursor);
             e.Action = gesture.Query(e.EscapePressed, e.KeyState, cursor,
                 WindowFromPoint(cursor), Environment.TickCount64);
         };
@@ -149,50 +159,31 @@ internal sealed class SelectionDrop
             gesture.Arm();
             Point cursor = default;
             if (!NativeMethods.GetCursorPos(ref cursor)) Cancel();
+            Trace("F" + e.Effect, cursor);
             if (gesture.Released)
                 gesture.Feedback(e.Effect, cursor, WindowFromPoint(cursor), Environment.TickCount64);
             if (source.Visible) source.Follow(cursor);
         };
 
-        // DoDragDrop pumps window messages on this STA. While stationary a
-        // peer may release, disconnect or time out without any local input.
-        // Wake just this drag's modal loop, never inject into the desktop.
-        void ServiceState()
+        // A background OLE loop can filter its own window timers and has no
+        // physical press. Wake only our private window from outside that loop.
+        var handle = source.Handle;
+        uint threadId = NativeMethods.GetCurrentThreadId();
+        void PostState()
         {
-            pulses++;
             if (gesture.Committed) return;
-            CheckInput();
             gesture.Expire(Environment.TickCount64);
             Point cursor = default;
             if (!NativeMethods.GetCursorPos(ref cursor)) Cancel();
-            if (source.Visible && (gesture.Cancelled || gesture.Released)) source.Hide();
-            else if (source.Visible) source.Follow(cursor);
-            // On a background STA, a stationary cursor or a cursor outside
-            // our own window may never generate an initial mouse message.
-            Wake(source.Handle, cursor);
+            if (NativeMethods.GetWindowThreadProcessId(handle, out uint pid) == threadId && pid == Environment.ProcessId)
+                Wake(handle, cursor);
         }
-        using var pulse = new System.Windows.Forms.Timer { Interval = 20 };
-        pulse.Tick += (_, _) => ServiceState();
-        signal = () =>
-        {
-            try { source.BeginInvoke((Action)ServiceState); }
-            catch (InvalidOperationException) { /* OLE already returned. */ }
-        };
-        // Some system drag loops filter WM_TIMER. A private move lets this
-        // STA observe the initial pointer even before the next real motion.
-        IntPtr sourceWindow = source.Handle;
-        using var wake = new System.Threading.Timer(_ =>
-        {
-            Point cursor = default;
-            if (NativeMethods.GetCursorPos(ref cursor) &&
-                NativeMethods.GetWindowThreadProcessId(sourceWindow, out uint process) != 0 && process == Environment.ProcessId)
-                Wake(sourceWindow, cursor);
-        }, null, 30, 60);
-        pulse.Start();
+        signal = PostState;
+        using var wake = new System.Threading.Timer(_ => PostState(), null, 10, 16);
         stage = "OLE";
         DragDropEffects result = source.DoDragDrop(data, DragDropEffects.Copy);
         stage = "returned " + result;
-        pulse.Stop();
+        signal = null;
         return gesture.Committed && (result & DragDropEffects.Copy) != 0;
     }
 
@@ -200,11 +191,9 @@ internal sealed class SelectionDrop
 
     private void Wake(IntPtr source, Point cursor)
     {
-        IntPtr capture = GetCapture();
-        lastCapture = capture;
+        IntPtr capture = source;
         lastPoint = cursor;
-        if (capture == IntPtr.Zero || NativeMethods.GetWindowThreadProcessId(capture, out _) != NativeMethods.GetCurrentThreadId())
-            capture = source;
+        pulses++;
 
         if (gesture.Cancelled)
         {
