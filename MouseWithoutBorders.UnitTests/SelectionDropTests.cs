@@ -150,26 +150,20 @@ public sealed class SelectionDropTests
     {
         Application.OleRequired();
         var saved = Cursor.Position;
-        var screen = Screen.PrimaryScreen!.Bounds;
-        using var blank = new Window
+        // Keep both hit-test areas on the same visible top-level surface.
+        // Desktop fly-outs can cover a separate window near a screen edge.
+        using var host = new Window
         {
             FormBorderStyle = FormBorderStyle.None,
             ShowInTaskbar = false,
-            StartPosition = FormStartPosition.Manual,
+            StartPosition = FormStartPosition.CenterScreen,
             AutoScaleMode = AutoScaleMode.None,
-            Bounds = new Rectangle(screen.Left + 10, screen.Top + 100, 80, 250),
+            ClientSize = new Size(510, 250),
             TopMost = true,
         };
-        using var target = new Window
-        {
-            FormBorderStyle = FormBorderStyle.None,
-            ShowInTaskbar = false,
-            StartPosition = FormStartPosition.Manual,
-            AutoScaleMode = AutoScaleMode.None,
-            Bounds = new Rectangle(screen.Left + 100, screen.Top + 100, 350, 250),
-            TopMost = true,
-            AllowDrop = true,
-        };
+        using var blank = new Panel { Bounds = new Rectangle(0, 0, 160, 250) };
+        using var target = new Panel { Bounds = new Rectangle(160, 0, 350, 250), AllowDrop = true };
+        host.Controls.AddRange([blank, target]);
 
         const string sample = "A selection from another PC · 日本語";
         var data = new DataObject();
@@ -222,9 +216,8 @@ public sealed class SelectionDropTests
         SelectionDrop? current = null;
         try
         {
-            blank.Show();
-            target.Show();
-            target.Activate();
+            host.Show();
+            host.Activate();
             var location = target.PointToScreen(new Point(80, 120));
             Cursor.Position = location;
             Application.DoEvents();
@@ -238,9 +231,11 @@ public sealed class SelectionDropTests
                 bool image = iteration == 9;
                 if (move)
                 {
-                    Cursor.Position = blank.PointToScreen(new Point(40, 120));
-                    Application.DoEvents();
-                    Assert.AreEqual(blank.Handle, WindowFromPoint(Cursor.Position));
+                    var start = blank.PointToScreen(new Point(80, 120));
+                    Cursor.Position = start;
+                    PumpUntil(() => Cursor.Position == start && WindowFromPoint(start) == blank.Handle,
+                        "Non-droppable surface was obscured before starting a drag.",
+                        () => $"point={Cursor.Position}, expected={start}, blank={blank.Handle}, hit={WindowFromPoint(start)}");
                 }
                 int before = entries;
                 int previousDrops = drops;
