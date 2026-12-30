@@ -26,7 +26,15 @@ public sealed class ExplorerHandoffTests
     }
 
     [TestMethod]
-    public async Task RemoteTargetCapturesStationaryOleDragBeforeButtonRelease()
+    public Task RemoteTargetCapturesStationaryOleDragBeforeButtonRelease() => RunOnDesktop(false, false);
+
+    [TestMethod]
+    public Task LocalHelperCapturesTextAtTheParkedCursorWithoutDroppingIt() => RunOnDesktop(true, false);
+
+    [TestMethod]
+    public Task RemoteHelperCapturesTextAtTheSeamWithoutDroppingIt() => RunOnDesktop(true, true);
+
+    private static async Task RunOnDesktop(bool selection, bool returning)
     {
         if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
             Environment.GetEnvironmentVariable("MWB_EXPLORER_SMOKE") != "github-hosted" ||
@@ -36,7 +44,7 @@ public sealed class ExplorerHandoffTests
         var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var sta = new System.Threading.Thread(() =>
         {
-            try { RunDrag(); finished.SetResult(); }
+            try { RunDrag(selection, returning); finished.SetResult(); }
             catch (Exception error) { finished.SetException(error); }
         }) { IsBackground = true };
         sta.SetApartmentState(ApartmentState.STA);
@@ -44,19 +52,22 @@ public sealed class ExplorerHandoffTests
         await finished.Task.WaitAsync(TimeSpan.FromSeconds(15));
     }
 
-    private static void RunDrag()
+    private static void RunDrag(bool selection, bool returning)
     {
         Application.OleRequired();
         var screen = Screen.PrimaryScreen!.Bounds;
-        var edge = new Point(screen.Left, screen.Top + screen.Height / 2);
+        bool local = selection && !returning;
+        var edge = local ? new Point(screen.Left + screen.Width / 2, screen.Bottom - 1)
+            : new Point(screen.Left, screen.Top + screen.Height / 2);
         Window Surface(int offset) => new()
         {
             FormBorderStyle = FormBorderStyle.None, ShowInTaskbar = false,
             StartPosition = FormStartPosition.Manual, AutoScaleMode = AutoScaleMode.None,
-            Bounds = new Rectangle(edge.X + offset, edge.Y - 120, 240, 240)
+            TopMost = local,
+            Bounds = new Rectangle(edge.X + offset, local ? screen.Bottom - 240 : edge.Y - 120, 240, 240)
         };
 
-        using var source = Surface(250);
+        using var source = Surface(local ? -300 : 250);
         using var underneath = Surface(0);
         using var helper = Surface(0);
         using var reachedEdge = new ManualResetEventSlim();
@@ -80,7 +91,14 @@ public sealed class ExplorerHandoffTests
             Common.Is64bitOS = Environment.Is64BitProcess;
             var file = Path.Combine(directory.FullName, "sample.txt");
             File.WriteAllText(file, "Original");
-            var data = new DataObject(DataFormats.FileDrop, new[] { file });
+            const string text = "A short passage · 日本語";
+            var data = new DataObject();
+            if (selection)
+            {
+                data.SetData(DataFormats.UnicodeText, false, text);
+                data.SetData(DataFormats.Html, false, "<b>A short passage</b>");
+            }
+            else data.SetData(DataFormats.FileDrop, new[] { file });
             bool pressed = false, dropped = false;
             string[]? captured = null;
             source.MouseDown += (_, e) => pressed = e.Button == MouseButtons.Left;
@@ -91,7 +109,16 @@ public sealed class ExplorerHandoffTests
             helper.DragEnter += (_, e) =>
             {
                 e.Effect = DragDropEffects.None;
-                if (Drag.RemoteTicket(helper.Handle) != ticket) return;
+                if (Drag.RemoteTicket(helper.Handle) != (local ? 0 : ticket)) return;
+                if (selection)
+                {
+                    if (Drag.SelectionTicket(helper.Handle) != 37 || WindowFromPoint(Cursor.Position) != helper.Handle) return;
+                    var copy = SelectionContent.TryCapture(e.Data, false);
+                    if (copy == null || !Release()) return;
+                    var value = copy.CreateDataObject();
+                    captured = [(string)value.GetData(DataFormats.UnicodeText)!];
+                    return;
+                }
                 var paths = e.Data?.GetData(DataFormats.FileDrop) as string[];
                 if (Release()) captured = paths;
             };
@@ -100,7 +127,7 @@ public sealed class ExplorerHandoffTests
             underneath.Show();
             source.Show();
             source.Activate();
-            Cursor.Position = source.PointToScreen(new Point(120, 120));
+            Cursor.Position = source.PointToScreen(new Point(120, local ? 54 : 120));
             Application.DoEvents();
             Assert.AreEqual(source.Handle, WindowFromPoint(Cursor.Position));
             Assert.AreEqual(underneath.Handle, WindowFromPoint(edge));
@@ -128,6 +155,18 @@ public sealed class ExplorerHandoffTests
                         throw new InvalidOperationException($"OLE did not see the underlying target at {Cursor.Position}.");
                     System.Threading.Thread.Sleep(100);
                     Assert.AreEqual(edge, Cursor.Position);
+                    if (selection) Drag.SetSelectionTicket(target, 37);
+                    if (local)
+                    {
+                        const uint flags = 0x4000 | 0x0010;
+                        NativeMethods.SetWindowPos(target, NativeMethods.HWND_TOPMOST, 0, 0, 0, 0, flags | NativeMethods.SWP_SHOWWINDOW);
+                        for (int i = -10; i < 10 && Volatile.Read(ref held) != 0; ++i)
+                        {
+                            NativeMethods.SetWindowPos(target, NativeMethods.HWND_TOPMOST, edge.X - 100 + i, edge.Y - 100 + i, 200, 200, flags);
+                            System.Threading.Thread.Sleep(20);
+                        }
+                        return;
+                    }
                     Drag.SetRemoteTicket(target, ticket);
                     Drag.PositionRemoteTarget(target, edge, ticket, () => Volatile.Read(ref held) != 0);
                 }
@@ -148,13 +187,17 @@ public sealed class ExplorerHandoffTests
             Assert.IsFalse(dropped, "Releasing the drag dropped the file in the underlying window.");
             Assert.AreEqual(DragDropEffects.None, effect);
             Assert.IsNotNull(captured, "The overlay did not receive OLE DragEnter.");
-            CollectionAssert.AreEqual(new[] { file }, captured);
+            CollectionAssert.AreEqual(new[] { selection ? text : file }, captured);
             Assert.AreEqual("Original", File.ReadAllText(file));
         }
         finally
         {
             Release();
-            if (helper.IsHandleCreated) Drag.ForgetRemoteTarget(helper.Handle);
+            if (helper.IsHandleCreated)
+            {
+                Drag.ForgetRemoteTarget(helper.Handle);
+                Drag.SetSelectionTicket(helper.Handle, 0);
+            }
             Cursor.Position = original;
             Common.Is64bitOS = previousBitness;
             Common.PaintCount = previousPaintCount;
