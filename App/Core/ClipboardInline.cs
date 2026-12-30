@@ -22,7 +22,7 @@ internal sealed class ClipboardInline
 
     // An accidental corruption check for the body. Connection authentication
     // and encryption are the same as for the other input stream frames.
-    private static int Checksum(ReadOnlySpan<byte> bytes)
+    internal static int Checksum(ReadOnlySpan<byte> bytes)
     {
         Span<byte> hash = stackalloc byte[32];
         SHA256.HashData(bytes, hash);

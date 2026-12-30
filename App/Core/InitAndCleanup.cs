@@ -119,7 +119,11 @@ internal static class InitAndCleanup
         SystemEvents.SessionSwitch += (_, e) =>
         {
             if (e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.RemoteDisconnect
-                or SessionSwitchReason.ConsoleDisconnect) SetupController.Current?.EndInvitations();
+                or SessionSwitchReason.ConsoleDisconnect)
+            {
+                SelectionBridge.ModeChanged();
+                SetupController.Current?.EndInvitations();
+            }
         };
         Encryption.InitEncryption();
         CreateHelperThreads();
@@ -142,6 +146,7 @@ internal static class InitAndCleanup
 
         if (e.Mode is PowerModes.Resume or PowerModes.Suspend)
         {
+            SelectionBridge.ModeChanged();
             Logger.TelemetryLogTrace($"{nameof(SystemEvents_PowerModeChanged)}: {e.Mode}", SeverityLevel.Information);
             try
             {
@@ -194,6 +199,7 @@ internal static class InitAndCleanup
     {
         try
         {
+            SelectionBridge.ModeChanged();
             SetupController.Current?.Dispose();
             Common.SendByeBye();
 

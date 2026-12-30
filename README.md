@@ -26,6 +26,21 @@
 
 Copy a link on your desktop, slide the pointer over to your laptop, and paste it. Drag a folder back the same way. Each PC keeps its own screen and apps.
 
+## Selection drag experiment 1.4.8-rc.1
+
+[Separate test build for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/tag/mwb-v1.4.8-rc.1). The regular download above stays on stable 1.4.7. Exit MWB on both PCs. Start the test copy from a separate folder on each PC with a copy of its own preferences. Enable clipboard sharing and file transfers.
+
+Select a short passage in a browser. Press inside the selection and drag it onto an editable document on the other PC. Wait for the copy pointer before releasing. The target app decides what it accepts and can read the selection while you hover. Use trusted apps and nonsensitive samples.
+
+Right-click the tray icon and open **Selection drag test**. Each launch starts in **A**.
+
+- **A · Text with preview** copies plain Unicode text with a translucent preview.
+- **B · Text without preview** uses the same drop logic. The receiving PC controls the preview.
+- **C · Text and pictures with preview** accepts explicit bitmap or PNG data when both PCs use C. Many browser images expose only virtual files or links and will be skipped.
+- **Off · Files only** turns the experiment off on this PC.
+
+Only a direct crossing between the mouse PC and one peer is supported. Escape, right-click or crossing back cancels. Release before the receiving drag is ready also cancels. Selection drags do not paste, read URLs, or use the Windows clipboard. The encoded limit is 256 KiB. Pictures must also fit within 2048 pixels per side and 2,097,152 pixels total.
+
 ## Getting started
 
 ### Choose how to run it

@@ -188,6 +188,7 @@ internal static class Event
             ID previous = Common.DesMachineID;
             if (newDesMachineID != Common.MachineID) DragDrop.CancelPendingReturn();
             MachineStuff.newDesMachineID = newDesMachineID;
+            SelectionBridge.Cross(previous, newDesMachineID);
             MachineStuff.SwitchLocation.X = desMachineXY.X;
             MachineStuff.SwitchLocation.Y = desMachineXY.Y;
             MachineStuff.SwitchLocation.ResetCount();

@@ -16,6 +16,7 @@ internal sealed class LiteLink
     private readonly TcpSk tcp;
     private readonly InputQueue queue = new();
     private readonly HeldInput outgoing = new();
+    internal readonly SelectionChannel Selections;
     private readonly ClipboardInline inlineReader = new();
     private readonly ClipboardChannel channel = new();
     private readonly ClipboardProtocol protocol = new();
@@ -76,6 +77,7 @@ internal sealed class LiteLink
         this.owner = owner;
         this.tcp = tcp;
         Peer = (ID)tcp.MachineId;
+        Selections = new(this);
         ConnectedName = tcp.MachineName; // Socket cleanup can replace the name before Detach.
         Received = receivedWindow;
         Reconnects = reconnects;
@@ -130,6 +132,7 @@ internal sealed class LiteLink
     internal void Stop()
     {
         if (Interlocked.Exchange(ref stopped, 1) != 0) return;
+        SelectionBridge.Disconnect(this);
         queue.Stop();
         protocol.Stop();
         channel.Dispose();
@@ -172,6 +175,7 @@ internal sealed class LiteLink
     // Only authenticated control frames on this exact stream affect its health.
     internal void Control(DATA packet)
     {
+        if (Selections.Control(tcp, packet)) return;
         if (packet.Md.dwFlags == ClipboardInline.Tag) { inlineReader.Receive(tcp, this, packet); return; }
         if (packet.Src != Peer || packet.Des != Common.MachineID) return;
         var data = packet.Md;
@@ -269,6 +273,7 @@ internal sealed class LiteLink
         long now = Environment.TickCount64;
         if (packet.Type is PackageType.Mouse or PackageType.Keyboard &&
             packet.Des != Common.MachineID && packet.Des != ID.ALL) return;
+        SelectionBridge.RemoteInput(this, packet);
         if (packet.Type != PackageType.HideMouse) Received.Drag.Interrupt();
         bool followed = Received.Motion.Checkpoint(tcp, packet, now, out var position);
         if (packet.Type is PackageType.Mouse or PackageType.Keyboard)
@@ -315,6 +320,7 @@ internal sealed class LiteLink
         Interlocked.Increment(ref Received.UdpReceived);
         Interlocked.Exchange(ref Received.LastMotionReceived, Environment.TickCount64);
         LinkMetrics.Input(PackageType.Mouse);
+        SelectionBridge.Motion(this);
         Receiver.Deliver(new DATA { Type = PackageType.Mouse, Des = Common.MachineID, Src = Peer, Md = point }, tcp);
     }
 
@@ -340,9 +346,10 @@ internal sealed class LiteLink
                 if (latest != null && (now - latestAt >= 32 || now - lastCheckpoint >= 120 || !ready)) Checkpoint();
                 // Service the reliable input queue between every bounded slice.
                 // If it is busy, drain it before sending another clipboard slice.
-                if (!queue.Take(sending != null ? 0 : latest == null ? 100 : 25, out var item))
+                if (!queue.Take(sending != null || Selections.Sending ? 0 : latest == null ? 100 : 25, out var item))
                 {
-                    if (sending != null && Alive && !sending.SendNext(tcp, this)) sending = null;
+                    if (Selections.Sending && Alive) Selections.SendNext(tcp);
+                    else if (sending != null && Alive && !sending.SendNext(tcp, this)) sending = null;
                     Interlocked.Exchange(ref maxDelay, 0);
                     continue;
                 }
@@ -409,6 +416,7 @@ internal sealed class LiteLink
         owner.TcpSend(tcp, new DATA { Type = PackageType.Hi, Des = Peer,
             Md = new MOUSEDATA { dwFlags = Ping, X = token, Y = udpEnabled ? motion?.Port ?? 0 : 0,
                 WheelDelta = Clipboard.CanReceive ? ClipboardProtocol.Enabled : ClipboardProtocol.Disabled } });
+        if (Selections.Advertisement() is { } selection) owner.TcpSend(tcp, selection);
         // Same stream as Ping. Older versions ignore this optional capability.
         if (!advertisedOrder)
         {
@@ -501,6 +509,7 @@ internal sealed class LiteLink
         }
         // The last position precedes every click/key, even on total UDP loss.
         // A late datagram from the previous TCP epoch cannot move the cursor.
+        if (packet.Type == PackageType.Hi && packet.Md.dwFlags == SelectionChannel.Finish) Checkpoint();
         if (Barrier(packet.Type))
         {
             Checkpoint();

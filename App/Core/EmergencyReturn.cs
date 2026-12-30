@@ -31,6 +31,7 @@ internal static class EmergencyReturn
 
     internal static void Now()
     {
+        SelectionBridge.ModeChanged();
         ID previous = Common.DesMachineID, pending = MachineStuff.NewDesMachineID;
         ID local = Common.MachineID;
         // Change the hook's destination first. No DNS, UI invoke, socket or

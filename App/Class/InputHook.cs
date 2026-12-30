@@ -239,6 +239,7 @@ namespace MouseWithoutBorders.Class
                     if (nCode >= 0 && MouseEvent != null)
                     {
                         // A cancel click must not reach Explorer or the remote mouse stream.
+                        if (SelectionBridge.PhysicalMouse(wParam, (mouseHookStruct.Flags & 1) != 0)) return 1;
                         if (DragDrop.HandleCancelMouse(wParam)) return 1;
 
                         hookCallbackMouseData.dwFlags = wParam;
@@ -338,6 +339,7 @@ namespace MouseWithoutBorders.Class
             var keyboardHookStruct = LParamToKeyboardHookStruct(lParam);
             if (IsOwnInput(keyboardHookStruct.DwExtraInfo))
                 return NativeMethods.CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
+            if (keyboardHookStruct.VkCode == (int)VK.ESCAPE) SelectionBridge.ModeChanged();
             // A handled trigger belongs to this hook through its physical up,
             // even if the destination or shortcut preference has changed.
             if (shortcuts.Consume(keyboardHookStruct.VkCode, (keyboardHookStruct.Flags & (int)WM.LLKHF.UP) != 0))

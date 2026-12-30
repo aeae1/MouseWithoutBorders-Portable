@@ -40,6 +40,7 @@ internal partial class FrmScreen
         MainMenu.Items.Add(received);
 
         MainMenu.Items.Add(new ToolStripSeparator());
+        MainMenu.Items.Add(SelectionTrial.CreateMenu(SelectionBridge.ModeChanged));
         MainMenu.Items.Add(menuAbout);
         MainMenu.Items.Add(new ToolStripSeparator());
         MainMenu.Items.Add(menuExit);

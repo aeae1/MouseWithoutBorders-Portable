@@ -1,18 +1,22 @@
 {
-  "tag": "mwb-v1.4.7",
-  "title": "Mouse Without Borders Portable 1.4.7",
-  "prerelease": false,
-  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.7/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.7/MouseWithoutBorders.exe.sha256)\n\nThis release reduces the brief pointer flash on the PC you leave when switching screens.",
+  "tag": "mwb-v1.4.8-rc.1",
+  "title": "Mouse Without Borders Portable 1.4.8-rc.1 · Selection drag test",
+  "prerelease": true,
+  "summary": "[Download the experimental Windows x64 EXE](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.8-rc.1/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.8-rc.1/MouseWithoutBorders.exe.sha256)\n\nExit MWB on both PCs. Use a separate folder on each PC with a copy of that PC’s own MouseWithoutBorders.prefs.json. Enable clipboard sharing and file transfers. Right-click the tray icon and open **Selection drag test**. Each launch starts in A.",
   "changes": [
-    "With **Hide mouse at screen edge** enabled, MWB now parks the pointer at the bottom center of the primary display. Most of a standard arrow sits below the visible screen while Windows hides it.",
-    "This is the G option from 1.4.6-rc.1, now automatic. The cursor test menu is gone. Mouse movement and switching timing remain the same as in 1.4.3."
+    "**A · Text with preview** sends selected plain text with a translucent preview on the receiving PC.",
+    "**B · Text without preview** uses the same copy-only Windows drag. Choose A or B on the receiving PC to compare.",
+    "**C · Text and pictures with preview** accepts small bitmaps or PNG data. Choose C on both PCs. **Off** leaves file drags available.",
+    "The selection uses a separate in-memory transfer on the existing connection. No clipboard replacement, automatic paste, or URL retrieval. Includes the stable 1.4.7 cursor behavior."
   ],
   "testing": [
-    "The Windows checks exercise circular movement in both directions, cursor hiding and release, and changes to the monitor layout.",
-    "Finish transfers and exit MWB on each PC. For a portable copy, replace only MouseWithoutBorders.exe and keep each PC’s own MouseWithoutBorders.prefs.json. Existing 1.4.x setups keep their pairing."
+    "Select a short sentence in a browser. Drag from inside the selection into a blank Word document. Wait for copy feedback, then release. Try both directions and check that the source and clipboard are unchanged.",
+    "Try Escape, right-click, crossing back, early release, a window that rejects drops, and disconnecting mid-drag. Check the first normal click and an Explorer file drag afterward.",
+    "Use nonsensitive samples and trusted windows. Apps can inspect the selection while you hover. Exit the test build and run [stable 1.4.7](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/tag/mwb-v1.4.7) to revert."
   ],
   "known_limitations": [
-    "If another monitor attached to the same PC extends below the primary screen, MWB keeps the previous top-center position. Custom pointers may still flash briefly.",
-    "Use MWB on a trusted private network. The EXE is unsigned. Protected UAC prompts and sign-in screens remain unsupported."
+    "Only direct crossings between the PC with the physical mouse and one peer. The destination app must accept native copy drops. Early release cancels. Physical two-PC testing with Word is still needed.",
+    "Plain text only for selections. No HTML, links or virtual files. Browser pictures often use those formats and will be skipped. The encoded limit is 256 KiB, with at most 2048 pixels per side and 2,097,152 pixels per picture.",
+    "Unsigned experiment for trusted private networks. Use the same privilege level on both desktops. Protected prompts and sign-in screens are unsupported."
   ]
 }

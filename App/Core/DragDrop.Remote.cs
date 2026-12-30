@@ -82,6 +82,7 @@ internal sealed class RemoteDrag
                     // Only the live owner can replace the helper ticket. Never
                     // hold the peer gate across synchronous window positioning.
                     DragDrop.SetRemoteTicket(target, id);
+                    DragDrop.SetSelectionTicket(target, SelectionBridge.HelperToken((owner as TcpSk)?.Link, request));
                 }
                 DragDrop.PositionRemoteTarget(target, point, id, () => Volatile.Read(ref ticket) == id && press == Press);
                 if (Volatile.Read(ref ticket) != id) DragDrop.HideRemoteTarget(target, id);
@@ -175,6 +176,7 @@ internal static partial class DragDrop
         if (!LocalSelection.Valid(paths)) { RejectSelection(LocalSelection.RejectionReason(paths)); return; }
         try
         {
+            SelectionBridge.ModeChanged();
             int offer = QueuedFileTransfer.Offer(paths);
             lock (cancelSync)
             {

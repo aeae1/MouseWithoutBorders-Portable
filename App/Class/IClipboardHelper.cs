@@ -142,6 +142,7 @@ namespace MouseWithoutBorders
 
         void SendDragFiles(string[] fileNames);
         void CaptureRemoteDrag(int ticket, string[] paths);
+        void CaptureSelection(int ticket, int token, byte[] bytes);
 
         Task<ClipboardCaptureStart> StartCapture(uint sequence);
         Task<int> PrepareText(uint sequence);
@@ -184,6 +185,8 @@ namespace MouseWithoutBorders
                 }
             }
         }
+
+        public void CaptureSelection(int ticket, int token, byte[] bytes) => SelectionBridge.Capture(ticket, token, bytes);
 
         public void CaptureRemoteDrag(int ticket, string[] paths) => DragDrop.RemoteFiles(ticket, paths);
 

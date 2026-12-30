@@ -120,6 +120,24 @@ namespace MouseWithoutBorders
         private void FormHelper_DragEnter(object sender, DragEventArgs e)
         {
             int ticket = Core.DragDrop.RemoteTicket(Handle);
+            int selection = Core.DragDrop.SelectionTicket(Handle);
+            if (selection != 0 && e.Data != null && (e.AllowedEffect & DragDropEffects.Copy) != 0)
+            {
+                e.Effect = DragDropEffects.None;
+                try
+                {
+                    if (!e.Data.GetDataPresent(DataFormats.FileDrop, false))
+                    {
+                        var content = SelectionContent.TryCapture(e.Data, selection < 0);
+                        if (content != null)
+                        {
+                            remoteClipboardHelper.CaptureSelection(ticket, selection, content.Encode());
+                            return;
+                        }
+                    }
+                }
+                catch (Exception) { return; }
+            }
             if (ticket != 0)
             {
                 // Keep this target under the pointer until the native button is
@@ -607,9 +625,12 @@ namespace MouseWithoutBorders
                     break;
 
                 case SharedConst.END_REMOTE_DRAG:
-                    if (Core.DragDrop.RemoteTicket(Handle) == m.WParam.ToInt32() && m.WParam != IntPtr.Zero)
+                    if (Core.DragDrop.RemoteTicket(Handle) == m.WParam.ToInt32() &&
+                        (m.WParam != IntPtr.Zero || (m.LParam != IntPtr.Zero &&
+                         Core.DragDrop.SelectionTicket(Handle) == m.LParam.ToInt32())))
                     {
                         timerHelper.Stop();
+                        Core.DragDrop.SetSelectionTicket(Handle, 0);
                         Core.DragDrop.ForgetRemoteTarget(Handle);
                         Hide();
                     }

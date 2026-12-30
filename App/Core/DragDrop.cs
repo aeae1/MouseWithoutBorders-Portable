@@ -132,6 +132,7 @@ internal static partial class DragDrop
             if (h != IntPtr.Zero)
             {
                 ForgetRemoteTarget(h);
+                SetSelectionTicket(h, SelectionBridge.HelperToken());
                 _ = Interlocked.Exchange(ref dragDropStep05ExCalledByIpc, 0);
 
                 Common.MainForm.Hide();
@@ -196,6 +197,7 @@ internal static partial class DragDrop
         try
         {
             if (dragCancelledUntilPress) return;
+            SelectionBridge.ModeChanged();
             int offer = QueuedFileTransfer.Offer(paths);
             lock (cancelSync)
             {
@@ -412,6 +414,7 @@ internal static partial class DragDrop
         package.MachineName = Common.MachineName;
 
         MarkReturnProbe(package, Environment.TickCount64);
+        if (package.Machine4 == (ID)ReturnDragMarker) package.Machine2 = (ID)SelectionBridge.ProbeToken(package.Des);
         Common.SkSend(package, null, false);
     }
 
