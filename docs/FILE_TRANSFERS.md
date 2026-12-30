@@ -1,6 +1,6 @@
 # File transfers in Mouse Without Borders Portable
 
-Use version 1.2.5 or later on both PCs to keep Explorer file copies local. Turn on **Share Clipboard** and **Allow file transfers** under **Settings → Other Options** on each PC. Choose **File Transfers** in the tray or on any Settings tab to restore the window.
+Use version 1.2.5 or later on both PCs to keep Explorer file copies local. Turn on **Share copied text and pictures** and **Drag files and folders between PCs** under **Settings → Options** on each PC. Choose **File Transfers** in the tray or on any Settings tab to restore the window.
 
 Select one or more files or folders in Explorer, drag them across the screen edge and release them on the other PC. You can drag in either direction. Right-click during the drag to cancel.
 
@@ -26,7 +26,7 @@ If you still see a file stop at the border, check **Settings → About** on both
 
 ## Where files go
 
-Drag selected files or folders across the screen edge and release them over an open Explorer folder to copy there. Otherwise, MWB uses this PC's receiving-folder preference under Settings → Other Options. The initial destination is **Desktop / MouseWithoutBorders**. MWB checks the window where you released the mouse. If Explorer changed or more than one tab could be the target, choose the destination when prompted.
+Drag selected files or folders across the screen edge and release them over an open Explorer folder to copy there. Otherwise, MWB uses this PC's receiving-folder preference under Settings → Options. The initial destination is **Desktop / MouseWithoutBorders**. MWB checks the window where you released the mouse. If Explorer changed or more than one tab could be the target, choose the destination when prompted.
 
 MWB preserves the selected folder’s structure beneath the destination. If that name already exists, MWB creates a numbered copy and leaves the existing folder intact. Loose files follow the same separate-copy rule. Source files stay in place.
 
@@ -38,7 +38,7 @@ Select **Open** on a completed file to open the exact saved copy, including any 
 
 On the receiving PC, use **Open folder** beside the displayed path. MWB will try to select a single completed file, including a renamed copy. On the sender, **Open source folder** takes you to your local original. If a path is shortened, hover over it to see the whole path.
 
-**Open folder after receiving files** in **Settings → Other Options** is on by default. After a batch succeeds, MWB requests Explorer once for each distinct top-level destination. Nested subfolders do not each open a window. If Explorer already has that folder open, MWB requests that Windows restore it and bring it forward.
+**Open folder after receiving files** in **Settings → Options** is on by default. After a batch succeeds, MWB requests Explorer once for each distinct top-level destination. Nested subfolders do not each open a window. If Explorer already has that folder open, MWB requests that Windows restore it and bring it forward.
 
 The tray’s **Open last received folder** remembers the last successful destination. Clearing the last finished entry for that folder can remove the shortcut. **Undo clear** restores it unless a newer destination has taken its place.
 
@@ -125,7 +125,7 @@ You can hide File Transfers and reopen it from Settings or the tray without losi
 
 File Transfers briefly stays on top when it opens. A confirmation stays in front of the transfer window even after those two seconds pass. While you decide, new transfers can run in the background and automatic folder opening waits. Settings no longer stays above other apps.
 
-Minimize the window to keep copying. Closing unfinished work asks whether to cancel. If cleanup is waiting for a missing drive, you can close the window and check back later. Reconnect the drive to let cleanup finish. After local cleanup, a completed queue counts down for ten seconds. A fully cancelled queue also counts down. Click anywhere inside the window during that countdown to stop it for this window. Moving the pointer or clicking another window leaves it running. More work interrupts the timer. You can also close a finished window immediately. Turn off **Automatically close finished transfers** under **Other Options** to keep windows open on this PC. Errors remain visible either way.
+Minimize the window to keep copying. Closing unfinished work asks whether to cancel. If cleanup is waiting for a missing drive, you can close the window and check back later. Reconnect the drive to let cleanup finish. After local cleanup, a completed queue counts down for ten seconds. A fully cancelled queue also counts down. Click anywhere inside the window during that countdown to stop it for this window. Moving the pointer or clicking another window leaves it running. More work interrupts the timer. You can also close a finished window immediately. Turn off **Auto-close File Transfers window** under **Options** to keep windows open on this PC. Errors remain visible either way.
 
 ## Reporting a problem
 

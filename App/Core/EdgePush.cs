@@ -24,6 +24,13 @@ internal struct EdgePush
         return new Point(Decode(dx), Decode(dy));
     }
 
+    // A diagonal push can overshoot both axes. The handoff must still use
+    // a valid position on the display, including desktops with negative origins.
+    internal static Point OnScreen(MyRectangle bounds, int x, int y) =>
+        bounds.Right > bounds.Left && bounds.Bottom > bounds.Top
+            ? new Point(Math.Clamp(x, bounds.Left, bounds.Right - 1), Math.Clamp(y, bounds.Top, bounds.Bottom - 1))
+            : new Point(x, y);
+
     internal bool Allow(int setting, ID from, ID to, MyRectangle bounds, int x, int y, Point? motion, long now)
     {
         if (setting is not (1 or 2))

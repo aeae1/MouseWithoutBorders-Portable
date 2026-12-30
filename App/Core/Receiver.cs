@@ -159,6 +159,7 @@ internal static class Receiver
                             _ = NativeMethods.GetCursorPos(ref lastXY);
 
                             Point p = MachineStuff.MoveToMyNeighbourIfNeeded(lastXY.X, lastXY.Y, Common.MachineID);
+                            ID target = MachineStuff.newDesMachineIdEx;
 
                             // In relative mode only the receiver knows the real position.
                             // Keep its gesture under the existing per-peer input gate.
@@ -171,7 +172,7 @@ internal static class Receiver
                             else
                             {
                                 allowed = source != null && source.RelativePush.Allow(resistance, Common.MachineID,
-                                    MachineStuff.newDesMachineIdEx, MachineStuff.DesktopBounds, lastXY.X, lastXY.Y,
+                                    target, MachineStuff.DesktopBounds, lastXY.X, lastXY.Y,
                                     motion, Common.GetTick());
                             }
                             if (allowed)
@@ -181,11 +182,11 @@ internal static class Receiver
                                 Logger.LogDebug(string.Format(
                                     CultureInfo.CurrentCulture,
                                     "***** Controlled Machine: newDesMachineIdEx set = [{0}]. Mouse is now at ({1},{2})",
-                                    MachineStuff.newDesMachineIdEx,
+                                    target,
                                     lastXY.X,
                                     lastXY.Y));
 
-                                Common.SendNextMachine(package.Src, MachineStuff.newDesMachineIdEx, p);
+                                Common.SendNextMachine(package.Src, target, p);
                             }
                         }
                         else

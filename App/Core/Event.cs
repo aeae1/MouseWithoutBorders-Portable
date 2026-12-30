@@ -74,7 +74,12 @@ internal static class Event
 
             if (isEasyMouseEnabled && Common.Sk != null && (Common.DesMachineID == Common.MachineID || !Setting.Values.MoveMouseRelatively) && e.dwFlags == WM.WM_MOUSEMOVE)
             {
-                Point p = MachineStuff.MoveToMyNeighbourIfNeeded(e.X, e.Y, MachineStuff.desMachineID);
+                var origin = MachineStuff.desMachineID;
+                bool local = resistance != 0 && origin == Common.MachineID;
+                var bounds = local ? MachineStuff.DesktopBounds : MachineStuff.PrimaryScreenBounds;
+                Point contact = resistance == 0 ? new Point(e.X, e.Y) : EdgePush.OnScreen(bounds, e.X, e.Y);
+                Point p = MachineStuff.MoveToMyNeighbourIfNeeded(contact.X, contact.Y, origin);
+                ID target = MachineStuff.newDesMachineIdEx;
 
                 // Check if easy mouse switches are disabled when an application is running in fullscreen mode,
                 // if they are, check that there is no application running in fullscreen mode before switching.
@@ -82,9 +87,7 @@ internal static class Event
                 if (!allowed || resistance == 0) edgePush = default;
                 else
                 {
-                    bool local = MachineStuff.desMachineID == Common.MachineID;
-                    allowed = edgePush.Allow(resistance, MachineStuff.desMachineID, MachineStuff.newDesMachineIdEx,
-                        local ? MachineStuff.DesktopBounds : MachineStuff.PrimaryScreenBounds, e.X, e.Y,
+                    allowed = edgePush.Allow(resistance, origin, target, bounds, e.X, e.Y,
                         local ? null : EdgePush.DecodeMotion(dx, dy), Common.GetTick());
                 }
                 if (allowed)
@@ -92,14 +95,14 @@ internal static class Event
                     Logger.LogDebug(string.Format(
                         CultureInfo.CurrentCulture,
                         "***** Host Machine: newDesMachineIdEx set = [{0}]. Mouse is now at ({1},{2})",
-                        MachineStuff.newDesMachineIdEx,
-                        e.X,
-                        e.Y));
+                        target,
+                        contact.X,
+                        contact.Y));
 
-                    myLastX = e.X;
-                    myLastY = e.Y;
+                    myLastX = contact.X;
+                    myLastY = contact.Y;
 
-                    PrepareToSwitchToMachine(MachineStuff.newDesMachineIdEx, p);
+                    PrepareToSwitchToMachine(target, p);
                 }
             }
             else edgePush = default;

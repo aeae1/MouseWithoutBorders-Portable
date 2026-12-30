@@ -1,16 +1,103 @@
 // Licensed under the MIT license.
+using System.Diagnostics;
 using System.Drawing;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using MouseWithoutBorders.Class;
 using MouseWithoutBorders.Core;
 
 namespace MouseWithoutBorders.UnitTests.Core;
 
 [TestClass]
+[DoNotParallelize]
 public sealed class EdgePushTests
 {
     private static readonly MyRectangle Desktop = new() { Left = -1600, Top = -900, Right = 1920, Bottom = 1080 };
     private const ID Here = (ID)1, There = (ID)2;
+
+    [STATestMethod]
+    public void WindowsDeliversSustainedOutwardMotionAtAllFourEdges()
+    {
+        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
+            Environment.GetEnvironmentVariable("MWB_EXPLORER_SMOKE") != "github-hosted" ||
+            Process.GetCurrentProcess().SessionId != NativeMethods.WTSGetActiveConsoleSessionId())
+            Assert.Inconclusive("Requires the disposable Windows runner's active console.");
+
+        var original = Cursor.Position;
+        var screen = Screen.PrimaryScreen!.Bounds;
+        var bounds = new MyRectangle { Left = screen.Left, Top = screen.Top, Right = screen.Right, Bottom = screen.Bottom };
+        int handle = 0, samples = 0;
+        Point proposed = default;
+        var tag = new IntPtr(Random.Shared.Next(1, int.MaxValue));
+        // Capture only our tagged movement before clipping. Swallowing it
+        // keeps the pointer at the edge between consecutive reports.
+        NativeMethods.HookProc observe = (code, message, data) =>
+        {
+            if (code < 0 || message != WM.WM_MOUSEMOVE || Marshal.ReadIntPtr(data, 24) != tag)
+                return NativeMethods.CallNextHookEx(handle, code, message, data);
+            proposed = new Point(Marshal.ReadInt32(data), Marshal.ReadInt32(data, 4));
+            ++samples;
+            return 1;
+        };
+        static int Encode(int delta) => delta + (delta < 0 ? -Event.MOVE_MOUSE_RELATIVE : Event.MOVE_MOUSE_RELATIVE);
+
+        try
+        {
+            handle = NativeMethods.SetWindowsHookEx(WM.WH_MOUSE_LL, observe, NativeMethods.GetModuleHandle(null), 0);
+            Assert.AreNotEqual(0, handle);
+            foreach (var (dx, dy) in new[] { (-1, 0), (1, 0), (0, -1), (0, 1) })
+            {
+                var anchor = new Point(
+                    dx == 0 ? screen.Width / 2 : dx < 0 ? screen.Left : screen.Right - 1,
+                    dy == 0 ? screen.Height / 2 : dy < 0 ? screen.Top : screen.Bottom - 1);
+                Cursor.Position = anchor;
+                Application.DoEvents();
+                var local = new EdgePush();
+                var remote = new EdgePush();
+                Assert.IsFalse(local.Allow(2, Here, There, bounds, anchor.X, anchor.Y, null, 0));
+                Assert.IsFalse(remote.Allow(2, There, Here, bounds, anchor.X, anchor.Y, Point.Empty, 0));
+                int pushed = 0;
+                for (int tick = 1; tick <= 24 && pushed < 24; ++tick)
+                {
+                    int prior = samples;
+                    NativeMethods.INPUT64 input = default;
+                    input.mi.dwFlags = (int)NativeMethods.MOUSEEVENTF.MOVE;
+                    input.mi.dx = dx * 8;
+                    input.mi.dy = dy * 8;
+                    input.mi.dwExtraInfo = tag;
+                    Assert.AreEqual(1u, NativeMethods.SendInput64(1, ref input, Marshal.SizeOf<NativeMethods.INPUT64>()));
+                    Assert.IsTrue(SpinWait.SpinUntil(() => { Application.DoEvents(); return samples > prior; }, 1000));
+                    Assert.AreEqual(anchor, Cursor.Position);
+                    Assert.AreEqual(anchor, EdgePush.OnScreen(bounds, proposed.X, proposed.Y));
+                    int mx = proposed.X - anchor.X, my = proposed.Y - anchor.Y;
+                    int travel = mx * dx + my * dy;
+                    Assert.IsTrue(travel > 0, $"Lost outward movement at {anchor}, got {proposed}.");
+                    pushed += travel;
+                    var motion = EdgePush.DecodeMotion(Encode(mx), Encode(my));
+                    Assert.AreEqual(pushed >= 24, local.Allow(2, Here, There, bounds, proposed.X, proposed.Y, null, tick));
+                    Assert.AreEqual(pushed >= 24, remote.Allow(2, There, Here, bounds, anchor.X, anchor.Y, motion, tick));
+                }
+                Assert.IsTrue(pushed >= 24);
+            }
+        }
+        finally
+        {
+            if (handle != 0) NativeMethods.UnhookWindowsHookEx(handle);
+            GC.KeepAlive(observe);
+            Cursor.Position = original;
+        }
+    }
+
+    [TestMethod]
+    public void DiagonalOvershootNeverPutsAnEntryPointBeyondTheScreen()
+    {
+        Assert.AreEqual(new Point(-1600, -900), EdgePush.OnScreen(Desktop, -1999, -1001));
+        Assert.AreEqual(new Point(1919, 1079), EdgePush.OnScreen(Desktop, 2000, 1100));
+        Assert.AreEqual(new Point(1919, 42), EdgePush.OnScreen(Desktop, 2100, 42));
+        Assert.AreEqual(new Point(-75, -65), EdgePush.OnScreen(Desktop, -75, -65));
+    }
 
     [TestMethod]
     [DataRow(1, 8)]
