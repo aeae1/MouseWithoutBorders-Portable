@@ -344,9 +344,13 @@ internal partial class FrmMatrix
             y = top + row;
             clipboard.SetBounds(x, y, w, row);
             files.SetBounds(x, y + row, w, row);
-            folder.SetBounds(x, y + 2 * row, w, row);
-            int reset = Math.Min(w / 3, f * 4);
-            receivingFolderPath.SetBounds(x, y + 3 * row, w - reset - gap / 2, row);
+            // Leave the default folder readable even when scaled text is wider
+            // than usual. A custom path can still use the full folder tooltip.
+            int reset = Math.Min(w / 3, TextRenderer.MeasureText(resetReceivingFolder.Text, page.Font).Width + gap);
+            int room = TextRenderer.MeasureText(DefaultFolderLabel, page.Font).Width + f + reset + gap / 2;
+            int indent = Math.Clamp(col - room, 0, gutter);
+            folder.SetBounds(right + indent, y + 2 * row, col - indent, row);
+            receivingFolderPath.SetBounds(right + indent, y + 3 * row, col - indent - reset - gap / 2, row);
             resetReceivingFolder.SetBounds(x + w - reset, y + 3 * row, reset, row);
             openReceived.SetBounds(x, y + 4 * row + gap / 2, w, row);
             automaticTransferClose.SetBounds(x, y + 5 * row + gap / 2, w, row);
@@ -359,8 +363,8 @@ internal partial class FrmMatrix
             int buttons = Math.Max(row, f + gap);
             y = page.ClientSize.Height - buttons - gap;
             footer.SetBounds(inset, y - gap, width - 2 * inset, line);
-            int legendWidth = Math.Min(9 * f, width / 3);
-            int keyboardWidth = Math.Min(10 * f, width / 3);
+            int legendWidth = Math.Min(8 * f, width / 3);
+            int keyboardWidth = Math.Min(9 * f, width / 3);
             legend.SetBounds(inset, y, legendWidth, buttons);
             saves.SetBounds(inset + legendWidth, y, width - 2 * inset - legendWidth - keyboardWidth, buttons);
             shortcutButton.SetBounds(width - inset - keyboardWidth, y, keyboardWidth, buttons);
@@ -397,7 +401,7 @@ internal partial class FrmMatrix
             using var pen = new Pen(color, Math.Max(1, Font.Height / 10));
             e.Graphics.DrawLines(pen, new Point[] { new(x - gap, y - gap / 2), new(x, y + gap / 2 + 1), new(x + gap, y - gap / 2) });
             TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle(gap, 1, Math.Max(1, x - 3 * gap), rect.Height - 2), color,
-                TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.PathEllipsis);
+                TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.PathEllipsis | TextFormatFlags.EndEllipsis);
             if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(rect, -2, -2));
         }
     }

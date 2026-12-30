@@ -453,16 +453,21 @@ public sealed class Rc8SettingsTests
                 Application.DoEvents();
                 Assert.IsFalse(form.Setup.Draft.Dirty, "Local options must not stage a group edit.");
 
-                // Read the actual autosaved file without invoking Apply or forcing a save.
-                Assert.IsTrue(SpinWait.SpinUntil(() =>
-                {
-                    using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                    using var reader = new StreamReader(stream);
-                    var data = PortableSettingsStore.Parse(reader.ReadToEnd()).Properties;
-                    return data.ToggleEasyMouseShortcut.Code == 'C' && data.ReconnectShortcut.Code == 'A'
-                        && data.Switch2AllPCShortcut.Code == 'B' && data.KeyboardShortcutsEnabled && data.EmergencyReturnEnabled
-                        && data.HotKeySwitchMachine.Value == '1' && !data.DisableEasyMouseWhenForegroundWindowIsFullscreen;
-                }, TimeSpan.FromSeconds(3)), "Options did not persist before the window closed.");
+                // The background writer takes an exclusive lock. Wait for it to finish
+                // before opening its file, without calling Apply or triggering a save.
+                var pending = typeof(MouseWithoutBorders.Class.Settings)
+                    .GetField("_pendingDocument", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                Assert.IsTrue(SpinWait.SpinUntil(() => pending.GetValue(Setting.Values) == null, TimeSpan.FromSeconds(3)),
+                    "Autosave did not finish before the window closed.");
+                Assert.IsFalse(Setting.Values.SaveFailed);
+                var data = PortableSettingsStore.Read(path).Properties;
+                Assert.AreEqual((int)'C', (int)data.ToggleEasyMouseShortcut.Code);
+                Assert.AreEqual((int)'A', (int)data.ReconnectShortcut.Code);
+                Assert.AreEqual((int)'B', (int)data.Switch2AllPCShortcut.Code);
+                Assert.IsTrue(data.KeyboardShortcutsEnabled);
+                Assert.IsTrue(data.EmergencyReturnEnabled);
+                Assert.AreEqual((int)'1', (int)data.HotKeySwitchMachine.Value);
+                Assert.IsFalse(data.DisableEasyMouseWhenForegroundWindowIsFullscreen);
                 var loaded = new MouseWithoutBorders.Class.Settings(new SettingsUtils(path), false);
                 Assert.AreEqual(2, loaded.EdgeResistance);
                 form.Close();
@@ -569,7 +574,7 @@ public sealed class Rc8SettingsTests
             {
                 Common.MachineName = "DESKTOP";
                 var document = new MouseWithoutBordersSettings();
-                document.Properties.DefaultReceivingFolder = @"C:\Users\Sam\Desktop\MouseWithoutBorders";
+                if (scalePercent == 125) document.Properties.DefaultReceivingFolder = @"C:\Users\Sam\Desktop\MouseWithoutBorders";
                 document.Properties.MachineMatrixString = ["DESKTOP", "LAPTOP", "STUDIO", ""];
                 Setting.Values = Settings(document);
                 Setting.Values.Username = "ui-test";
