@@ -178,6 +178,16 @@ internal sealed class SelectionDrop
             try { source.BeginInvoke((Action)ServiceState); }
             catch (InvalidOperationException) { /* OLE already returned. */ }
         };
+        // Some system drag loops filter WM_TIMER. A private move lets this
+        // STA observe the initial pointer even before the next real motion.
+        IntPtr sourceWindow = source.Handle;
+        using var wake = new System.Threading.Timer(_ =>
+        {
+            Point cursor = default;
+            if (NativeMethods.GetCursorPos(ref cursor) &&
+                NativeMethods.GetWindowThreadProcessId(sourceWindow, out uint process) != 0 && process == Environment.ProcessId)
+                Wake(sourceWindow, cursor);
+        }, null, 30, 60);
         pulse.Start();
         stage = "OLE";
         DragDropEffects result = source.DoDragDrop(data, DragDropEffects.Copy);

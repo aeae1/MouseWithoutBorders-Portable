@@ -398,7 +398,7 @@ public sealed class SelectionChannelTests
             e.Effect = DragDropEffects.Copy;
         };
         void Dispatch() => Receiver.ProcessPackage(reader.Read(out _), dest, reader);
-        static void Pump(Func<bool> complete, string reason)
+        void Pump(Func<bool> complete, string reason)
         {
             var clock = Stopwatch.StartNew();
             while (clock.ElapsedMilliseconds < 5000)
@@ -407,7 +407,7 @@ public sealed class SelectionChannelTests
                 if (complete()) return;
                 System.Threading.Thread.Sleep(5);
             }
-            Assert.Fail(reason);
+            Assert.Fail(reason + $" entered={entered}, drops={drops.Count}, {((SelectionDrop?)active.GetValue(null))?.Diagnostics}");
         }
 
         try
