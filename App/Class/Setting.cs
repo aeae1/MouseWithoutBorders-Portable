@@ -62,12 +62,13 @@ namespace MouseWithoutBorders.Class
         // removable drive. Replace the entire read-only view after an edit.
         private sealed record InputFlags(bool MatrixOneRow, bool WrapMouse, int EasyMouse,
             bool BlockMouseAtScreenCorners, bool MoveMouseRelatively, bool KeyboardShortcutsEnabled,
-            bool DrawMouseCursor, bool DrawMouseEx, bool EmergencyReturnEnabled, bool LiteUdp, bool ShowBackgroundNotifications);
+            bool DrawMouseCursor, bool DrawMouseEx, bool EmergencyReturnEnabled, bool LiteUdp, bool ShowBackgroundNotifications, int EdgeResistance);
         private volatile InputFlags _input;
         private void PublishInputFlags() => _input = new(_properties.MatrixOneRow, _properties.WrapMouse,
             _properties.EasyMouse.Value, _properties.BlockMouseAtScreenCorners, _properties.MoveMouseRelatively,
             _properties.KeyboardShortcutsEnabled, _properties.DrawMouseCursor, _properties.DrawMouseEx,
-            _properties.EmergencyReturnEnabled, _properties.LiteUdp, _properties.ShowBackgroundNotifications);
+            _properties.EmergencyReturnEnabled, _properties.LiteUdp, _properties.ShowBackgroundNotifications,
+            _properties.EdgeResistance is 1 or 2 ? _properties.EdgeResistance : 0);
 
         private bool _writerRunning;
         internal volatile bool SaveFailed;
@@ -1023,6 +1024,24 @@ namespace MouseWithoutBorders.Class
                 try { SaveSettingsSynchronously(); }
                 catch { _properties.EmergencyReturnEnabled = previous; throw; }
                 PublishInputFlags();
+            }
+        }
+
+        internal int EdgeResistance
+        {
+            get => _input.EdgeResistance;
+            set
+            {
+                if (value is < 0 or > 2) throw new ArgumentOutOfRangeException(nameof(value));
+                lock (_loadingSettingsLock)
+                {
+                    int previous = _properties.EdgeResistance;
+                    if (value == previous) return;
+                    _properties.EdgeResistance = value;
+                    try { SaveSettingsSynchronously(); }
+                    catch { _properties.EdgeResistance = previous; throw; }
+                    PublishInputFlags();
+                }
             }
         }
 

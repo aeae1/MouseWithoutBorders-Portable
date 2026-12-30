@@ -158,6 +158,7 @@ internal sealed class PacketWindow
     // Each PC can select a different primary socket for this peer.
     internal long UdpSent, UdpReceived;
     internal readonly MotionOrder Motion = new();
+    internal EdgePush RelativePush;
     internal readonly QueuePeaks DragDelivery = new();
     internal long DragCombined;
     internal MOUSEDATA? LastDragPosition;

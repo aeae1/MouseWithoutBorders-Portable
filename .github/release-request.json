@@ -1,18 +1,21 @@
 {
-  "tag": "mwb-v1.4.7",
-  "title": "Mouse Without Borders Portable 1.4.7",
+  "tag": "mwb-v1.4.9",
+  "title": "Mouse Without Borders Portable 1.4.9",
   "prerelease": false,
-  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.7/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.7/MouseWithoutBorders.exe.sha256)\n\nThis release reduces the brief pointer flash on the PC you leave when switching screens.",
+  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.9/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.9/MouseWithoutBorders.exe.sha256)\n\nFind this PC at a glance and choose how easily your pointer moves to the next screen.",
   "changes": [
-    "With **Hide mouse at screen edge** enabled, MWB now parks the pointer at the bottom center of the primary display. Most of a standard arrow sits below the visible screen while Windows hides it.",
-    "This is the G option from 1.4.6-rc.1, now automatic. The cursor test menu is gone. Mouse movement and switching timing remain the same as in 1.4.3."
+    "**Machine Setup** marks this PC with a jade name bar and a soft glow that follows its monitor while you rearrange the layout.",
+    "**Options** keeps mouse, clipboard, file transfer and background settings on one page. Filled gray circles mean on by default, hollow circles mean off. Hover for details.",
+    "**Edge resistance** defaults to **None**. Select **Light push** or **Firm push** to require extra outward movement. You can also change whether full-screen apps block switching.",
+    "Open **Keyboard shortcuts** to assign keys and see conflicts. **Return to this PC** stays available independently.",
+    "Use Ctrl+C and Ctrl+V for text and pictures. Drag files and folders as usual. The selection drag experiment is excluded."
   ],
   "testing": [
-    "The Windows checks exercise circular movement in both directions, cursor hiding and release, and changes to the monitor layout.",
+    "Windows checks cover edge gestures, settings persistence, display scaling, dragging PC tiles, startup and clipboard helper recovery.",
     "Finish transfers and exit MWB on each PC. For a portable copy, replace only MouseWithoutBorders.exe and keep each PC’s own MouseWithoutBorders.prefs.json. Existing 1.4.x setups keep their pairing."
   ],
   "known_limitations": [
-    "If another monitor attached to the same PC extends below the primary screen, MWB keeps the previous top-center position. Custom pointers may still flash briefly.",
+    "Relative mouse movement uses the receiving PC’s edge resistance when you leave that screen. Set both PCs alike for consistent behavior.",
     "Use MWB on a trusted private network. The EXE is unsigned. Protected UAC prompts and sign-in screens remain unsupported."
   ]
 }

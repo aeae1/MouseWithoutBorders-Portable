@@ -357,6 +357,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         // Portable transfer preferences. Missing fields in older documents retain these defaults.
         public string DefaultReceivingFolder { get; set; } = string.Empty;
         public bool LiteUdp { get; set; } = true;
+        public int EdgeResistance { get; set; }
         public bool EmergencyReturnEnabled { get; set; }
         public bool ShowBackgroundNotifications { get; set; }
         public bool AutoCloseTransferWindow { get; set; } = true;

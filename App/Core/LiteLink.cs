@@ -136,6 +136,7 @@ internal sealed class LiteLink
         owner.Hub.Detach(this);
         lock (Received.Gate)
         {
+            Received.RelativePush = default;
             if (Received.Held.OwnedBy(tcp)) Release();
             Received.Drag.Disconnect(tcp);
         }
@@ -162,6 +163,7 @@ internal sealed class LiteLink
     private void Release()
     {
         Received.LastDragPosition = null;
+        Received.RelativePush = default;
         try
         {
             Received.Held.Release(InputSimulation.SendKey, releaseMouse);

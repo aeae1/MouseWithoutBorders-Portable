@@ -15,6 +15,11 @@ internal partial class FrmMatrix
 {
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        if (keyData == Keys.Escape && shortcutsPage?.Visible == true && !shortcutChoices.Any(c => c.DroppedDown))
+        {
+            ShowShortcutPage(false);
+            return true;
+        }
         // The drag surface never takes focus. Escape cancels capture before
         // the page can undo an earlier edit or close the dialog.
         if ((keyData & Keys.KeyCode) == Keys.Escape && matrixSurface?.FinishDrag(false) == true) return true;

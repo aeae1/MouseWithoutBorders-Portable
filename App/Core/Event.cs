@@ -55,6 +55,7 @@ internal static class Event
     }
 
     private static Point actualLastPos;
+    [ThreadStatic] private static EdgePush edgePush;
 #pragma warning disable SA1307 // Accessible fields should begin with upper-case names
     internal static int myLastX;
     internal static int myLastY;
@@ -69,6 +70,7 @@ internal static class Event
 
             // Check if easy mouse setting is enabled.
             bool isEasyMouseEnabled = IsSwitchingByMouseEnabled();
+            int resistance = Setting.Values.EdgeResistance;
 
             if (isEasyMouseEnabled && Common.Sk != null && (Common.DesMachineID == Common.MachineID || !Setting.Values.MoveMouseRelatively) && e.dwFlags == WM.WM_MOUSEMOVE)
             {
@@ -76,7 +78,16 @@ internal static class Event
 
                 // Check if easy mouse switches are disabled when an application is running in fullscreen mode,
                 // if they are, check that there is no application running in fullscreen mode before switching.
-                if (!p.IsEmpty && Common.IsEasyMouseSwitchAllowed())
+                bool allowed = !p.IsEmpty && Common.IsEasyMouseSwitchAllowed();
+                if (!allowed || resistance == 0) edgePush = default;
+                else
+                {
+                    bool local = MachineStuff.desMachineID == Common.MachineID;
+                    allowed = edgePush.Allow(resistance, MachineStuff.desMachineID, MachineStuff.newDesMachineIdEx,
+                        local ? MachineStuff.DesktopBounds : MachineStuff.PrimaryScreenBounds, e.X, e.Y,
+                        local ? null : EdgePush.DecodeMotion(dx, dy), Common.GetTick());
+                }
+                if (allowed)
                 {
                     Logger.LogDebug(string.Format(
                         CultureInfo.CurrentCulture,
@@ -91,6 +102,7 @@ internal static class Event
                     PrepareToSwitchToMachine(MachineStuff.newDesMachineIdEx, p);
                 }
             }
+            else edgePush = default;
 
             if (MachineStuff.desMachineID != Common.MachineID && MachineStuff.SwitchLocation.Count <= 0)
             {
@@ -109,6 +121,13 @@ internal static class Event
                 {
                     MousePackage.Md.X = (e.X - MachineStuff.primaryScreenBounds.Left) * 65535 / Common.screenWidth;
                     MousePackage.Md.Y = (e.Y - MachineStuff.primaryScreenBounds.Top) * 65535 / Common.screenHeight;
+                    if (resistance != 0)
+                    {
+                        // Resistance can hold the virtual pointer at an edge.
+                        // Keep that position inside the absolute packet range.
+                        MousePackage.Md.X = Math.Clamp(MousePackage.Md.X, 0, 65535);
+                        MousePackage.Md.Y = Math.Clamp(MousePackage.Md.Y, 0, 65535);
+                    }
                 }
 
                 if (firstRemoteEvent && InitialPosition(MousePackage) is { } position)

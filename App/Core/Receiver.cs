@@ -147,18 +147,34 @@ internal static class Receiver
 
                     if (DragDrop.HandleCancelMouse(package.Md.dwFlags)) return;
 
-                    if (Math.Abs((long)package.Md.X) >= Event.MOVE_MOUSE_RELATIVE && Math.Abs((long)package.Md.Y) >= Event.MOVE_MOUSE_RELATIVE)
+                    bool relative = Math.Abs((long)package.Md.X) >= Event.MOVE_MOUSE_RELATIVE && Math.Abs((long)package.Md.Y) >= Event.MOVE_MOUSE_RELATIVE;
+                    var source = tcp?.Link?.Received;
+                    if (source != null && (!relative || package.Md.dwFlags != WM.WM_MOUSEMOVE)) source.RelativePush = default;
+                    if (relative)
                     {
                         if (package.Md.dwFlags == WM.WM_MOUSEMOVE)
                         {
-                            InputSimulation.MoveMouseRelative(
-                                package.Md.X < 0 ? package.Md.X + Event.MOVE_MOUSE_RELATIVE : package.Md.X - Event.MOVE_MOUSE_RELATIVE,
-                                package.Md.Y < 0 ? package.Md.Y + Event.MOVE_MOUSE_RELATIVE : package.Md.Y - Event.MOVE_MOUSE_RELATIVE);
+                            var motion = EdgePush.DecodeMotion(package.Md.X, package.Md.Y);
+                            InputSimulation.MoveMouseRelative(motion.X, motion.Y);
                             _ = NativeMethods.GetCursorPos(ref lastXY);
 
                             Point p = MachineStuff.MoveToMyNeighbourIfNeeded(lastXY.X, lastXY.Y, Common.MachineID);
 
-                            if (!p.IsEmpty)
+                            // In relative mode only the receiver knows the real position.
+                            // Keep its gesture under the existing per-peer input gate.
+                            int resistance = Setting.Values.EdgeResistance;
+                            bool allowed = !p.IsEmpty;
+                            if (!allowed || resistance == 0)
+                            {
+                                if (source != null) source.RelativePush = default;
+                            }
+                            else
+                            {
+                                allowed = source != null && source.RelativePush.Allow(resistance, Common.MachineID,
+                                    MachineStuff.newDesMachineIdEx, MachineStuff.DesktopBounds, lastXY.X, lastXY.Y,
+                                    motion, Common.GetTick());
+                            }
+                            if (allowed)
                             {
                                 Clipboard.HasSwitchedMachineSinceLastCopy = true;
 

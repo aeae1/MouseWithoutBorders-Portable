@@ -173,7 +173,7 @@ public sealed class Rc8SettingsTests
                 using var host = new System.Windows.Forms.Form { ClientSize = settings.ClientSize };
                 tabs.Dock = DockStyle.Fill;
                 host.Controls.Add(tabs); host.Show();
-                var other = tabs.TabPages.Cast<TabPage>().Single(t => t.Text == "Other Options");
+                var other = tabs.TabPages.Cast<TabPage>().Single(t => t.Text == "Options");
                 tabs.SelectedTab = other;
                 Application.DoEvents();
                 var controls = Descendants(tabs).ToArray();
@@ -194,23 +194,27 @@ public sealed class Rc8SettingsTests
                 background.Checked = false;
                 Assert.IsFalse(Setting.Values.ShowClipNetStatus);
                 var automatic = Descendants(other).OfType<CheckBox>().Single(c => c.Name == "automaticUdp");
-                var relative = controls.Single(c => c.Name == "checkBoxMouseMoveRelatively");
+                var relative = controls.OfType<CheckBox>().Single(c => c.Name == "checkBoxMouseMoveRelatively");
                 Assert.AreSame(relative.Parent, automatic.Parent);
                 Assert.IsTrue(automatic.Top >= relative.Bottom && automatic.Visible);
-                StringAssert.Contains(RequiredTip(automatic), "Clicks, drags");
-                Assert.IsTrue(automatic.Checked);
+                StringAssert.Contains(RequiredTip(automatic), "TCP");
+                Assert.IsTrue(automatic.Checked && automatic.Enabled);
+                relative.Checked = true;
+                Assert.IsFalse(automatic.Enabled);
+                Assert.IsTrue(automatic.Checked && Setting.Values.LiteUdp, "Relative movement must preserve the UDP preference.");
+                relative.Checked = false;
+                Assert.IsTrue(automatic.Enabled && automatic.Checked);
                 automatic.Checked = false;
                 Assert.IsFalse(Setting.Values.LiteUdp);
                 automatic.Checked = true;
                 Assert.IsTrue(Setting.Values.LiteUdp);
-                Assert.IsFalse(other.VerticalScroll.Visible, "Other Options should fit the original window at the normal font size. "
+                Assert.IsFalse(other.VerticalScroll.Visible, "Options should fit the original window at the normal font size. "
                     + $"Client: {other.ClientSize}; content: {other.DisplayRectangle}. "
                     + string.Join("; ", Descendants(other).Where(c => c.Visible).Select(c => $"{c.GetType().Name}/{c.Name}: {c.Bounds}")));
                 Assert.IsFalse(Descendants(other).Any(c => c.Visible && c.Text.Contains("Default:")), "Defaults belong in tooltips, not visible option rows.");
-                var divider = controls.OfType<Panel>().Single(c => c.Name == "keyboardShortcutDivider");
-                var shortcuts = controls.Single(c => c.Name == "checkBoxEnableKeyboardShortcuts").Parent!;
-                Assert.IsTrue(divider.Visible && divider.Height >= 2);
-                Assert.IsTrue(divider.Bottom <= shortcuts.Top, "The divider must separate options from shortcuts.");
+                Assert.IsTrue(controls.Single(c => c.Name == "defaultLegend").Visible);
+                Assert.IsTrue(controls.Single(c => c.Name == "keyboardShortcutsButton").Visible);
+                Assert.IsFalse(controls.Single(c => c.Name == "checkBoxEnableKeyboardShortcuts").Visible);
                 var twoRows = controls.Single(c => c.Name == "checkBoxTwoRow");
                 Assert.AreEqual("Two rows", twoRows.Text);
                 Assert.IsFalse(RequiredTip(twoRows).Contains("Default", StringComparison.OrdinalIgnoreCase));
@@ -246,8 +250,8 @@ public sealed class Rc8SettingsTests
                 Assert.IsFalse(transfer.Checked); Assert.IsFalse(Setting.Values.TransferFile);
                 transfer.Checked = true; share.Checked = false;
                 Assert.IsTrue(Setting.Values.TransferFile); Assert.IsFalse(transfer.Enabled);
-                StringAssert.Contains(RequiredTip(transfer), "Drag files and folders between PCs");
-                Assert.IsTrue(RequiredTip(transfer).Contains("Requires Share Clipboard"));
+                StringAssert.Contains(RequiredTip(transfer), "Drag files and folders");
+                Assert.IsTrue(RequiredTip(transfer).Contains("clipboard sharing", StringComparison.OrdinalIgnoreCase));
                 Assert.IsTrue(RequiredTip(transfer).Contains("Default: On"));
                 // A disabled checkbox's parent must still expose its hover help.
                 var hover = new MouseEventArgs(MouseButtons.None, 0, transfer.Left + 5, transfer.Top + 5, 0);
@@ -259,6 +263,18 @@ public sealed class Rc8SettingsTests
                 Assert.IsTrue(tabs.TabPages.Cast<TabPage>().Any(t => t.Text == "Installation"));
                 var open = Descendants(other).OfType<CheckBox>().Single(c => c.Name == "openReceivedFolder");
                 Assert.IsTrue(open.Visible && open.Enabled && open.Checked);
+                var close = controls.OfType<CheckBox>().Single(c => c.Name == "automaticTransferClose");
+                Assert.AreEqual("Auto-close File Transfers window", close.Text);
+                StringAssert.Contains(RequiredTip(close), "10 seconds");
+                close.Checked = false;
+                Assert.IsFalse(PortableSettingsStore.Read(path).Properties.AutoCloseTransferWindow);
+                transfer.Checked = false;
+                foreach (string name in new[] { "automaticTransferClose", "openReceivedFolder", "resetReceivingFolder", "receivingFolderPath" })
+                    Assert.IsFalse(controls.Single(c => c.Name == name).Enabled, name);
+                transfer.Checked = true;
+                Assert.IsTrue(close.Enabled && open.Enabled && open.Checked);
+                Assert.IsFalse(close.Checked, "Turning transfers back on must keep auto-close off.");
+                close.Checked = true;
                 StringAssert.Contains(RequiredTip(open), "Default: On");
                 open.Checked = false;
                 Assert.IsFalse(PortableSettingsStore.Read(path).Properties.OpenReceivedFolder);
@@ -268,7 +284,7 @@ public sealed class Rc8SettingsTests
                 Assert.IsTrue(escape.Visible && escape.Enabled);
                 Assert.AreEqual("Return to this PC (Ctrl+Alt+Home)", escape.Text);
                 StringAssert.Contains(RequiredTip(escape), "on this keyboard");
-                StringAssert.Contains(RequiredTip(escape), "other keyboard shortcuts are off");
+                Assert.IsTrue(RequiredTip(escape).Contains("shortcuts", StringComparison.OrdinalIgnoreCase));
                 StringAssert.Contains(RequiredTip(escape), "Default: Off");
                 Assert.IsFalse(escape.Checked);
                 escape.Checked = true;
@@ -309,6 +325,149 @@ public sealed class Rc8SettingsTests
                 Setting.Values.SaveSettingsSynchronously(); host.Close();
             }
             finally { Setting.Values = original; Common.MachineName = originalName; }
+        });
+    }
+
+    private static void CheckOptionsPage(TabPage page, string button)
+    {
+        Assert.IsFalse(page.VerticalScroll.Visible || page.HorizontalScroll.Visible,
+            $"{button} should fit at {page.ClientSize}.");
+        var controls = Descendants(page).Where(c => c.Visible && c is Button or CheckBox or ComboBox).ToArray();
+        Assert.IsTrue(controls.Any(c => c.Name == button && c.Enabled));
+        foreach (var c in controls)
+        {
+            var bounds = page.RectangleToClient(c.Parent!.RectangleToScreen(c.Bounds));
+            Assert.IsTrue(bounds.Width > 0 && bounds.Height > 0 && page.ClientRectangle.Contains(bounds),
+                $"{c.Name} clipped at {bounds} in {page.ClientRectangle}.");
+            var center = new Point(c.Left + c.Width / 2, c.Top + c.Height / 2);
+            Assert.AreSame(c, c.Parent.GetChildAtPoint(center, GetChildAtPointSkip.Invisible),
+                $"{c.Name} is covered by another control.");
+        }
+    }
+
+    [TestMethod]
+    public async Task OptionsRetainIndependentHomeKeyEdgeAndShortcutChoices()
+    {
+        await OnSta(() =>
+        {
+            var original = Setting.Values;
+            string machine = Common.MachineName;
+            try
+            {
+                var document = new MouseWithoutBordersSettings();
+                document.Properties.DefaultReceivingFolder = folder;
+                Setting.Values = Settings(document);
+                Common.MachineName = "LOCAL-PC";
+                Setting.Values.Username = "options-test";
+                using var form = new SettingsWindowWithoutNetworkTimer();
+                form.Show();
+                var tabs = form.Controls.OfType<TabControl>().Single();
+                var page = tabs.TabPages.Cast<TabPage>().Single(t => t.Text == "Options");
+                tabs.SelectedTab = page;
+                Application.DoEvents();
+                T Find<T>(string name) where T : Control => Descendants(page).OfType<T>().Single(c => c.Name == name);
+                var tips = (ToolTip)typeof(FrmMatrix).GetField("toolTip", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
+                void CheckDefaults()
+                {
+                    foreach (var control in Descendants(page).Where(c => c.Visible && c is CheckBox or ComboBox))
+                    {
+                        string expected = control is CheckBox box ? (box.Checked ? "On" : "Off") : control.Text;
+                        StringAssert.Contains(tips.GetToolTip(control) ?? "", "Default: " + expected, control.Name);
+                    }
+                }
+                CheckDefaults();
+                var pathButton = Find<Button>("receivingFolderPath");
+                var reset = Find<Button>("resetReceivingFolder");
+                Assert.IsTrue(pathButton.Enabled && reset.Enabled);
+                StringAssert.Contains(tips.GetToolTip(pathButton) ?? "", "Default: ");
+                reset.PerformClick();
+                Assert.AreEqual("", PortableSettingsStore.Read(path).Properties.DefaultReceivingFolder);
+
+                var mode = Find<ComboBox>("comboBoxEasyMouseOption");
+                var push = Find<ComboBox>("edgeResistance");
+                var full = Find<CheckBox>("stayFullscreen");
+                var home = Find<CheckBox>("emergencyReturn");
+                Assert.AreEqual("Always", mode.Text);
+                CollectionAssert.AreEqual(new[] { "None", "Light push", "Firm push" }, push.Items.Cast<string>().ToArray());
+                Assert.AreEqual("None", push.Text);
+                push.SelectedIndex = 1;
+                Assert.AreEqual(1, Setting.Values.EdgeResistance);
+                push.SelectedIndex = 2;
+                Assert.AreEqual(2, Setting.Values.EdgeResistance);
+                StringAssert.Contains(tips.GetToolTip(push) ?? "", "Default: None");
+                full.Checked = false;
+                Assert.IsFalse(Setting.Values.DisableEasyMouseWhenForegroundWindowIsFullscreen);
+                mode.SelectedItem = "Off";
+                Assert.AreEqual((int)EasyMouseOption.Disable, Setting.Values.EasyMouse);
+                Assert.IsFalse(push.Enabled || full.Enabled || Find<CheckBox>("checkBoxCircle").Enabled
+                    || Find<CheckBox>("checkBoxBlockMouseAtCorners").Enabled);
+                Assert.IsTrue(home.Enabled);
+                home.Checked = true;
+                mode.SelectedItem = "Hold Shift";
+                Assert.AreEqual((int)EasyMouseOption.Shift, Setting.Values.EasyMouse);
+                Assert.IsTrue(push.Enabled && full.Enabled && !full.Checked);
+                Assert.AreEqual("Firm push", push.Text);
+
+                var launch = Find<Button>("keyboardShortcutsButton");
+                launch.PerformClick();
+                Application.DoEvents();
+                CheckDefaults();
+                var enabled = Find<CheckBox>("checkBoxEnableKeyboardShortcuts");
+                var direct = Find<ComboBox>("directSwitch");
+                var toggle = Find<ComboBox>("comboBoxEasyMouse");
+                var reconnect = Find<ComboBox>("comboBoxReconnect");
+                var broadcast = Find<ComboBox>("comboBoxSwitchToAllPC");
+                var hint = Find<Control>("shortcutHint");
+                var back = Find<Button>("backToOptions");
+                Assert.IsTrue(enabled.Visible && !enabled.Checked && !direct.Enabled && !reconnect.Enabled);
+                Assert.IsFalse(broadcast.Items.Contains("Ctrl*3"));
+                Assert.IsFalse((tips.GetToolTip(broadcast) ?? "").Contains("three times", StringComparison.OrdinalIgnoreCase));
+                enabled.Checked = true;
+                Assert.IsTrue(reconnect.Enabled && broadcast.Enabled && direct.Enabled);
+                Assert.IsFalse(toggle.Enabled, "The edge toggle has no effect in Hold Shift mode.");
+                direct.SelectedItem = "F1 to F4";
+                Assert.AreEqual((int)VK.F1, Setting.Values.HotKeySwitchMachine);
+                direct.SelectedItem = "1, 2, 3, 4";
+                Assert.AreEqual((int)'1', Setting.Values.HotKeySwitchMachine);
+                reconnect.SelectedItem = "A";
+                broadcast.SelectedItem = "A";
+                Assert.IsTrue(hint.Visible);
+                StringAssert.Contains(hint.Text, "Ctrl+Alt+A");
+                broadcast.SelectedItem = "B";
+                Assert.IsFalse(hint.Text.Contains("Ctrl+Alt+A"));
+                enabled.Checked = false;
+                Assert.IsTrue(Setting.Values.EmergencyReturnEnabled);
+                Assert.IsFalse(reconnect.Enabled);
+                back.PerformClick();
+                Application.DoEvents();
+                Assert.IsTrue(home.Visible && home.Checked && home.Enabled);
+                mode.SelectedItem = "Always";
+                launch.PerformClick();
+                Application.DoEvents();
+                enabled.Checked = true;
+                Assert.IsTrue(toggle.Enabled);
+                Assert.AreEqual("A", reconnect.Text);
+                Assert.AreEqual("B", broadcast.Text);
+                toggle.SelectedItem = "C";
+                back.PerformClick();
+                Application.DoEvents();
+                Assert.IsFalse(form.Setup.Draft.Dirty, "Local options must not stage a group edit.");
+
+                // Read the actual autosaved file without invoking Apply or forcing a save.
+                Assert.IsTrue(SpinWait.SpinUntil(() =>
+                {
+                    using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    using var reader = new StreamReader(stream);
+                    var data = PortableSettingsStore.Parse(reader.ReadToEnd()).Properties;
+                    return data.ToggleEasyMouseShortcut.Code == 'C' && data.ReconnectShortcut.Code == 'A'
+                        && data.Switch2AllPCShortcut.Code == 'B' && data.KeyboardShortcutsEnabled && data.EmergencyReturnEnabled
+                        && data.HotKeySwitchMachine.Value == '1' && !data.DisableEasyMouseWhenForegroundWindowIsFullscreen;
+                }, TimeSpan.FromSeconds(3)), "Options did not persist before the window closed.");
+                var loaded = new MouseWithoutBorders.Class.Settings(new SettingsUtils(path), false);
+                Assert.AreEqual(2, loaded.EdgeResistance);
+                form.Close();
+            }
+            finally { Setting.Values = original; Common.MachineName = machine; }
         });
     }
 
@@ -422,7 +581,7 @@ public sealed class Rc8SettingsTests
                 form.Show();
                 Application.DoEvents();
                 var tabs = form.Controls.OfType<TabControl>().Single();
-                var other = tabs.TabPages.Cast<TabPage>().Single(t => t.Text == "Other Options");
+                var other = tabs.TabPages.Cast<TabPage>().Single(t => t.Text == "Options");
                 var network = tabs.TabPages["networkTab"]!;
                 var about = tabs.TabPages["aboutTab"]!;
                 Assert.IsFalse(form.Controls.OfType<LinkLabel>().Any(), "No links should overlay the tab strip.");
@@ -518,6 +677,20 @@ public sealed class Rc8SettingsTests
                 }
                 Inspect(other, home, "options");
                 Assert.IsFalse(mini.Visible || help.Visible);
+                var originalSize = form.ClientSize;
+                CheckOptionsPage(other, "keyboardShortcutsButton");
+                var launch = Descendants(other).OfType<Button>().Single(c => c.Name == "keyboardShortcutsButton");
+                launch.PerformClick();
+                Application.DoEvents();
+                var back = Descendants(other).OfType<Button>().Single(c => c.Name == "backToOptions");
+                Inspect(other, back, "shortcuts");
+                CheckOptionsPage(other, "backToOptions");
+                Assert.IsFalse(home.Visible || launch.Visible);
+                Assert.AreEqual(originalSize, form.ClientSize);
+                back.PerformClick();
+                Application.DoEvents();
+                Assert.IsTrue(home.Visible && launch.Visible && !back.Visible);
+                Assert.AreEqual(originalSize, form.ClientSize);
                 var mapPage = tabs.TabPages.Cast<TabPage>().Single(p => p.Text == "IP Mappings");
                 var editor = Descendants(mapPage).OfType<TextBox>().Single(b => b.Name == "textBoxMachineName2IP");
                 Inspect(mapPage, editor, "ip-mappings");
@@ -860,7 +1033,7 @@ public sealed class Rc8SettingsTests
     [DataRow(100)]
     [DataRow(150)]
     [DataRow(200)]
-    public async Task SettingsDividerRendersAndScrollRangeTracksContent(int scalePercent)
+    public async Task OptionsMarkersTrackDefaultsAndPageFitsAfterResizing(int scalePercent)
     {
         void Trace(string step)
         {
@@ -888,9 +1061,8 @@ public sealed class Rc8SettingsTests
                 Trace("showing form"); settings.Show(); Trace("pumping first show"); Application.DoEvents();
                 var originalSize = settings.ClientSize;
                 var tabs = settings.Controls.OfType<TabControl>().Single();
-                var other = tabs.TabPages.Cast<TabPage>().Single(t => t.Text == "Other Options");
-                var content = other.Controls.OfType<MouseWithoutBorders.FrmMatrix.SettingsStack>().Single();
-                var divider = Descendants(other).Single(c => c.Name == "keyboardShortcutDivider");
+                var other = tabs.TabPages.Cast<TabPage>().Single(t => t.Text == "Options");
+                var content = Descendants(other).Single(c => c.Name == "optionsMain");
                 foreach (var width in new[] { originalSize.Width, originalSize.Width + 240, originalSize.Width * 2 / 3, originalSize.Width })
                 {
                     Trace($"resizing to {width}");
@@ -902,32 +1074,55 @@ public sealed class Rc8SettingsTests
                         tabs.SelectedTab = other; Application.DoEvents();
                         string bounds = $"Scale {scalePercent}; client {other.ClientSize}; display {other.DisplayRectangle}; root {content.Bounds}. "
                             + string.Join("; ", Descendants(other).Where(c => c.Visible).Select(c => $"{c.GetType().Name}/{c.Name}: {c.Bounds}"));
-                        foreach (var stack in Descendants(other).OfType<MouseWithoutBorders.FrmMatrix.SettingsStack>().Where(c => c.Visible))
-                        {
-                            int bottom = stack.Controls.Cast<Control>().Where(c => c.Visible).Max(c => c.Bottom + c.Margin.Bottom) + stack.Padding.Bottom;
-                            Assert.IsTrue(stack.Height <= bottom + 2, "No unused rows below a settings section. " + bounds);
-                        }
+                        Assert.IsTrue(content.Visible, bounds);
+                        if (width >= originalSize.Width)
+                            CheckOptionsPage(other, "keyboardShortcutsButton");
                         int required = content.Bottom - other.AutoScrollPosition.Y + other.Padding.Bottom;
                         Assert.IsTrue(other.DisplayRectangle.Height <= Math.Max(required, other.ClientSize.Height) + 8,
                             "The scrollbar must not include empty space beyond the content. " + bounds);
-                        if (width >= originalSize.Width)
-                            Assert.IsFalse(other.VerticalScroll.Visible, "The original-size page should not need a scrollbar. " + bounds);
                     }
                 }
-                Trace("rendering divider");
-                using var pixels = new Bitmap(other.ClientSize.Width, other.ClientSize.Height);
-                other.DrawToBitmap(pixels, other.ClientRectangle);
-                var line = other.RectangleToClient(divider.RectangleToScreen(divider.ClientRectangle));
-                Assert.IsTrue(line.Width >= other.ClientSize.Width * 0.85 && line.Height >= 1 && other.ClientRectangle.Contains(line),
-                    "The divider must span the visible options page.");
-                int contrasting = 0, samples = 0;
-                for (int x = line.Left + 4; x < line.Right - 4; x++)
+                Trace("rendering default markers");
+                var boxes = content.Controls.OfType<CheckBox>().Where(c => c.Visible).ToArray();
+                Assert.AreEqual(14, boxes.Length);
+                var defaults = boxes.ToDictionary(c => c.Name, c => c.Checked);
+                Assert.AreEqual(9, defaults.Values.Count(value => value));
+                Assert.IsTrue(defaults["stayFullscreen"]);
+                Assert.IsFalse(defaults["emergencyReturn"]);
+                var full = boxes.Single(c => c.Name == "stayFullscreen");
+                var home = boxes.Single(c => c.Name == "emergencyReturn");
+                var hide = boxes.Single(c => c.Name == "checkBoxHideMouse");
+                Assert.IsTrue(full.Top < home.Top && home.Top < hide.Top);
+                Assert.IsTrue(Math.Abs((home.Top - full.Bottom) - (hide.Top - home.Bottom)) <= 2,
+                    "Return to this PC should share the spacing of the other mouse options.");
+                using var pixels = new Bitmap(content.Width, content.Height);
+                void CheckMarkers()
                 {
-                    if (Math.Abs(pixels.GetPixel(x, line.Top + line.Height / 2).GetBrightness() - other.BackColor.GetBrightness()) >= 0.2f)
-                        contrasting++;
-                    samples++;
+                    content.DrawToBitmap(pixels, content.ClientRectangle);
+                    foreach (var box in boxes)
+                    {
+                        int x = box.Left - content.Font.Height * 2 / 3;
+                        int y = box.Top + box.Height / 2;
+                        float Contrast(int offset) => Math.Abs(pixels.GetPixel(x + offset, y).GetBrightness() - content.BackColor.GetBrightness());
+                        Assert.IsTrue(Enumerable.Range(0, box.Left - x).Any(dx => Contrast(dx) > .15f),
+                            $"Missing default marker for {box.Name} at {scalePercent}%.");
+                        Assert.AreEqual(defaults[box.Name], Contrast(0) > .15f,
+                            $"Expected a filled center only for default-on options at {scalePercent}%: {box.Name}.");
+                        if (!SystemInformation.HighContrast && defaults[box.Name])
+                        {
+                            var center = pixels.GetPixel(x, y);
+                            Assert.IsTrue(Math.Abs(center.R - center.G) <= 3 && Math.Abs(center.G - center.B) <= 3,
+                                $"Expected gray for {box.Name}, found {center}.");
+                        }
+                    }
                 }
-                Assert.IsTrue(contrasting >= samples * 0.95, "The rendered divider must visibly contrast with the page, not just exist as a control.");
+                CheckMarkers();
+                full.Checked = false;
+                home.Checked = true;
+                CheckMarkers();
+                full.Checked = true;
+                home.Checked = false;
+                CheckMarkers();
                 if (scalePercent == 150 && Environment.GetEnvironmentVariable("RUNNER_TEMP") is string runnerTemp)
                 {
                     string previews = Path.Combine(runnerTemp, "mwb-ui-previews"); Directory.CreateDirectory(previews);

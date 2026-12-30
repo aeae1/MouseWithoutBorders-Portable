@@ -15,11 +15,9 @@ namespace MouseWithoutBorders;
 
 internal partial class FrmMatrix
 {
-    private Label receivingFolderPath;
-    private CheckBox automaticTransferClose;
+    private FolderButton receivingFolderPath;
     private CheckBox installationStartup;
     private bool refreshingInstallation;
-    private bool refreshingTransferPreference;
 
     // Keep options directly in each section. Nested, autosizing tables for every
     // option multiply preferred-size passes when a hidden tab becomes visible.
@@ -211,153 +209,6 @@ internal partial class FrmMatrix
             if (child.HasChildren) RegisterDisabledOptionTips(child);
     }
 
-    private void LayoutPortableSettingsPages()
-    {
-        SuspendLayout();
-        groupBoxShortcuts.SizeChanged -= GroupBoxShortcuts_SizeChanged;
-        try
-        {
-            var mouse = Section("Mouse and screen switching", compact: true);
-            AddOption(mouse, checkBoxMouseEdgeSwitching, "On");
-            labelEasyMouse.Text = "Activation:"; labelEasyMouse.AutoSize = true;
-            comboBoxEasyMouseOption.ResetFont();
-            SetOptionTip(comboBoxEasyMouseOption, "Always", "Switch at a screen edge immediately, or only while holding Ctrl or Shift.");
-            toolTip.SetToolTip(labelEasyMouse, toolTip.GetToolTip(comboBoxEasyMouseOption));
-            mouse.Add(Actions(labelEasyMouse, comboBoxEasyMouseOption));
-            AddOption(mouse, checkBoxCircle, "Off", "Wrap across the outside edges of your computer layout.");
-            AddOption(mouse, checkBoxHideMouse, "On", "Hide the pointer on this PC while controlling another.");
-            checkBoxDrawMouse.Text = "Show a fallback cursor";
-            AddOption(mouse, checkBoxDrawMouse, "On", "Draw a replacement pointer when Windows reports that its cursor is invisible. Turn off if it conflicts with intentional cursor hiding.");
-            checkBoxMouseMoveRelatively.Text = "Use relative mouse movement";
-            AddOption(mouse, checkBoxMouseMoveRelatively, "Off", "Try this if pointer movement feels uneven between different screens.");
-
-            var automaticUdp = new CheckBox
-            {
-                Name = "automaticUdp", Text = "Automatically use UDP for movement",
-                Checked = Setting.Values.LiteUdp,
-            };
-            AddOption(mouse, automaticUdp, "On",
-                "Use UDP for absolute pointer movement when both PCs support it. MWB falls back to TCP if UDP stops responding.\n\n" +
-                "Clicks, drags, typing, scrolling and relative movement always use TCP. Turn this off to use TCP for all movement.");
-            automaticUdp.CheckedChanged += (_, _) =>
-            {
-                if (automaticUdp.Checked == Setting.Values.LiteUdp) return;
-                try { Setting.Values.SetLiteUdp(automaticUdp.Checked); }
-                catch (Exception error) { automaticUdp.Checked = Setting.Values.LiteUdp; SettingsError(error); }
-            };
-
-            checkBoxBlockMouseAtCorners.Text = "Block switching at screen corners";
-            AddOption(mouse, checkBoxBlockMouseAtCorners, "Off", "Reduce accidental switches near a corner.");
-            AddOption(mouse, checkBoxBlockScreenSaver, "On", "Keep other PCs' screen savers from starting while you are actively using MWB.");
-
-            var returnHome = new CheckBox
-            {
-                Name = "emergencyReturn", Text = "Return to this PC (Ctrl+Alt+Home)",
-                Checked = Setting.Values.EmergencyReturnEnabled,
-            };
-            AddOption(mouse, returnHome, "Off",
-                "If you’re controlling another PC, press Ctrl+Alt+Home on this keyboard to bring the mouse and keyboard back to this PC.\n\n" +
-                "This works even when the other keyboard shortcuts are off.");
-            returnHome.CheckedChanged += (_, _) =>
-            {
-                if (returnHome.Checked == Setting.Values.EmergencyReturnEnabled) return;
-                try { Setting.Values.SetEmergencyReturnEnabled(returnHome.Checked); }
-                catch (Exception error) { returnHome.Checked = Setting.Values.EmergencyReturnEnabled; SettingsError(error); }
-            };
-
-            var sharing = Section("Clipboard and file transfers", compact: true);
-            AddOption(sharing, checkBoxShareClipboard, "On", "Share copied text and images between PCs.");
-            AddOption(sharing, checkBoxTransferFile, "On");
-            UpdatePortableTransferFileText();
-            var receivingLabel = new Label { Text = "Receiving folder on this PC", AutoSize = true };
-            sharing.Add(receivingLabel);
-            receivingFolderPath = Explanation(ReceivingFolderText());
-            receivingFolderPath.Name = "receivingFolderPath";
-            sharing.Add(receivingFolderPath);
-            const string receivingHelp = "Used for new drag/drop transfers when you aren't dropping into an Explorer folder. Existing transfers keep their destination.\n\nDefault: Desktop \\ MouseWithoutBorders.";
-            toolTip.SetToolTip(receivingLabel, receivingHelp);
-            toolTip.SetToolTip(receivingFolderPath, receivingHelp);
-            sharing.Add(Actions(SettingsButton("Choose folder…", ChooseReceivingFolder), SettingsButton("Use default", ResetReceivingFolder)));
-            automaticTransferClose = new CheckBox { Name = "automaticTransferClose", Text = "Automatically close finished transfers", Checked = Setting.Values.AutoCloseTransferWindow };
-            AddOption(sharing, automaticTransferClose, "On", "Close this window 10 seconds after transfers and cleanup finish. Click anywhere in it to keep it open. Errors stay visible.");
-            automaticTransferClose.CheckedChanged += (_, _) =>
-            {
-                if (refreshingTransferPreference) return;
-                try { Setting.Values.SetAutoCloseTransferWindow(automaticTransferClose.Checked); }
-                catch (Exception error)
-                {
-                    refreshingTransferPreference = true;
-                    try { automaticTransferClose.Checked = Setting.Values.AutoCloseTransferWindow; }
-                    finally { refreshingTransferPreference = false; }
-                    SettingsError(error);
-                }
-            };
-
-            var openReceived = new CheckBox { Name = "openReceivedFolder", Text = "Open folder after receiving files", Checked = Setting.Values.OpenReceivedFolder };
-            AddOption(sharing, openReceived, "On", "When a transfer finishes successfully, open its folder in File Explorer on this PC. If the folder is already open, bring it forward. You can always use Open folder in the transfer window.");
-            openReceived.CheckedChanged += (_, _) =>
-            {
-                if (openReceived.Checked == Setting.Values.OpenReceivedFolder) return;
-                try { Setting.Values.SetOpenReceivedFolder(openReceived.Checked); }
-                catch (Exception error) { openReceived.Checked = Setting.Values.OpenReceivedFolder; SettingsError(error); }
-            };
-
-            backgroundNotifications = new CheckBox
-            {
-                Name = "backgroundNotifications", Text = "Show background notifications",
-                Checked = Setting.Values.ShowClipNetStatus,
-            };
-            AddOption(sharing, backgroundNotifications, "Off",
-                "Show occasional Windows notifications for network, clipboard and shortcut activity. See the Network tab for connection history.");
-            backgroundNotifications.CheckedChanged += (_, _) =>
-            {
-                if (backgroundNotifications.Checked == Setting.Values.ShowClipNetStatus) return;
-                try { Setting.Values.SetBackgroundNotifications(backgroundNotifications.Checked); }
-                catch (Exception error) { backgroundNotifications.Checked = Setting.Values.ShowClipNetStatus; SettingsError(error); }
-            };
-
-            var columns = new SettingsStack(sideBySide: true, compact: true) { Padding = Padding.Empty };
-            columns.Add(mouse); columns.Add(sharing);
-
-            var shortcuts = new SettingsStack(compact: true);
-            AddOption(shortcuts, checkBoxEnableKeyboardShortcuts, "Off", "Assignments below are preserved while shortcuts are disabled.");
-            labelSwitchBetweenMachine.Text = "Switch PCs, Ctrl+Alt:"; labelSwitchBetweenMachine.AutoSize = true; labelSwitchBetweenMachine.ResetFont();
-            foreach (var control in new Control[] { labelSwitchBetweenMachine, radioButtonF1, radioButtonNum, radioButtonDisable })
-            {
-                control.ResetFont();
-                SetOptionTip(control, "None", "Hold Ctrl+Alt and the chosen function key or number to switch directly to a PC.");
-            }
-            shortcuts.Add(Actions(labelSwitchBetweenMachine, radioButtonF1, radioButtonNum, radioButtonDisable));
-            ConfigureShortcut(labelLockMachine, "Lock PCs", comboBoxLockMachine);
-            ConfigureShortcut(labelSwitch2AllPCMode, "All PCs", comboBoxSwitchToAllPC);
-            ConfigureShortcut(labelReconnect, "Reconnect", comboBoxReconnect);
-            ConfigureShortcut(LabelToggleEasyMouse, "Toggle edge switching", comboBoxEasyMouse);
-            shortcuts.Add(Actions(labelLockMachine, comboBoxLockMachine, labelSwitch2AllPCMode, comboBoxSwitchToAllPC));
-            shortcuts.Add(Actions(labelReconnect, comboBoxReconnect, LabelToggleEasyMouse, comboBoxEasyMouse));
-            groupBoxOtherOptions.Visible = groupBoxShortcuts.Visible = false;
-            // Avoid stacking outer margins on top of the two sections' own padding.
-            var content = new SettingsStack(compact: true) { Padding = new Padding(2, 0, 2, 0) };
-            content.Add(columns);
-            content.Add(new Panel { Name = "keyboardShortcutDivider", Height = 2, BackColor = SystemColors.ControlDark });
-            content.Add(shortcuts);
-            HostStack(tabPageOther, content);
-            tabPageOther.Padding = new Padding(4, 2, 4, 2);
-
-            ConfigureIpMappings();
-            checkBoxTwoRow.Text = "Two rows";
-            toolTip.SetToolTip(checkBoxTwoRow, "Arrange the computers in two rows to match screens above and below each other.");
-            UpdatePortableShortcutControlState();
-        }
-        finally { ResumeLayout(true); }
-    }
-
-    private void ConfigureShortcut(Label label, string title, ComboBox choice)
-    {
-        label.Text = title + ", Ctrl+Alt:"; label.AutoSize = true; label.ResetFont(); choice.ResetFont();
-        choice.Width = Math.Max(60, TextRenderer.MeasureText("None", choice.Font).Width + 32);
-        SetOptionTip(choice, "None", toolTip.GetToolTip(choice));
-        toolTip.SetToolTip(label, toolTip.GetToolTip(choice));
-    }
     private string ReceivingFolderText() => string.IsNullOrEmpty(Setting.Values.DefaultReceivingFolder)
         ? TransferReceivePreferences.DesktopFolder : Setting.Values.DefaultReceivingFolder;
     private void ChooseReceivingFolder(object sender, EventArgs e)
@@ -368,13 +219,13 @@ internal partial class FrmMatrix
         {
             string folder = TransferReceivePreferences.NormalizeFolder(dialog.SelectedPath);
             TransferReceivePreferences.ValidateWritable(folder);
-            Setting.Values.SetDefaultReceivingFolder(folder); receivingFolderPath.Text = ReceivingFolderText();
+            Setting.Values.SetDefaultReceivingFolder(folder); RefreshFolderButton();
         }
         catch (Exception error) { SettingsError(error); }
     }
     private void ResetReceivingFolder(object sender, EventArgs e)
     {
-        try { Setting.Values.SetDefaultReceivingFolder(""); receivingFolderPath.Text = ReceivingFolderText(); }
+        try { Setting.Values.SetDefaultReceivingFolder(""); RefreshFolderButton(); }
         catch (Exception error) { SettingsError(error); }
     }
     private void SettingsError(Exception error)
