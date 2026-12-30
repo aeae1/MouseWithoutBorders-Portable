@@ -27,6 +27,7 @@ internal partial class FrmMatrix
         base.OnLoad(e);
 
         LayoutPortableSettingsPages();
+        AddEdgeLabTab();
         AddNetworkTab();
         AddPortableSettingsTab();
         AddAboutTab();

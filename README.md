@@ -26,6 +26,26 @@
 
 Copy a link on your desktop, slide the pointer over to your laptop, and paste it. Drag a folder back the same way. Each PC keeps its own screen and apps.
 
+## Experimental Edge Lab · 1.4.10-rc.1
+
+The links above point to stable 1.4.9. [Get the separate test build and instructions](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/tag/mwb-v1.4.10-rc.1). Exit MWB before switching versions. Keep the experimental EXE in another folder with a copy of that PC’s own preferences.
+
+Open **Settings → Edge Lab**. Each launch starts on **D**. Sliders and number fields take effect immediately and keep separate values per preset for this session. Reset restores only the selected preset.
+
+| Preset | What to try |
+| --- | --- |
+| Original | Select None, Light or Firm in Options for the 1.4.9 behavior. |
+| A | Push 100 pixels beyond the edge. A fast movement can cross immediately after contact. |
+| B | Push for at least 150 ms and travel 120 pixels. Earlier movement counts in full. |
+| C, D, E | Keep pushing for 60, 120 or 180 ms. A fast initial burst cannot supply all the pressure. |
+| F | Touch the edge, retreat 12 pixels and hit the same edge again within 300 ms. |
+| G | Keep pushing for one second. Use this to check whether resistance is active. |
+| H | Compare a SkyGlide-style cap on progress based on total elapsed time, 80 px over 180 ms with a 300 ms reset. |
+
+Start with G, then compare D and H. Resting at an edge never completes a push. Try diagonal movement, a quick trip back and a file drag. Relative movement uses the other PC’s preset on the way back. Keep presets alike on both PCs for that test.
+
+The meter shows the last eligible edge attempt on this PC. Travel is the raw outward distance, or inward retreat for F. The percentage shows how far that movement progressed toward crossing. A pass means the resistance check permitted a switch. Freeze pauses the display while measurement continues. Copy results copies up to 32 attempts without names or keys. Clipboard sharing may send the report to paired PCs.
+
 ## Getting started
 
 ### Choose how to run it

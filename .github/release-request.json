@@ -1,21 +1,22 @@
 {
-  "tag": "mwb-v1.4.9",
-  "title": "Mouse Without Borders Portable 1.4.9",
-  "prerelease": false,
-  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.9/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.9/MouseWithoutBorders.exe.sha256)\n\nFind this PC at a glance and choose how easily your pointer moves to the next screen.",
+  "tag": "mwb-v1.4.10-rc.1",
+  "title": "Mouse Without Borders Portable 1.4.10-rc.1 · Edge Lab",
+  "prerelease": true,
+  "summary": "[Download the experimental Windows x64 EXE](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.10-rc.1/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.10-rc.1/MouseWithoutBorders.exe.sha256)\n\nThis test build adds a full **Settings → Edge Lab** tab. It starts on **D · Gradual firm**. The regular stable release is still 1.4.9.",
   "changes": [
-    "**Machine Setup** marks this PC with a jade name bar and a soft glow that follows its monitor while you rearrange the layout.",
-    "**Options** keeps mouse, clipboard, file transfer and background settings on one page. Filled gray circles mean on by default, hollow circles mean off. Hover for details.",
-    "**Edge resistance** defaults to **None**. Select **Light push** or **Firm push** to require extra outward movement. You can also change whether full-screen apps block switching.",
-    "Open **Keyboard shortcuts** to assign keys and see conflicts. **Return to this PC** stays available independently.",
-    "Use Ctrl+C and Ctrl+V for text and pictures. Drag files and folders as usual. The selection drag experiment is excluded."
+    "**Original** follows the 1.4.9 setting in Options. **A** uses distance alone. **B** combines distance and a minimum push time.",
+    "**C, D and E** build pressure gradually over 60, 120 and 180 ms. Long gaps contribute little. **H** uses a SkyGlide-style time cap with an 80 px target, 180 ms push and 300 ms reset.",
+    "**F** requires a retreat and a second hit. **G** starts at one second of pushing, a deliberately obvious test.",
+    "Adjust sliders or type exact values. Reset restores the chosen preset. Lab edits last until you exit MWB. They do not replace your normal resistance choice.",
+    "Inspect the live meter and up to 32 attempts. Freeze pauses the display only. Copy results puts plain text on the clipboard, which can sync to paired PCs."
   ],
   "testing": [
-    "Windows checks cover edge gestures, settings persistence, display scaling, dragging PC tiles, startup and clipboard helper recovery.",
-    "Finish transfers and exit MWB on each PC. For a portable copy, replace only MouseWithoutBorders.exe and keep each PC’s own MouseWithoutBorders.prefs.json. Existing 1.4.x setups keep their pairing."
+    "Finish transfers, exit MWB and use a separate folder with this EXE and a copy of that PC’s own MouseWithoutBorders.prefs.json. Keep the stable EXE. Use the experimental build on both PCs to test both keyboards and relative movement.",
+    "Enable edge switching in Options. Try G first, then D and H. Compare short flicks, sustained pushes, diagonals, rapid returns and file drags. A threshold pass means a switch was permitted. It does not verify that the other PC received the pointer.",
+    "Use Original with None for immediate crossing. A hidden or closed Settings window does not turn the experiment off. Exit this build before going back to stable."
   ],
   "known_limitations": [
-    "Relative mouse movement uses the receiving PC’s edge resistance when you leave that screen. Set both PCs alike for consistent behavior.",
-    "Use MWB on a trusted private network. The EXE is unsigned. Protected UAC prompts and sign-in screens remain unsupported."
+    "Experimental and unsigned. Movement thresholds are based on MWB input, so the feel depends on hardware and pointer settings. Test on a trusted private network.",
+    "In normal movement mode the PC with the physical mouse controls both directions. In relative mode the PC being left evaluates the push, so match presets on both PCs."
   ]
 }

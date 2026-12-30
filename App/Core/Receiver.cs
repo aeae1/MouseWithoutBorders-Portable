@@ -145,11 +145,16 @@ internal static class Receiver
                         return;
                     }
 
-                    if (DragDrop.HandleCancelMouse(package.Md.dwFlags)) return;
+                    var source = tcp?.Link?.Received;
+                    if (DragDrop.HandleCancelMouse(package.Md.dwFlags))
+                    {
+                        if (source != null) source.RelativePush.Cancel("Drag cancelled");
+                        return;
+                    }
 
                     bool relative = Math.Abs((long)package.Md.X) >= Event.MOVE_MOUSE_RELATIVE && Math.Abs((long)package.Md.Y) >= Event.MOVE_MOUSE_RELATIVE;
-                    var source = tcp?.Link?.Received;
-                    if (source != null && (!relative || package.Md.dwFlags != WM.WM_MOUSEMOVE)) source.RelativePush = default;
+                    if (source != null && (!relative || package.Md.dwFlags != WM.WM_MOUSEMOVE))
+                        source.RelativePush.Cancel(relative ? "Button or wheel" : "Input changed");
                     if (relative)
                     {
                         if (package.Md.dwFlags == WM.WM_MOUSEMOVE)
@@ -163,18 +168,18 @@ internal static class Receiver
 
                             // In relative mode only the receiver knows the real position.
                             // Keep its gesture under the existing per-peer input gate.
+                            var profile = EdgeLab.Current;
                             int resistance = Setting.Values.EdgeResistance;
+                            bool immediate = profile.Mode == EdgeMode.Original && resistance == 0;
                             bool allowed = !p.IsEmpty;
-                            if (!allowed || resistance == 0)
+                            if (source != null && (allowed || source.RelativePush.Active))
                             {
-                                if (source != null) source.RelativePush = default;
+                                bool open = source.RelativePush.Allow(profile, resistance, Common.MachineID,
+                                    allowed ? target : ID.NONE, MachineStuff.DesktopBounds, lastXY.X, lastXY.Y,
+                                    motion, profile.Mode == EdgeMode.Original ? Common.GetTick() : EdgeLab.Now, "relative");
+                                allowed &= immediate || open;
                             }
-                            else
-                            {
-                                allowed = source != null && source.RelativePush.Allow(resistance, Common.MachineID,
-                                    target, MachineStuff.DesktopBounds, lastXY.X, lastXY.Y,
-                                    motion, Common.GetTick());
-                            }
+                            else allowed &= immediate;
                             if (allowed)
                             {
                                 Clipboard.HasSwitchedMachineSinceLastCopy = true;

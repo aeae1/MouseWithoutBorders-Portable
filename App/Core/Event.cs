@@ -56,6 +56,7 @@ internal static class Event
 
     private static Point actualLastPos;
     [ThreadStatic] private static EdgePush edgePush;
+    internal static void CancelEdgePush() => edgePush.Cancel("Drag cancelled");
 #pragma warning disable SA1307 // Accessible fields should begin with upper-case names
     internal static int myLastX;
     internal static int myLastY;
@@ -70,25 +71,28 @@ internal static class Event
 
             // Check if easy mouse setting is enabled.
             bool isEasyMouseEnabled = IsSwitchingByMouseEnabled();
+            var profile = EdgeLab.Current;
             int resistance = Setting.Values.EdgeResistance;
+            bool immediate = profile.Mode == EdgeMode.Original && resistance == 0;
 
             if (isEasyMouseEnabled && Common.Sk != null && (Common.DesMachineID == Common.MachineID || !Setting.Values.MoveMouseRelatively) && e.dwFlags == WM.WM_MOUSEMOVE)
             {
                 var origin = MachineStuff.desMachineID;
-                bool local = resistance != 0 && origin == Common.MachineID;
+                bool local = origin == Common.MachineID;
                 var bounds = local ? MachineStuff.DesktopBounds : MachineStuff.PrimaryScreenBounds;
-                Point contact = resistance == 0 ? new Point(e.X, e.Y) : EdgePush.OnScreen(bounds, e.X, e.Y);
+                Point contact = immediate ? new Point(e.X, e.Y) : EdgePush.OnScreen(bounds, e.X, e.Y);
                 Point p = MachineStuff.MoveToMyNeighbourIfNeeded(contact.X, contact.Y, origin);
                 ID target = MachineStuff.newDesMachineIdEx;
 
                 // Check if easy mouse switches are disabled when an application is running in fullscreen mode,
                 // if they are, check that there is no application running in fullscreen mode before switching.
                 bool allowed = !p.IsEmpty && Common.IsEasyMouseSwitchAllowed();
-                if (!allowed || resistance == 0) edgePush = default;
-                else
+                if (allowed || edgePush.Active)
                 {
-                    allowed = edgePush.Allow(resistance, origin, target, bounds, e.X, e.Y,
-                        local ? null : EdgePush.DecodeMotion(dx, dy), Common.GetTick());
+                    bool open = edgePush.Allow(profile, resistance, origin, allowed ? target : ID.NONE,
+                        bounds, e.X, e.Y, local ? null : EdgePush.DecodeMotion(dx, dy),
+                        profile.Mode == EdgeMode.Original ? Common.GetTick() : EdgeLab.Now, local ? "local" : "remote");
+                    allowed &= immediate || open;
                 }
                 if (allowed)
                 {
@@ -105,7 +109,7 @@ internal static class Event
                     PrepareToSwitchToMachine(target, p);
                 }
             }
-            else edgePush = default;
+            else edgePush.Cancel(e.dwFlags == WM.WM_MOUSEMOVE ? "Switching disabled" : "Button or wheel");
 
             if (MachineStuff.desMachineID != Common.MachineID && MachineStuff.SwitchLocation.Count <= 0)
             {
@@ -124,7 +128,7 @@ internal static class Event
                 {
                     MousePackage.Md.X = (e.X - MachineStuff.primaryScreenBounds.Left) * 65535 / Common.screenWidth;
                     MousePackage.Md.Y = (e.Y - MachineStuff.primaryScreenBounds.Top) * 65535 / Common.screenHeight;
-                    if (resistance != 0)
+                    if (!immediate)
                     {
                         // Resistance can hold the virtual pointer at an edge.
                         // Keep that position inside the absolute packet range.

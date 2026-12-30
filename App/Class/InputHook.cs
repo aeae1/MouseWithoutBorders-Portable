@@ -239,7 +239,12 @@ namespace MouseWithoutBorders.Class
                     if (nCode >= 0 && MouseEvent != null)
                     {
                         // A cancel click must not reach Explorer or the remote mouse stream.
-                        if (DragDrop.HandleCancelMouse(wParam)) return 1;
+                        if (DragDrop.HandleCancelMouse(wParam))
+                        {
+                            // A swallowed cancellation never reaches MouseEvent.
+                            Event.CancelEdgePush();
+                            return 1;
+                        }
 
                         hookCallbackMouseData.dwFlags = wParam;
 

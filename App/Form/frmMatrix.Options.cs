@@ -230,8 +230,8 @@ internal partial class FrmMatrix
         edgeResistance = new ComboBox { Name = "edgeResistance" };
         string[] levels = ["None", "Light push", "Firm push"];
         ListChoices(edgeResistance, levels[Math.Clamp(Setting.Values.EdgeResistance, 0, 2)], levels);
-        var resistance = page.Choice(edgeResistance, "Edge resistance", "None",
-            "None lets the pointer cross immediately. With Light push or Firm push, keep moving past the edge to switch PCs. Resting there won’t switch.");
+        var resistance = page.Choice(edgeResistance, "Original resistance", "None",
+            "Only used by the Original preset in Edge Lab. None crosses immediately. Light and Firm require 8 and 24 extra pixels.");
         var wrap = page.Check(checkBoxCircle, "Wrap around the layout", false,
             "Move past the last PC in a row to continue on the first PC at the opposite edge.");
         var corners = page.Check(checkBoxBlockMouseAtCorners, "Block switching near corners", false,
@@ -284,6 +284,19 @@ internal partial class FrmMatrix
         var legend = page.Legend("defaultLegend");
         var saves = page.Caption("Changes save automatically on this PC.");
         saves.TextAlign = ContentAlignment.MiddleCenter;
+        void ShowPreset()
+        {
+            var selected = EdgeLab.Current.Mode;
+            saves.Text = selected == EdgeMode.Original ? "Changes save automatically on this PC."
+                : $"Edge Lab {(char)('A' + (int)selected - 1)} overrides resistance.";
+            saves.ForeColor = SystemInformation.HighContrast || selected == EdgeMode.Original
+                ? SystemColors.ControlText : Color.FromArgb(14, 96, 78);
+        }
+        page.VisibleChanged += (_, _) => { if (page.Visible) ShowPreset(); };
+        ShowPreset();
+        saves.Cursor = Cursors.Hand;
+        saves.Click += (_, _) => tabControlSetting.SelectedTab = tabControlSetting.TabPages["edgeLabTab"];
+        toolTip.SetToolTip(saves, "Open Edge Lab to try a preset or select Original. Options still save normally.");
         shortcutButton = page.Add(new Button { Name = "keyboardShortcutsButton", Text = "Keyboard shortcuts…" });
         shortcutButton.Click += (_, _) => ShowShortcutPage(true);
         SetOptionTip(shortcutButton, "Shortcuts off", "Assign keys for switching, reconnecting or controlling several PCs. Return to this PC works independently.");

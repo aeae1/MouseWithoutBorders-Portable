@@ -559,6 +559,146 @@ public sealed class Rc8SettingsTests
         Assert.IsFalse(view.Controls["newerConnections"]!.Enabled);
     }
 
+    private void CheckEdgeLab(TabControl tabs, int scale, Action<TabPage, Control, string> inspect)
+    {
+        var page = tabs.TabPages["edgeLabTab"]!;
+        Assert.AreEqual("Edge Lab", page.Text);
+        T Find<T>(string name) where T : Control => Descendants(page).OfType<T>().Single(c => c.Name == name);
+        var mode = Find<ComboBox>("edgeMode");
+        var meter = Find<Control>("edgeMeter");
+        var defaults = Find<Button>("edgeDefaults");
+        var freeze = Find<CheckBox>("edgeFreeze");
+        var copy = Find<Button>("edgeCopy");
+        var clear = Find<Button>("edgeClear");
+        var older = Find<Button>("edgeOlder");
+        var newer = Find<Button>("edgeNewer");
+        string[] names = ["edgeDistance", "edgeDuration", "edgeResetTime"];
+        var sliders = names.Select(Find<TrackBar>).ToArray();
+        var values = names.Select(n => Find<NumericUpDown>(n + "Value")).ToArray();
+        var original = EdgeLab.Current;
+        var size = tabs.ClientSize;
+        int resistance = Setting.Values.EdgeResistance;
+        Setting.Values.SaveSettingsSynchronously();
+        string saved = File.ReadAllText(path);
+        try
+        {
+            // Synthetic traces keep previews independent of a live mouse and display
+            // one decision in progress without sending any input or touching a peer.
+            EdgeLab.Clear();
+            void Sample(EdgeMode preset, string side, string source, string reason,
+                bool active, bool allowed, int distance, int elapsed, int reports, int progress)
+            {
+                var profile = EdgeProfile.Default(preset);
+                EdgeLab.Publish(new EdgeReading(EdgeLab.NextId(), preset, side, source, reason,
+                    active, allowed, distance, profile.Pixels, profile.DurationMs, profile.ResetMs,
+                    elapsed, reports, progress), long.MaxValue, EdgeLab.Epoch);
+            }
+            Sample(EdgeMode.Light, "Right", "local", "Threshold met", false, true, 24, 64, 8, 100);
+            Sample(EdgeMode.Light, "Left", "remote", "Threshold met", false, true, 46, 78, 10, 100);
+            Sample(EdgeMode.Firm, "Right", "local", "Backed away", false, false, 12, 40, 5, 33);
+            Sample(EdgeMode.Firm, "Right", "local", "Pushing", true, false, 39, 84, 11, 70);
+            inspect(page, mode, "edge-lab");
+            Assert.AreEqual(Enum.GetValues<EdgeMode>().Length, mode.Items.Count);
+            Assert.IsTrue(copy.Visible && copy.Enabled && clear.Visible && clear.Enabled);
+            Assert.IsTrue(freeze.Visible && freeze.Enabled && defaults.Visible);
+            Assert.AreEqual((int)EdgeLab.Current.Mode, mode.SelectedIndex);
+            StringAssert.Contains(meter.AccessibleDescription ?? "", "Pushing");
+            freeze.Checked = true;
+            Sample(EdgeMode.Firm, "Right", "local", "Threshold met", false, true, 65, 128, 16, 100);
+            Assert.IsTrue(EdgeLab.Read()[0].Allowed, "Freezing the display must not pause recording.");
+            Assert.IsFalse(older.Enabled, "The frozen display picked up the fifth trace.");
+            freeze.Checked = false;
+            StringAssert.Contains(meter.AccessibleDescription ?? "", "Threshold met");
+            Assert.IsTrue(older.Enabled && !newer.Enabled, "Resuming should show the most recent page.");
+            older.PerformClick();
+            Assert.IsTrue(freeze.Checked && newer.Enabled && !older.Enabled);
+            newer.PerformClick();
+            Assert.IsTrue(older.Enabled && !newer.Enabled);
+            freeze.Checked = false;
+
+            void CheckLayout()
+            {
+                Assert.AreEqual(size, tabs.ClientSize, "Changing a preset resized Settings.");
+                Assert.IsFalse(page.HorizontalScroll.Visible || page.VerticalScroll.Visible);
+                var controls = Descendants(page).Where(c => c.Visible && c.Enabled &&
+                    c is Button or CheckBox or TrackBar or NumericUpDown or ComboBox).ToArray();
+                for (int i = 0; i < controls.Length; i++)
+                {
+                    var c = controls[i];
+                    var bounds = c.Parent!.RectangleToScreen(c.Bounds);
+                    Assert.IsTrue(bounds.Width > 0 && bounds.Height > 0 &&
+                        page.RectangleToScreen(page.ClientRectangle).Contains(bounds),
+                        $"{c.Name} clipped at {scale}% in {mode.Text}: {bounds}");
+                    for (int j = 0; j < i; j++)
+                    {
+                        var other = controls[j];
+                        Assert.IsFalse(bounds.IntersectsWith(other.Parent!.RectangleToScreen(other.Bounds)),
+                            $"{c.Name} overlaps {other.Name} in {mode.Text} at {scale}%.");
+                    }
+                }
+            }
+            CheckLayout();
+            foreach (var preset in Enum.GetValues<EdgeMode>())
+            {
+                mode.SelectedIndex = (int)preset;
+                Application.DoEvents();
+                Assert.AreEqual(preset, EdgeLab.Current.Mode);
+                CheckLayout();
+                if (preset == EdgeMode.DoubleTap && scale == 100)
+                {
+                    freeze.Checked = true;
+                    Sample(preset, "Left", "remote", "Waiting for second tap", true, false, 16, 96, 0, 50);
+                    freeze.Checked = false;
+                    inspect(page, mode, "edge-lab-double-tap");
+                }
+                for (int i = 0; i < sliders.Length; i++)
+                {
+                    bool expected = preset != EdgeMode.Original && !(i == 1 && preset == EdgeMode.Distance)
+                        && !(i == 2 && preset == EdgeMode.DoubleTap);
+                    Assert.AreEqual(expected, sliders[i].Enabled, $"{preset} {names[i]}");
+                    Assert.AreEqual(expected, values[i].Enabled, $"{preset} {names[i]}Value");
+                    if (!expected) continue;
+                    Assert.IsTrue(sliders[i].Visible && values[i].Visible);
+                    int ActiveValue() => i switch
+                    {
+                        0 => EdgeLab.Current.Pixels,
+                        1 => EdgeLab.Current.DurationMs,
+                        _ => EdgeLab.Current.ResetMs
+                    };
+                    var slider = sliders[i];
+                    var value = values[i];
+                    Assert.AreEqual(ActiveValue(), slider.Value);
+                    Assert.AreEqual(ActiveValue(), (int)value.Value);
+                    slider.Value = slider.Maximum;
+                    Assert.AreEqual(slider.Maximum, ActiveValue());
+                    Assert.AreEqual(slider.Maximum, (int)value.Value);
+                    value.Value = value.Minimum;
+                    Assert.AreEqual((int)value.Minimum, ActiveValue());
+                    Assert.AreEqual((int)value.Minimum, slider.Value);
+                }
+                if (preset == EdgeMode.Original) continue;
+                var edited = EdgeLab.Current;
+                mode.SelectedIndex = (int)EdgeMode.Original;
+                mode.SelectedIndex = (int)preset;
+                Assert.AreEqual(edited, EdgeLab.Current, "A preset lost its edits when switching modes.");
+                defaults.PerformClick();
+                Assert.AreEqual(EdgeProfile.Default(preset), EdgeLab.Current, $"Reset {preset}");
+            }
+            freeze.Checked = true;
+            clear.PerformClick();
+            Assert.AreEqual(0, EdgeLab.Read().Length);
+            Assert.IsFalse(freeze.Checked || older.Enabled || newer.Enabled);
+            Assert.AreEqual(resistance, Setting.Values.EdgeResistance);
+            Assert.AreEqual(saved, File.ReadAllText(path), "Tuning the lab must leave portable preferences untouched.");
+        }
+        finally
+        {
+            mode.SelectedIndex = (int)original.Mode;
+            EdgeLab.Current = original;
+            EdgeLab.Clear();
+        }
+    }
+
     [TestMethod]
     [DataRow(100)]
     [DataRow(125)]
@@ -680,6 +820,7 @@ public sealed class Rc8SettingsTests
                         }
                     }
                 }
+                CheckEdgeLab(tabs, scalePercent, Inspect);
                 Inspect(other, home, "options");
                 Assert.IsFalse(mini.Visible || help.Visible);
                 var originalSize = form.ClientSize;

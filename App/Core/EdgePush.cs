@@ -11,8 +11,12 @@ internal struct EdgePush
     private enum Side { None, Left, Right, Top, Bottom }
     private Side side;
     private ID origin, destination;
-    private int level, distance;
-    private long lastPush;
+    private int level, epoch, credit, activeMs;
+    private long start, deadline;
+    private EdgeProfile profile;
+    private EdgeReading reading;
+    private static readonly EdgeProfile Original = EdgeProfile.Default(EdgeMode.Original);
+    internal readonly bool Active => profile != null;
 
     // The low-level hook reports the proposed local position before Windows
     // clips it to the desktop. At a parked remote pointer, use the signed
@@ -31,14 +35,8 @@ internal struct EdgePush
             ? new Point(Math.Clamp(x, bounds.Left, bounds.Right - 1), Math.Clamp(y, bounds.Top, bounds.Bottom - 1))
             : new Point(x, y);
 
-    internal bool Allow(int setting, ID from, ID to, MyRectangle bounds, int x, int y, Point? motion, long now)
+    private static (Side side, long outward) Contact(MyRectangle bounds, int x, int y, Point? motion)
     {
-        if (setting is not (1 or 2))
-        {
-            this = default;
-            return true;
-        }
-
         // Match MachineStuff's side precedence at corners. Never count
         // distance travelled toward the screen edge as a push past it.
         Side edge;
@@ -63,35 +61,140 @@ internal struct EdgePush
             edge = Side.Bottom;
             outward = motion.HasValue ? motion.Value.Y : (long)y - (bounds.Bottom - 1);
         }
-        else
-        {
-            this = default;
-            return false;
-        }
+        else return (Side.None, 0);
+        return (edge, outward);
+    }
 
-        // The first sample only makes contact, even on a fast approach.
-        // Resting or moving parallel never advances or extends a push.
-        if (side != edge || origin != from || destination != to || level != setting ||
-            now < lastPush || now - lastPush > 180)
-        {
-            side = edge;
-            origin = from;
-            destination = to;
-            level = setting;
-            distance = 0;
-            lastPush = now;
-            return false;
-        }
-        if (outward < 0) this = default;
-        if (outward <= 0) return false;
-        lastPush = now;
-        if (distance + outward < (setting == 1 ? 8 : 24))
-        {
-            distance += (int)outward;
-            return false;
-        }
+    internal void Cancel(string reason = "Cancelled")
+    {
+        if (!Active) return;
+        Report(reason, false, false);
+    }
 
+    private bool Report(string reason, bool active = true, bool allowed = false)
+    {
+        reading = reading with { Reason = reason, Active = active, Allowed = allowed, Progress = allowed ? 100 : reading.Progress };
+        EdgeLab.Publish(reading, deadline, epoch);
+        if (!active) this = default;
+        return allowed;
+    }
+
+    // Preserve the original 1.4.9 entry point, including the immediate off path.
+    internal bool Allow(int setting, ID from, ID to, MyRectangle bounds, int x, int y, Point? motion, long now)
+    {
+        if (setting is 1 or 2) return Allow(Original, setting, from, to, bounds, x, y, motion, now);
         this = default;
         return true;
+    }
+
+    // An interior sample with no destination lets a double tap register its
+    // retreat. A blocked edge must never be mistaken for a retreat.
+    internal bool Allow(EdgeProfile options, int setting, ID from, ID to, MyRectangle bounds,
+        int x, int y, Point? motion, long now, string path = "local")
+    {
+        int version = EdgeLab.Epoch;
+        EdgeMode mode = options.Mode;
+        int legacy = mode == EdgeMode.Original ? setting : 0;
+        var (edge, outward) = Contact(bounds, x, y, motion);
+        if (Active)
+        {
+            if (epoch != version || options != profile || legacy != level) Cancel("Settings changed");
+            else if (from != origin || path != reading.Path) Cancel("Source changed");
+            else if (now < start || now > deadline) Cancel("Timed out");
+        }
+
+        if (edge == Side.None)
+        {
+            if (Active && mode == EdgeMode.DoubleTap)
+            {
+                long away = side switch
+                {
+                    Side.Left => (long)x - bounds.Left,
+                    Side.Right => (long)bounds.Right - 1 - x,
+                    Side.Top => (long)y - bounds.Top,
+                    _ => (long)bounds.Bottom - 1 - y,
+                };
+                if (away <= reading.Distance) return false;
+                int retreat = (int)Math.Min(int.MaxValue, away);
+                reading = reading with
+                {
+                    Distance = retreat,
+                    Progress = (int)Math.Min(50, 50 * away / reading.Goal),
+                    ElapsedMs = (int)(now - start),
+                };
+                return Report(retreat >= reading.Goal ? "Waiting for second tap" : "Move farther back");
+            }
+            Cancel("Backed away");
+            return false;
+        }
+
+        if (to is ID.NONE or ID.ALL || to == from)
+        {
+            Cancel("Edge unavailable");
+            return false;
+        }
+        if (Active && (side != edge || destination != to)) Cancel("Target changed");
+        bool tap = mode == EdgeMode.DoubleTap;
+        if (!Active)
+        {
+            // Initial impact contributes nothing, even on a very fast flick.
+            profile = options;
+            epoch = version;
+            level = legacy;
+            origin = from;
+            destination = to;
+            side = edge;
+            int goal = mode == EdgeMode.Original ? (legacy == 1 ? 8 : legacy == 2 ? 24 : 0) : Math.Max(1, options.Pixels);
+            int time = mode is EdgeMode.Distance or EdgeMode.Original ? 0 : Math.Max(1, options.DurationMs);
+            int reset = mode == EdgeMode.Original ? 180 : tap ? 0 : Math.Max(1, options.ResetMs);
+            start = now;
+            deadline = now + (tap ? time : reset);
+            string name = side switch { Side.Top => "Top", Side.Bottom => "Bottom", Side.Left => "Left", _ => "Right" };
+            reading = new EdgeReading(EdgeLab.NextId(), mode, name, path, "", true, false, 0, goal, time, reset, 0, 0, 0);
+            if (goal == 0) return Report("No resistance", false, true);
+            return Report(tap ? "First tap" : "Contact");
+        }
+
+        if (tap)
+        {
+            // Contact again only counts after an actual retreat. Repeated
+            // motion into the same edge cannot fake a second tap.
+            if (reading.Distance < reading.Goal) return false;
+            reading = reading with { ElapsedMs = (int)(now - start), Reports = 1 };
+            return Report("Second tap", false, true);
+        }
+        if (outward < 0) Cancel("Backed away");
+        if (outward <= 0) return false;
+
+        long elapsed = now - start;
+        int raw = (int)Math.Min(int.MaxValue, reading.Distance + outward);
+        // Credit at most 24 ms of a quiet gap so waiting, then flicking
+        // once cannot satisfy a gradual preset. Sum before rounding: a 1 kHz
+        // mouse still gets the same credit as a 125 Hz mouse.
+        int goalPx = reading.Goal;
+        int duration = reading.DurationMs;
+        long gap = now - (deadline - reading.ResetMs);
+        deadline = now + reading.ResetMs;
+        // The Sky reference uses total time since contact, including gaps.
+        activeMs = (int)Math.Min(duration, mode == EdgeMode.Sky ? elapsed : activeMs + Math.Clamp(gap, 0L, 24L));
+        if (mode == EdgeMode.Twin || duration == 0) credit = Math.Min(goalPx, raw);
+        else
+        {
+            // Discard any excess early travel. Only fresh outward motion can
+            // earn the remaining progress, even when elapsed time is sufficient.
+            long limit = (long)activeMs * goalPx / duration;
+            credit = (int)Math.Min(limit, credit + outward);
+        }
+        int progress = (int)(100L * credit / goalPx);
+        if (elapsed < duration) progress = Math.Min(progress, (int)(100 * elapsed / duration));
+        reading = reading with
+        {
+            Distance = raw,
+            Progress = progress,
+            Reports = reading.Reports + 1,
+            ElapsedMs = (int)Math.Min(elapsed, int.MaxValue),
+        };
+        if (credit >= goalPx && elapsed >= duration) return Report("Threshold met", false, true);
+        return Report(credit >= goalPx ? "Keep pushing" : "Pushing");
     }
 }
