@@ -202,7 +202,9 @@ internal sealed class SelectionDrop
             if (!NativeMethods.PostMessage(capture, 0x0100, (IntPtr)(int)Keys.Escape, (IntPtr)1)) failedPosts++;
             return;
         }
-        ScreenToClient(capture, ref cursor);
+        // The OLE drag loop consumes these messages before the private
+        // window sees them. It treats their coordinates as screen pixels.
+        // Converting to preview-client units would pin every move at -16,-16.
         IntPtr packed = (IntPtr)((cursor.Y << 16) | (cursor.X & 0xFFFF));
         if (NativeMethods.PostMessage(capture, 0x0200, IntPtr.Zero, packed)) moves++; // WM_MOUSEMOVE
         else failedPosts++;
@@ -211,7 +213,6 @@ internal sealed class SelectionDrop
 
     [DllImport("user32.dll")] private static extern IntPtr GetCapture();
     [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Point point);
-    [DllImport("user32.dll")] private static extern bool ScreenToClient(IntPtr window, ref Point point);
 
     // The reader, hook and OLE thread can race. Cancel may still win after
     // release, right up to the point where OLE takes ownership of the drop.
