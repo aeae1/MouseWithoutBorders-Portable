@@ -62,6 +62,9 @@ internal partial class FrmMatrix
         private Machine held;
         private Point start, offset, pointer;
         private bool dragging, finishing;
+        private static readonly Color LocalBar = Color.FromArgb(0, 102, 73);
+        private int nameHeight;
+        private bool Emphasize(Machine m) => m.LocalHost && m.MachineEnabled && !Pending(m) && !SystemInformation.HighContrast;
         private readonly Dictionary<Machine, Button> actions = new();
         private SetupDraft Draft => owner.Setup.Draft;
         private bool CanMove => owner.Setup.CanMove;
@@ -133,15 +136,17 @@ internal partial class FrmMatrix
         // In two rows the display sits to the left of the name, status and
         // action. Reserve the same vertical space even for an empty slot.
         private int ActionHeight => Math.Max(1, Math.Min(Font.Height + 8,
-            slots[0].Height - order[0].NameEditor.PreferredHeight - Font.Height - 2));
+            slots[0].Height - nameHeight - Font.Height - 2));
 
-        private Rectangle NameBounds(Rectangle tile, Machine machine)
+        private int NameWidth(Rectangle tile) => owner.matrixOneRow ? tile.Width : tile.Width - tile.Width / 3;
+
+        private Rectangle NameBounds(Rectangle tile)
         {
-            int field = machine.NameEditor.PreferredHeight;
+            int field = nameHeight;
             int content = field + Font.Height + 2 + ActionHeight;
             int top = owner.matrixOneRow ? tile.Height - content : (tile.Height - content) / 2;
-            int inset = owner.matrixOneRow ? 0 : tile.Width / 3;
-            return new Rectangle(tile.Left + inset, tile.Top + Math.Max(0, top), tile.Width - inset, field);
+            int width = NameWidth(tile);
+            return new Rectangle(tile.Right - width, tile.Top + Math.Max(0, top), width, field);
         }
 
         private Rectangle ArtworkBounds(Rectangle tile, Rectangle name) => owner.matrixOneRow
@@ -150,18 +155,34 @@ internal partial class FrmMatrix
 
         private void PlaceEditors()
         {
+            // Keep native read-only text and its accessibility. The surface fills
+            // the padding around the borderless local field, so all four name
+            // bars keep the same height even when the local PC changes slots.
+            for (int i = 0; i < order.Length; i++)
+            {
+                var m = order[i];
+                bool local = Emphasize(m);
+                var editor = m.NameEditor;
+                editor.BorderStyle = local ? BorderStyle.None : BorderStyle.Fixed3D;
+                var bold = owner.Setup.LocalTileFont;
+                editor.Font = m.LocalHost && TextRenderer.MeasureText(m.MachineName, bold).Width <= NameWidth(slots[i])
+                    ? bold : Font;
+                editor.ForeColor = local ? Color.White : SystemColors.ControlText;
+                editor.BackColor = local ? LocalBar : Pending(m) && !SystemInformation.HighContrast
+                    ? Color.FromArgb(255, 242, 225) : SystemColors.Control;
+            }
+            nameHeight = order.Max(m => m.NameEditor.PreferredHeight);
             for (int i = 0; i < slots.Length; i++)
             {
                 var m = order[i];
                 var action = actions[m];
                 bool pending = Pending(m);
-                var name = NameBounds(slots[i], m);
-                m.NameEditor.Bounds = name;
+                var name = NameBounds(slots[i]);
+                int field = m.NameEditor.PreferredHeight;
+                m.NameEditor.Bounds = new Rectangle(name.Left, name.Top + (name.Height - field) / 2, name.Width, field);
                 m.NameEditor.TabIndex = i * 2;
                 m.NameEditor.Visible = !dragging;
                 m.NameEditor.Enabled = m.MachineEnabled;
-                m.NameEditor.BackColor = SystemInformation.HighContrast ? SystemColors.Control :
-                    pending ? Color.FromArgb(255, 242, 225) : m.LocalHost ? Color.FromArgb(230, 246, 237) : SystemColors.Control;
                 action.Bounds = new Rectangle(name.Left, name.Bottom + Font.Height + 2, name.Width, ActionHeight);
                 action.TabIndex = i * 2 + 1;
                 action.Name = "tileAction" + i;
@@ -178,6 +199,15 @@ internal partial class FrmMatrix
                     m.LocalHost ? "Leave this group on Apply. You can reconnect with the saved key." :
                     $"Remove {m.MachineName} on Apply. Check Also change key to prevent reconnection with the old key.");
             }
+        }
+
+        protected override void OnSystemColorsChanged(EventArgs e)
+        {
+            base.OnSystemColorsChanged(e);
+            BackColor = SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(248, 247, 245);
+            foreach (var action in actions.Values) action.BackColor = BackColor;
+            if (slots.Length > 0) PlaceEditors();
+            Invalidate();
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -207,9 +237,38 @@ internal partial class FrmMatrix
             }
         }
 
+        private static void DrawLocalGlow(Graphics g, Rectangle box, Rectangle monitor)
+        {
+            // Scale to the actual bitmap, clipping the glow to this artwork
+            // slot. Never paint over an adjacent PC or change the hit target.
+            if (monitor.Width < 4 || monitor.Height < 4) return;
+            int spread = monitor.Width / 3;
+            var halo = Rectangle.Intersect(box, Rectangle.Inflate(monitor, spread, 0));
+            using var path = new GraphicsPath();
+            halo.Inflate(0, Math.Max(1, monitor.Height / 8));
+            path.AddEllipse(halo);
+            var jade = Color.FromArgb(26, 177, 124);
+            using var glow = new PathGradientBrush(path)
+            {
+                InterpolationColors = new ColorBlend
+                {
+                    Colors = [Color.FromArgb(0, jade), Color.FromArgb(22, jade), Color.FromArgb(110, jade), jade],
+                    Positions = [0f, 0.15f, 0.44f, 1f],
+                },
+            };
+            var saved = g.Save();
+            try
+            {
+                g.SetClip(box, CombineMode.Intersect);
+                g.FillPath(glow, path);
+            }
+            finally { g.Restore(saved); }
+        }
+
         private void DrawTile(Graphics g, Machine m, Rectangle tile, bool drawEditors)
         {
-            var name = NameBounds(tile, m);
+            var name = NameBounds(tile);
+            bool local = Emphasize(m);
             var artBox = ArtworkBounds(tile, name);
             var artwork = Pending(m) ? Properties.Images.MachineDisabled : m.Artwork;
             if (artwork != null)
@@ -217,21 +276,24 @@ internal partial class FrmMatrix
                 float scale = Math.Min((float)artBox.Width / artwork.Width, (float)artBox.Height / artwork.Height);
                 int width = Math.Max(1, (int)(artwork.Width * scale));
                 int height = Math.Max(1, (int)(artwork.Height * scale));
+                var monitor = new Rectangle(artBox.Left + (artBox.Width - width) / 2,
+                    artBox.Top + (artBox.Height - height) / 2, width, height);
+                if (local) DrawLocalGlow(g, artBox, monitor);
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.DrawImage(artwork, new Rectangle(artBox.Left + (artBox.Width - width) / 2,
-                    artBox.Top + (artBox.Height - height) / 2, width, height));
+                g.DrawImage(artwork, monitor);
             }
             string status = !Pending(m) ? m.DisplayStatus :
                 !m.LocalHost ? "Pending removal" : Draft.Multiple ? "Leaving group" : "Reset pending";
             TextRenderer.DrawText(g, status, Font,
                 new Rectangle(name.Left, name.Bottom + 1, name.Width, Font.Height + 1), SystemInformation.HighContrast ? SystemColors.ControlText : Pending(m) ? Color.SaddleBrown : m.DisplayStatusColor,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            if (!drawEditors) return;
-            using var brush = new SolidBrush(m.NameEditor.Enabled ? SystemColors.Window : SystemColors.Control);
+            if (!drawEditors && !local) return;
+            using var brush = new SolidBrush(m.NameEditor.BackColor);
             g.FillRectangle(brush, name);
-            ControlPaint.DrawBorder(g, name, SystemColors.ControlDark, ButtonBorderStyle.Solid);
+            if (!drawEditors) return;
+            if (!local) ControlPaint.DrawBorder(g, name, SystemColors.ControlDark, ButtonBorderStyle.Solid);
             TextRenderer.DrawText(g, m.MachineName, m.NameEditor.Font, name,
-                m.NameEditor.Enabled ? SystemColors.WindowText : SystemColors.GrayText,
+                m.NameEditor.Enabled ? m.NameEditor.ForeColor : SystemColors.GrayText,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
 
@@ -244,7 +306,7 @@ internal partial class FrmMatrix
             for (int i = 0; i < slots.Length; i++)
             {
                 if (!slots[i].Contains(e.Location)) continue;
-                if (owner.matrixOneRow && e.Y >= NameBounds(slots[i], order[i]).Top) continue;
+                if (owner.matrixOneRow && e.Y >= NameBounds(slots[i]).Top) continue;
                 held = order[i]; start = pointer = e.Location;
                 offset = new Point(e.X - slots[i].X, e.Y - slots[i].Y);
                 Capture = true;

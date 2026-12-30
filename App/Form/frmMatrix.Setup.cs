@@ -41,6 +41,7 @@ internal partial class FrmMatrix
         private bool rendering, advertisedEdit, advertisedLeave, closed;
         private string error = "";
         private readonly Font setupFont, headingFont, nameFont, numberFont;
+        internal Font LocalTileFont { get; }
         private string[] previousNames = [];
 
         internal SetupPage(FrmMatrix owner)
@@ -50,6 +51,7 @@ internal partial class FrmMatrix
             // as connection, search and editing states change.
             var font = setupFont = new Font("Segoe UI", 9f);
             sheet.Font = footer.Font = font;
+            LocalTileFont = new Font(font, FontStyle.Bold);
             headingFont = new Font(font.FontFamily, font.SizeInPoints * 1.04f, FontStyle.Bold);
             nameFont = new Font(font.FontFamily, font.SizeInPoints * 1.3f, FontStyle.Bold);
             numberFont = new Font(font.FontFamily, font.SizeInPoints * 1.6f, FontStyle.Bold);
@@ -108,6 +110,7 @@ internal partial class FrmMatrix
             form.Disposed += (_, _) =>
             {
                 Close();
+                LocalTileFont.Dispose();
                 setupFont.Dispose();
                 headingFont.Dispose();
                 nameFont.Dispose();

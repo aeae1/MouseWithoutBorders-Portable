@@ -672,6 +672,37 @@ public sealed class Rc8SettingsTests
                     $"The complete drag surface must be visible: {area} in {viewport.RectangleToScreen(viewport.ClientRectangle)}");
                 var initial = surface.Order;
                 var slots = surface.Slots;
+                int jade = Color.FromArgb(0, 102, 73).ToArgb();
+                void CheckLocalBar(int index)
+                {
+                    var order = surface.Order;
+                    var local = order.Single(m => m.LocalHost);
+                    Assert.AreSame(order[index], local);
+                    var bar = local.NameEditor;
+                    Assert.IsTrue(slots[index].Contains(bar.Bounds));
+                    Assert.IsTrue(order.Where(m => !m.LocalHost).All(m => m.NameEditor.BackColor.ToArgb() != jade));
+                    if (SystemInformation.HighContrast)
+                    {
+                        Assert.AreEqual(SystemColors.Control.ToArgb(), bar.BackColor.ToArgb());
+                        return;
+                    }
+                    Assert.AreEqual(jade, bar.BackColor.ToArgb());
+                    Assert.AreEqual(Color.White.ToArgb(), bar.ForeColor.ToArgb());
+                    Assert.AreEqual(BorderStyle.None, bar.BorderStyle);
+                    if (TextRenderer.MeasureText(local.MachineName, form.Setup.LocalTileFont).Width <= bar.Width)
+                        Assert.IsTrue(bar.Font.Bold);
+                }
+                CheckLocalBar(0);
+                if (!form.Setup.Draft.Editing)
+                {
+                    form.Setup.TileAction(initial[0]);
+                    Assert.IsTrue(form.Setup.Draft.Leaving);
+                    Assert.AreNotEqual(jade, initial[0].NameEditor.BackColor.ToArgb());
+                    form.Setup.TileAction(initial[0]);
+                    Assert.IsFalse(form.Setup.Draft.Leaving);
+                    CheckLocalBar(0);
+                    CollectionAssert.AreEqual(slots, surface.Slots);
+                }
                 if (scale == 100 || scaleGeometry)
                 {
                     foreach (var machine in initial)
@@ -729,6 +760,7 @@ public sealed class Rc8SettingsTests
                 Mouse("OnMouseUp", MouseButtons.Left, Center(slots[3]));
                 Assert.IsFalse(surface.IsDragging);
                 Assert.AreSame(initial[0], surface.Order[3]);
+                CheckLocalBar(3);
                 Assert.IsTrue(initial.All(m => m.NameEditor.Visible && m.NameEditor.ReadOnly && !m.EnabledBox.Visible));
                 var committed = surface.Order;
                 Mouse("OnMouseDown", MouseButtons.Left, Center(slots[3]));
@@ -789,6 +821,7 @@ public sealed class Rc8SettingsTests
                 action.PerformClick();
                 Assert.AreEqual("Remove", action.Text);
                 Assert.AreEqual(0, form.Setup.Draft.Removed.Count);
+                CheckLocalBar(3);
                 foreach (var control in surface.Controls.Cast<Control>())
                     Assert.IsTrue(surface.ClientRectangle.Contains(control.Bounds), $"Clipped {control.Name}: {control.Bounds}");
             }
