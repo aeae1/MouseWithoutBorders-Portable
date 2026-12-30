@@ -96,6 +96,49 @@ public sealed class EdgeLabTests
     }
 
     [TestMethod]
+    public void FourThousandPixelPushKeepsOneMillisecondGapsButResetsAfterTwo()
+    {
+        EdgeLab.Current = EdgeProfile.Default(EdgeMode.Distance) with { Pixels = 4000, ResetMs = 1 };
+        foreach (string path in Paths)
+        {
+            var p = new Pointer(path);
+            Assert.IsFalse(p.Move(0, 4000));
+            Assert.IsFalse(p.Move(1, 3999));
+            var pending = EdgeLab.Read(2)[0];
+            Assert.IsTrue(pending.Active);
+            Assert.AreEqual(4000, pending.Goal);
+            Assert.AreEqual(1, pending.ResetMs);
+            Assert.AreEqual(99, pending.Progress);
+            Assert.IsFalse(p.Move(3, 1), $"A 2 ms gap must discard the previous 3999 pixels on {path}.");
+            var restarted = EdgeLab.Read(3);
+            Assert.AreEqual(pending.Id, restarted[1].Id);
+            Assert.AreEqual("Timed out", restarted[1].Reason);
+            Assert.AreEqual(0, restarted[0].Distance);
+            Assert.IsFalse(p.Move(4, 3999));
+            Assert.IsTrue(p.Move(5, 1), $"Exactly 1 ms must retain pressure on {path}.");
+            Assert.AreEqual(4000, EdgeLab.Read(5)[0].Distance);
+        }
+    }
+
+    [TestMethod]
+    public void GradualFirmSustainsOneMillisecondReportsAtMaximumDistance()
+    {
+        EdgeLab.Current = EdgeProfile.Default(EdgeMode.Firm) with { Pixels = 4000, ResetMs = 1 };
+        foreach (string path in Paths)
+        {
+            var p = new Pointer(path);
+            Assert.IsFalse(p.Move(0, 4000));
+            for (int ms = 1; ms < 120; ms++)
+                Assert.IsFalse(p.Move(ms, 100), $"Gradual pressure opened early at {ms} ms on {path}.");
+            Assert.AreEqual(99, EdgeLab.Read(119)[0].Progress);
+            Assert.IsTrue(p.Move(120, 100), $"Sustained 1 ms reports should reach the 120 ms cap on {path}.");
+            var done = EdgeLab.Read(120)[0];
+            Assert.AreEqual(120, done.Reports);
+            Assert.AreEqual(100, done.Progress);
+        }
+    }
+
+    [TestMethod]
     public void TwinNeedsDistanceAndTimeAndAnOutwardReport()
     {
         EdgeLab.Current = EdgeProfile.Default(EdgeMode.Twin);

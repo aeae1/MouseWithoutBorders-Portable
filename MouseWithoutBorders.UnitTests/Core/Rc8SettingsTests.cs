@@ -669,9 +669,24 @@ public sealed class Rc8SettingsTests
                     var value = values[i];
                     Assert.AreEqual(ActiveValue(), slider.Value);
                     Assert.AreEqual(ActiveValue(), (int)value.Value);
+                    if (i == 0 && preset != EdgeMode.DoubleTap)
+                    {
+                        Assert.AreEqual(4000m, value.Maximum);
+                        slider.Value = 400;
+                        Assert.AreEqual(400, ActiveValue());
+                        slider.Value++;
+                        Assert.AreEqual(410, ActiveValue());
+                        value.Value = 3987;
+                        Assert.AreEqual(3987, ActiveValue(), "Typed distances must not round to a slider step.");
+                        mode.SelectedIndex = (int)EdgeMode.Original;
+                        mode.SelectedIndex = (int)preset;
+                        Assert.AreEqual(3987m, value.Value);
+                        Assert.AreEqual(3987, ActiveValue());
+                    }
+                    if (i == 2) Assert.AreEqual(1m, value.Minimum);
                     slider.Value = slider.Maximum;
-                    Assert.AreEqual(slider.Maximum, ActiveValue());
-                    Assert.AreEqual(slider.Maximum, (int)value.Value);
+                    Assert.AreEqual((int)value.Maximum, ActiveValue());
+                    Assert.AreEqual(value.Maximum, value.Value);
                     value.Value = value.Minimum;
                     Assert.AreEqual((int)value.Minimum, ActiveValue());
                     Assert.AreEqual((int)value.Minimum, slider.Value);
@@ -802,6 +817,10 @@ public sealed class Rc8SettingsTests
                     tabs.Focus();
                     tiles.Refresh();
                     Inspect(setup, Descendants(setup).Single(c => c.Name == "manualSetup"), "setup");
+                    var discover = Descendants(setup).OfType<Button>().Single(b => b.Name == "visibilityAction");
+                    StringAssert.Contains(discover.Text, "discoverable");
+                    Assert.IsTrue(TextRenderer.MeasureText(discover.Text, discover.Font).Width + 4 <= discover.Width,
+                        $"Discovery label is too wide at {scalePercent}%: {discover.Text} in {discover.Width} px");
                     if (scalePercent == 100)
                     {
                         foreach (bool installing in new[] { false, true })

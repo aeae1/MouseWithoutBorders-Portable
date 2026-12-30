@@ -1,9 +1,11 @@
 {
-  "tag": "mwb-v1.4.10-rc.1",
-  "title": "Mouse Without Borders Portable 1.4.10-rc.1 · Edge Lab",
+  "tag": "mwb-v1.5.0-rc.1",
+  "title": "Mouse Without Borders Portable 1.5.0-rc.1 · Edge Lab",
   "prerelease": true,
-  "summary": "[Download the experimental Windows x64 EXE](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.10-rc.1/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.10-rc.1/MouseWithoutBorders.exe.sha256)\n\nThis test build adds a full **Settings → Edge Lab** tab. It starts on **D · Gradual firm**. The regular stable release is still 1.4.9.",
+  "summary": "[Download the experimental Windows x64 EXE](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.0-rc.1/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.0-rc.1/MouseWithoutBorders.exe.sha256)\n\nThis test build adds a full **Settings → Edge Lab** tab. It starts on **D · Gradual firm**. The regular stable release is still 1.4.9.",
   "changes": [
+    "Push distance now reaches 4,000 px. Idle reset can be as short as 1 ms. A longer gap between outward movements resets the push.",
+    "Machine Setup uses **Make this PC discoverable** for the existing two-minute discovery window.",
     "**Original** follows the 1.4.9 setting in Options. **A** uses distance alone. **B** combines distance and a minimum push time.",
     "**C, D and E** build pressure gradually over 60, 120 and 180 ms. Long gaps contribute little. **H** uses a SkyGlide-style time cap with an 80 px target, 180 ms push and 300 ms reset.",
     "**F** requires a retreat and a second hit. **G** starts at one second of pushing, a deliberately obvious test.",

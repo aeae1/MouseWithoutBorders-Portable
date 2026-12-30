@@ -26,11 +26,13 @@
 
 Copy a link on your desktop, slide the pointer over to your laptop, and paste it. Drag a folder back the same way. Each PC keeps its own screen and apps.
 
-## Experimental Edge Lab · 1.4.10-rc.1
+## Experimental Edge Lab · 1.5.0-rc.1
 
-The links above point to stable 1.4.9. [Get the separate test build and instructions](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/tag/mwb-v1.4.10-rc.1). Exit MWB before switching versions. Keep the experimental EXE in another folder with a copy of that PC’s own preferences.
+The links above point to stable 1.4.9. The experimental build is available for testing through the [Windows build workflow](https://github.com/aeae1/MouseWithoutBorders-Portable/actions/workflows/build.yml?query=branch%3Arelease%2F1.5.0-rc.1). Exit MWB before switching versions. Keep the experimental EXE in another folder with a copy of that PC’s own preferences.
 
 Open **Settings → Edge Lab**. Each launch starts on **D**. Sliders and number fields take effect immediately and keep separate values per preset for this session. Reset restores only the selected preset.
+
+Push distance ranges from 1 to 4,000 px. Above 400 px the slider moves in 10 px steps. Type a value for single-pixel adjustments. Idle reset ranges from 1 to 500 ms. A gap longer than your selected interval clears the push, so try a higher value if the history keeps showing **Timed out**.
 
 | Preset | What to try |
 | --- | --- |

@@ -88,7 +88,7 @@ internal partial class FrmMatrix
                     BackColor = SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(248, 247, 245) });
                 numbers[i] = Add(new NumericUpDown { Name = ids[i] + "Value", TextAlign = HorizontalAlignment.Right });
                 units[i] = Caption(i == 0 ? "px" : "ms");
-                sliders[i].ValueChanged += (_, _) => Tune(slot, sliders[slot].Value);
+                sliders[i].ValueChanged += (_, _) => Tune(slot, FromSlider(slot, sliders[slot].Value));
                 numbers[i].ValueChanged += (_, _) => Tune(slot, (int)numbers[slot].Value);
             }
 
@@ -170,6 +170,15 @@ internal partial class FrmMatrix
             RefreshResults(true);
         }
 
+        // Give the original 1–400 px range about half of the track. Above
+        // 400 px each slider step adds 10 px. The number box stays exact.
+        private const int FineDistance = 400;
+        private const int MaxDistance = 4000;
+        private static int FromSlider(int slot, int position) =>
+            slot == 0 && position > FineDistance ? FineDistance + (position - FineDistance) * 10 : position;
+        private static int ToSlider(int slot, int value) =>
+            slot == 0 && value > FineDistance ? FineDistance + (value - FineDistance) / 10 : value;
+
         private void Tune(int i, int value)
         {
             if (updating || !sliders[i].Enabled) return;
@@ -184,7 +193,7 @@ internal partial class FrmMatrix
             updating = true;
             try
             {
-                sliders[i].Value = value;
+                sliders[i].Value = ToSlider(i, value);
                 numbers[i].Value = value;
                 session[(int)p.Mode] = next;
                 EdgeLab.Current = next;
@@ -218,14 +227,14 @@ internal partial class FrmMatrix
                 };
                 Tip(help, help.Text);
                 int saved = Setting.Values.EdgeResistance switch { 1 => 8, 2 => 24, _ => 0 };
-                Row(0, tap ? "Pull back" : "Distance", tap ? 2 : 1, tap ? 80 : 400, original ? saved : p.Pixels,
+                Row(0, tap ? "Pull back" : "Distance", tap ? 2 : 1, tap ? 80 : MaxDistance, original ? saved : p.Pixels,
                     !original, start.Pixels, tap ? "Move inward by this many pixels before hitting the same edge again." :
-                    "Extra outward travel after first contact. Sliding along the edge adds nothing.");
+                    "Outward travel after contact, from 1 to 4,000 px. Above 400 px the slider moves in 10 px steps. Type a number for exact control.");
                 Row(1, tap ? "Tap window" : "Min. push", tap ? 100 : 10, tap ? 1000 : 1200, p.DurationMs,
                     !original && p.Mode != EdgeMode.Distance, start.DurationMs, tap ?
                     "Maximum time from first contact to the second hit." : "Minimum push time. Waiting without outward movement never switches PCs.");
-                Row(2, "Idle reset", 30, 500, original ? 180 : p.ResetMs, !original && !tap, start.ResetMs,
-                    "How long a break between outward movements can last before you need to start again.");
+                Row(2, "Idle reset", 1, 500, original ? 180 : p.ResetMs, !original && !tap, start.ResetMs,
+                    "Longest gap between outward movements, from 1 to 500 ms. At 1 ms, a 2 ms gap resets your push. Increase this if attempts keep timing out.");
             }
             finally { updating = false; }
         }
@@ -237,13 +246,14 @@ internal partial class FrmMatrix
             var n = numbers[i];
             s.Enabled = n.Enabled = captions[i].Enabled = units[i].Enabled = enabled;
             n.Minimum = s.Minimum = 0;
-            s.Maximum = max;
+            s.Maximum = ToSlider(i, max);
             n.Maximum = max;
             s.Minimum = enabled ? min : 0;
             n.Minimum = s.Minimum;
-            s.LargeChange = Math.Max(1, max / 20);
+            s.LargeChange = Math.Max(1, s.Maximum / 20);
             s.SmallChange = 1;
-            n.Value = s.Value = Math.Clamp(value, s.Minimum, s.Maximum);
+            n.Value = Math.Clamp(value, s.Minimum, max);
+            s.Value = ToSlider(i, (int)n.Value);
             s.AccessibleName = text;
             n.AccessibleName = text + " in " + units[i].Text;
             string tooltip = enabled ? $"{explanation} Default for this preset is {initial} {units[i].Text}."
@@ -300,7 +310,7 @@ internal partial class FrmMatrix
         private void CopyResults()
         {
             var p = EdgeLab.Current;
-            var b = new StringBuilder("MWB 1.4.10-rc.1 · Edge Lab\n");
+            var b = new StringBuilder("MWB 1.5.0-rc.1 · Edge Lab\n");
             b.AppendLine($"{names[(int)p.Mode]} · Switch at edges = {ActivationText} · Relative = {Setting.Values.MoveMouseRelatively}");
             if (p.Mode == EdgeMode.Original) b.AppendLine($"1.4.9 level = {Setting.Values.EdgeResistance} (0 none, 1 light, 2 firm)");
             else b.AppendLine($"Selected target = {p.Pixels} px / {p.DurationMs} ms / idle {p.ResetMs} ms");
