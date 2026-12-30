@@ -13,6 +13,8 @@ internal sealed class SelectionChannel
 {
     internal const int Capability = 0x53440101, Invite = 0x53440102, Content = 0x53440103,
         Ready = 0x53440104, Finish = 0x53440105, Cancel = 0x53440106;
+    internal static bool IsFinish(DATA packet) =>
+        packet.Type == PackageType.Hi && packet.Md.dwFlags == Finish;
     private int announced = -1;
     private volatile int remote;
     private readonly LiteLink link;
@@ -53,8 +55,9 @@ internal sealed class SelectionChannel
         if (packet.Src != link.Peer || packet.Des != Common.MachineID) return true;
         if (m.dwFlags == Capability)
         {
+            int previous = remote;
             remote = m.X is 1 or 2 ? m.X : 0;
-            if (remote == 0) SelectionBridge.Disconnect(link);
+            if (remote != previous) SelectionBridge.Disconnect(link);
         }
         else if (m.X > 0) SelectionBridge.Control(link, m);
         return true;
@@ -75,6 +78,7 @@ internal sealed class SelectionChannel
     {
         if (token <= 0 || bytes == null || bytes.Length is 0 or > SelectionContent.MaxBytes) return;
         Volatile.Write(ref pending, new Pending(token, bytes));
+        link.WakeSelection();
     }
 
     internal void SendNext(TcpSk tcp)

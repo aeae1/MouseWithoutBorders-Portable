@@ -121,7 +121,7 @@ internal static class InitAndCleanup
             if (e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.RemoteDisconnect
                 or SessionSwitchReason.ConsoleDisconnect)
             {
-                SelectionBridge.ModeChanged();
+                SelectionBridge.Cancel();
                 SetupController.Current?.EndInvitations();
             }
         };
@@ -146,7 +146,7 @@ internal static class InitAndCleanup
 
         if (e.Mode is PowerModes.Resume or PowerModes.Suspend)
         {
-            SelectionBridge.ModeChanged();
+            SelectionBridge.Cancel();
             Logger.TelemetryLogTrace($"{nameof(SystemEvents_PowerModeChanged)}: {e.Mode}", SeverityLevel.Information);
             try
             {
@@ -199,7 +199,7 @@ internal static class InitAndCleanup
     {
         try
         {
-            SelectionBridge.ModeChanged();
+            SelectionBridge.Cancel();
             SetupController.Current?.Dispose();
             Common.SendByeBye();
 

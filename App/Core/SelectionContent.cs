@@ -151,7 +151,7 @@ internal sealed class SelectionContent
 
         var result = new Bitmap(194, 30, PixelFormat.Format32bppPArgb);
         using var g = Graphics.FromImage(result);
-        g.Clear(Color.FromArgb(210, 253, 253, 253));
+        g.Clear(Color.FromArgb(140, 253, 253, 253));
         g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
         using var font = new Font(SystemFonts.MessageBoxFont.FontFamily, 13, FontStyle.Regular, GraphicsUnit.Pixel);
         using var format = new StringFormat
@@ -160,9 +160,10 @@ internal sealed class SelectionContent
             Trimming = StringTrimming.EllipsisCharacter,
             LineAlignment = StringAlignment.Center,
         };
-        using var border = new Pen(Color.FromArgb(168, 84, 111, 125));
+        using var border = new Pen(Color.FromArgb(108, 84, 111, 125));
         g.DrawRectangle(border, 0, 0, result.Width - 1, result.Height - 1);
-        g.DrawString(sample, font, Brushes.Black, new RectangleF(7, 0, result.Width - 14, result.Height), format);
+        using var ink = new SolidBrush(Color.FromArgb(185, 12, 19, 22));
+        g.DrawString(sample, font, ink, new RectangleF(7, 0, result.Width - 14, result.Height), format);
         return result;
     }
 }

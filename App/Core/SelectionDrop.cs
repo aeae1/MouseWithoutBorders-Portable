@@ -16,10 +16,17 @@ internal sealed class SelectionDrop
     private static SelectionDrop active;
     private readonly Gesture gesture = new(Environment.TickCount64);
     private volatile Action signal;
+    private volatile int queries, feedback, pulses, moves, failedPosts;
+    private volatile string stage = "created";
+    private volatile DragDropEffects lastEffect;
+    private IntPtr lastCapture;
+    private Point lastPoint;
 
     private SelectionDrop() { }
 
     internal bool Ready => gesture.Ready;
+    internal string Diagnostics => $"stage={stage}, state={gesture.Status}, queries={queries}, feedback={feedback}, " +
+        $"effect={lastEffect}, pulses={pulses}, moves={moves}, failedPosts={failedPosts}, capture={lastCapture}, point={lastPoint}";
 
     internal static SelectionDrop TryStart(SelectionContent content, bool preview, Action<bool> finished)
     {
@@ -65,24 +72,22 @@ internal sealed class SelectionDrop
         {
             Application.OleRequired();
             if (gesture.Cancelled) return;
+            stage = "data";
             var data = content.CreateDataObject();
             if (data == null) return;
             try { copied = Drag(content, data, preview); }
             finally { SelectionContent.DisposeDataObject(data); }
         }
-        catch (Exception)
+        catch (Exception error)
         {
             // A busy desktop, failed decode or unavailable OLE target ends
             // only this gesture. Never fall back to pasting or clicking.
+            stage += " failed " + error.GetType().Name;
         }
         finally
         {
             signal = null;
             gesture.Cancel();
-            // No Application.Run on this short-lived STA to tear down the
-            // WinForms thread context and its hidden dispatch window for us.
-            try { Application.ExitThread(); }
-            catch (Exception) { /* The desktop may already be shutting down. */ }
             Interlocked.CompareExchange(ref active, null, this);
             try { finished(copied); }
             catch (Exception) { /* The owning connection may already be gone. */ }
@@ -91,11 +96,31 @@ internal sealed class SelectionDrop
 
     private bool Drag(SelectionContent content, DataObject data, bool preview)
     {
+        stage = "window";
         using var source = new SelectionGhost();
         _ = source.Handle;
-        if (preview) source.ShowPreview(content);
-        if (gesture.Cancelled) return false;
+        using var context = new ApplicationContext();
+        bool copied = false;
+        // Start from a real dispatched message so OLE has an initialized
+        // input queue and a current message position even on a fresh STA.
+        source.BeginInvoke((Action)(() =>
+        {
+            try
+            {
+                if (gesture.Cancelled) return;
+                if (preview) source.ShowPreview(content);
+                copied = RunOle(source, data);
+            }
+            catch (Exception error) { stage += " failed " + error.GetType().Name; }
+            finally { context.ExitThread(); }
+        }));
+        stage = "pump";
+        Application.Run(context);
+        return copied;
+    }
 
+    private bool RunOle(SelectionGhost source, DataObject data)
+    {
         // Either direction can start with the left button held or clear. A
         // new press during this handoff belongs to a different gesture.
         bool leftDown = Down(Keys.LButton);
@@ -109,6 +134,7 @@ internal sealed class SelectionDrop
 
         source.QueryContinueDrag += (_, e) =>
         {
+            queries++;
             CheckInput();
             Point cursor = default;
             if (!NativeMethods.GetCursorPos(ref cursor)) Cancel();
@@ -117,9 +143,15 @@ internal sealed class SelectionDrop
         };
         source.GiveFeedback += (_, e) =>
         {
+            feedback++;
+            lastEffect = e.Effect;
             e.UseDefaultCursors = true;
             gesture.Arm();
-            if (source.Visible) source.Follow(Cursor.Position);
+            Point cursor = default;
+            if (!NativeMethods.GetCursorPos(ref cursor)) Cancel();
+            if (gesture.Released)
+                gesture.Feedback(e.Effect, cursor, WindowFromPoint(cursor), Environment.TickCount64);
+            if (source.Visible) source.Follow(cursor);
         };
 
         // DoDragDrop pumps window messages on this STA. While stationary a
@@ -127,17 +159,17 @@ internal sealed class SelectionDrop
         // Wake just this drag's modal loop, never inject into the desktop.
         void ServiceState()
         {
+            pulses++;
             if (gesture.Committed) return;
             CheckInput();
             gesture.Expire(Environment.TickCount64);
             Point cursor = default;
             if (!NativeMethods.GetCursorPos(ref cursor)) Cancel();
-            if (gesture.Cancelled || gesture.Released)
-            {
-                if (source.Visible) source.Hide();
-                Wake(source.Handle, cursor, gesture.Cancelled);
-            }
+            if (source.Visible && (gesture.Cancelled || gesture.Released)) source.Hide();
             else if (source.Visible) source.Follow(cursor);
+            // On a background STA, a stationary cursor or a cursor outside
+            // our own window may never generate an initial mouse message.
+            Wake(source.Handle, cursor);
         }
         using var pulse = new System.Windows.Forms.Timer { Interval = 20 };
         pulse.Tick += (_, _) => ServiceState();
@@ -147,30 +179,35 @@ internal sealed class SelectionDrop
             catch (InvalidOperationException) { /* OLE already returned. */ }
         };
         pulse.Start();
+        stage = "OLE";
         DragDropEffects result = source.DoDragDrop(data, DragDropEffects.Copy);
+        stage = "returned " + result;
         pulse.Stop();
         return gesture.Committed && (result & DragDropEffects.Copy) != 0;
     }
 
     private static bool Down(Keys key) => NativeMethods.GetAsyncKeyState((IntPtr)(int)key) < 0;
 
-    private static void Wake(IntPtr source, Point cursor, bool cancel)
+    private void Wake(IntPtr source, Point cursor)
     {
         IntPtr capture = GetCapture();
+        lastCapture = capture;
+        lastPoint = cursor;
         if (capture == IntPtr.Zero || NativeMethods.GetWindowThreadProcessId(capture, out _) != NativeMethods.GetCurrentThreadId())
             capture = source;
 
-        if (cancel)
+        if (gesture.Cancelled)
         {
             // A private Escape message is handled by the OLE modal loop. No
             // keystroke ever goes to the foreground window or through MWB.
-            NativeMethods.PostMessage(capture, 0x0100, (IntPtr)(int)Keys.Escape, (IntPtr)1);
+            if (!NativeMethods.PostMessage(capture, 0x0100, (IntPtr)(int)Keys.Escape, (IntPtr)1)) failedPosts++;
             return;
         }
         ScreenToClient(capture, ref cursor);
         IntPtr packed = (IntPtr)((cursor.Y << 16) | (cursor.X & 0xFFFF));
-        NativeMethods.PostMessage(capture, 0x0200, IntPtr.Zero, packed); // WM_MOUSEMOVE
-        NativeMethods.PostMessage(capture, 0x0202, IntPtr.Zero, packed); // WM_LBUTTONUP
+        if (NativeMethods.PostMessage(capture, 0x0200, IntPtr.Zero, packed)) moves++; // WM_MOUSEMOVE
+        else failedPosts++;
+        if (gesture.Released && !NativeMethods.PostMessage(capture, 0x0202, IntPtr.Zero, packed)) failedPosts++; // WM_LBUTTONUP
     }
 
     [DllImport("user32.dll")] private static extern IntPtr GetCapture();
@@ -181,7 +218,7 @@ internal sealed class SelectionDrop
     // release, right up to the point where OLE takes ownership of the drop.
     internal sealed class Gesture(long started)
     {
-        private enum State { Starting, Hover, Released, Cancelled, Committed }
+        private enum State { Starting, Hover, Released, Checking, Confirmed, Cancelled, Committed }
         private readonly object gate = new();
         private volatile State state;
         private long deadline = started + 30_000;
@@ -189,9 +226,10 @@ internal sealed class SelectionDrop
         private IntPtr target;
 
         internal bool Ready => state == State.Hover;
-        internal bool Released => state == State.Released;
+        internal bool Released => state is State.Released or State.Checking or State.Confirmed;
         internal bool Cancelled => state == State.Cancelled;
         internal bool Committed => state == State.Committed;
+        internal string Status => state.ToString();
 
         internal void Arm()
         {
@@ -225,6 +263,21 @@ internal sealed class SelectionDrop
             }
         }
 
+        private bool Matches(Point cursor, IntPtr window, long now) =>
+            now < deadline && target == window &&
+            Math.Abs((long)position.X - cursor.X) <= 3 && Math.Abs((long)position.Y - cursor.Y) <= 3;
+
+        internal void Feedback(DragDropEffects effect, Point cursor, IntPtr window, long now)
+        {
+            lock (gate)
+            {
+                // Ignore feedback from a DragOver already in flight at up.
+                if (state is not (State.Checking or State.Confirmed)) return;
+                state = (effect & DragDropEffects.Copy) != 0 && Matches(cursor, window, now)
+                    ? State.Confirmed : State.Cancelled;
+            }
+        }
+
         internal DragAction Query(bool escape, int keys, Point cursor, IntPtr window, long now)
         {
             lock (gate)
@@ -234,10 +287,17 @@ internal sealed class SelectionDrop
                 if (Cancelled) return DragAction.Cancel;
                 if (state == State.Starting) state = State.Hover;
                 if (!Released) return DragAction.Continue;
-                if (target != window || Math.Abs((long)position.X - cursor.X) > 3 || Math.Abs((long)position.Y - cursor.Y) > 3)
+                if (!Matches(cursor, window, now))
                 {
                     state = State.Cancelled;
                     return DragAction.Cancel;
+                }
+                // Continue once so OLE renegotiates DragOver at the release
+                // point. A previous target's Copy effect cannot authorize Drop.
+                if (state != State.Confirmed)
+                {
+                    state = State.Checking;
+                    return DragAction.Continue;
                 }
                 state = State.Committed;
                 return DragAction.Drop;

@@ -1036,7 +1036,7 @@ internal static class MachineStuff
 
         ID previous = Common.DesMachineID;
         if (previous == id && NewDesMachineID == id) return true;
-        SelectionBridge.ModeChanged();
+        SelectionBridge.Cancel();
         if (byShortcut) InitAndCleanup.ReleaseAllKeys();
         if (previous != id) ReleasePreviousInput(previous);
         if (id != Common.MachineID) DragDrop.CancelPendingReturn();
@@ -1065,7 +1065,7 @@ internal static class MachineStuff
 
     internal static void SwitchToMultipleMode(bool multipleMode, bool centerScreen)
     {
-        SelectionBridge.ModeChanged();
+        SelectionBridge.Cancel();
         ID next = multipleMode ? ID.ALL : Common.MachineID;
         if (multipleMode)
         {

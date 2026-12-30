@@ -26,7 +26,15 @@ internal static class SelectionBridge
         internal readonly bool Controller = controller;
         internal readonly bool Returning = returning;
         internal bool Source => Controller != Returning;
-        internal bool Positioned = returning;
+        internal bool Positioned;
+        private readonly int[] stamps = new int[5];
+        private int issued;
+        internal int ReadyStamp(long now)
+        {
+            int stamp = unchecked((int)now);
+            stamps[issued++ % stamps.Length] = stamp;
+            return stamp;
+        }
         internal SelectionDrop Drop;
         internal bool Claimed { get; private set; }
         internal bool Ending { get; private set; }
@@ -63,7 +71,8 @@ internal static class SelectionBridge
             // A timestamp came from this receiver and is echoed unchanged.
             // No synchronized clocks are needed. Reject a stalled network.
             return !Source && ready && Positioned &&
-                (Controller || unchecked((uint)((int)time - stamp)) <= 500);
+                (Controller || (unchecked((uint)((int)time - stamp)) <= 500 &&
+                    Array.IndexOf(stamps, stamp, 0, Math.Min(issued, stamps.Length)) >= 0));
         }
     }
 
@@ -75,7 +84,7 @@ internal static class SelectionBridge
 
     internal static void Cross(ID from, ID to)
     {
-        ModeChanged();
+        Cancel();
         var local = Common.MachineID;
         if (!DragDrop.MouseDown || DragDrop.DragMachine != from || DragDrop.IsDragging || DragDrop.IsDropping ||
             !Direct(from, to, local) || Wire.Local == 0 || Common.Sk?.Hub.Active is not { } links) return;
@@ -110,14 +119,14 @@ internal static class SelectionBridge
         {
             while (true)
             {
-                await Task.Delay(s.Drop == null ? 60 : 15).ConfigureAwait(false);
+                await Task.Delay(15).ConfigureAwait(false);
                 lock (gate)
                 {
                     if (current != s) return;
                     if (!Eligible(s)) { End(s); return; }
                     if (!s.Controller && !s.Source && !s.Ending && s.Drop?.Ready == true)
                     {
-                        if (!Post(s, Wire.Ready, unchecked((int)Now))) { End(s); return; }
+                        if (!Post(s, Wire.Ready, s.ReadyStamp(Now))) { End(s); return; }
                     }
                     else continue;
                 }
@@ -135,7 +144,7 @@ internal static class SelectionBridge
         if (notify && !s.Ending) Post(s, Wire.Cancel);
     }
 
-    internal static void ModeChanged()
+    internal static void Cancel()
     {
         lock (gate) End(current);
     }
@@ -215,11 +224,6 @@ internal static class SelectionBridge
             s = current;
             if (s == null || s.Token != token || !s.Source || s.Returning != (ticket != 0) || !Eligible(s) ||
                 (s.Returning ? probe.Src != s.Link.Peer : !DragDrop.MouseDown) || !s.Claim(Now)) return;
-            if (s.Controller)
-            {
-                swallowLeft = true;
-                DragDrop.MouseDown = false;
-            }
         }
 
         if (s.Controller)
@@ -227,10 +231,19 @@ internal static class SelectionBridge
             DragDrop.StopSelectionProbe();
             // Drop onto our own non-accepting helper only. The source never
             // sees a Move result, even with Shift held.
-            if (current != s || !NativeMethods.GetCursorPos(ref p) || WindowFromPoint(p) != helper)
+            // Never swallow the physical release until the tagged cleanup
+            // actually succeeded. An early up or cancellation can race here.
+            if (current != s || !NativeMethods.GetCursorPos(ref p) || WindowFromPoint(p) != helper ||
+                DragDrop.SelectionTicket(helper) != signedToken || !DragDrop.MouseDown ||
+                current != s || !InputSimulation.MouseUp())
             { lock (gate) End(s); return; }
-            InputSimulation.MouseUp();
             DragDrop.HideSelectionTarget(helper, signedToken);
+            lock (gate)
+            {
+                if (current != s) return;
+                swallowLeft = true;
+                DragDrop.MouseDown = false;
+            }
         }
         if (bytes.Length <= 16 || (bytes.AsSpan(0, 4).SequenceEqual("IMG1"u8) && s.Link.Selections.Allowed != 2))
         { lock (gate) End(s); return; }
@@ -348,13 +361,25 @@ internal static class SelectionBridge
         }
     }
 
-    internal static void Motion(LiteLink link)
+    internal static int ReturnToken => current is { Returning: true, Controller: true } s ? s.Token : 0;
+    internal static void ReturnPosition(int token, bool moved)
+    {
+        if (token == 0) return;
+        lock (gate)
+        {
+            if (current is not { Returning: true, Controller: true } s || s.Token != token) return;
+            if (moved) s.Positioned = true;
+            else End(s);
+        }
+    }
+
+    internal static void Motion(LiteLink link, bool moved)
     {
         if (current == null) return;
         lock (gate)
         {
             if (current is not { } s) return;
-            if (s.Link != link || s.Controller) End(s);
+            if (!moved || s.Link != link || s.Controller) End(s);
             else if (!s.Source) s.Positioned = true;
         }
     }
@@ -362,7 +387,7 @@ internal static class SelectionBridge
     internal static void RemoteInput(LiteLink link, DATA packet)
     {
         if (current == null) return;
-        if (InputQueue.Move(packet)) { Motion(link); return; }
+        if (InputQueue.Move(packet)) return;
         lock (gate)
         {
             var s = current;

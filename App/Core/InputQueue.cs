@@ -12,7 +12,11 @@ internal sealed class InputQueue
     internal readonly record struct Entry(DATA Packet, long Queued, byte[] Inline = null, bool Reset = false, bool Release = false);
     private readonly Entry[] entries;
     private int first, count;
-    private bool stopped;
+    private bool stopped, wake;
+    internal void Wake()
+    {
+        lock (entries) { wake = true; Monitor.Pulse(entries); }
+    }
     private long combined;
 
     internal InputQueue(int capacity = 512) => entries = new Entry[capacity];
@@ -101,7 +105,8 @@ internal sealed class InputQueue
             for (int i = 0; i < count; ++i)
             {
                 Entry item = entries[(first + i) % entries.Length];
-                if (LiteLink.Barrier(item.Packet.Type) && item.Packet.Type != PackageType.ByeBye) continue;
+                if ((LiteLink.Barrier(item.Packet.Type) && item.Packet.Type != PackageType.ByeBye) ||
+                    SelectionChannel.IsFinish(item.Packet)) continue;
                 entries[(first + kept++) % entries.Length] = item;
             }
             for (int i = kept; i < count; ++i) entries[(first + i) % entries.Length] = default;
@@ -115,7 +120,8 @@ internal sealed class InputQueue
     {
         lock (entries)
         {
-            if (!stopped && reset == null && count == 0 && wait > 0) Monitor.Wait(entries, wait);
+            if (!stopped && !wake && reset == null && count == 0 && wait > 0) Monitor.Wait(entries, wait);
+            wake = false;
             entry = default;
             if (!stopped && reset.HasValue)
             {

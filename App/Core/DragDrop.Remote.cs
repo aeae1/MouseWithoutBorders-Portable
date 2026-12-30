@@ -176,7 +176,7 @@ internal static partial class DragDrop
         if (!LocalSelection.Valid(paths)) { RejectSelection(LocalSelection.RejectionReason(paths)); return; }
         try
         {
-            SelectionBridge.ModeChanged();
+            SelectionBridge.Cancel();
             int offer = QueuedFileTransfer.Offer(paths);
             lock (cancelSync)
             {

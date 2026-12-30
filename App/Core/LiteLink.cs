@@ -103,6 +103,7 @@ internal sealed class LiteLink
 
     internal void ProbeMovement(int session, int sequence) => motion?.ProbeTransfer(session, sequence);
 
+    internal void WakeSelection() => queue.Wake();
     internal void CancelInput(DATA cancel) => queue.CancelInput(cancel);
 
     internal void ReleaseInput()
@@ -175,6 +176,19 @@ internal sealed class LiteLink
     // Only authenticated control frames on this exact stream affect its health.
     internal void Control(DATA packet)
     {
+        if (SelectionChannel.IsFinish(packet))
+        {
+            // A move after the physical up can overtake TCP. Advance the UDP
+            // epoch and snapshot the release under the same input lock.
+            lock (Received.Gate)
+            {
+                if (!Alive || packet.Src != Peer || packet.Des != Common.MachineID ||
+                    !Received.Accept(packet.Id, true)) return;
+                Received.Motion.Checkpoint(tcp, packet, Environment.TickCount64, out _);
+                Selections.Control(tcp, packet);
+            }
+            return;
+        }
         if (Selections.Control(tcp, packet)) return;
         if (packet.Md.dwFlags == ClipboardInline.Tag) { inlineReader.Receive(tcp, this, packet); return; }
         if (packet.Src != Peer || packet.Des != Common.MachineID) return;
@@ -320,7 +334,6 @@ internal sealed class LiteLink
         Interlocked.Increment(ref Received.UdpReceived);
         Interlocked.Exchange(ref Received.LastMotionReceived, Environment.TickCount64);
         LinkMetrics.Input(PackageType.Mouse);
-        SelectionBridge.Motion(this);
         Receiver.Deliver(new DATA { Type = PackageType.Mouse, Des = Common.MachineID, Src = Peer, Md = point }, tcp);
     }
 
@@ -509,8 +522,7 @@ internal sealed class LiteLink
         }
         // The last position precedes every click/key, even on total UDP loss.
         // A late datagram from the previous TCP epoch cannot move the cursor.
-        if (packet.Type == PackageType.Hi && packet.Md.dwFlags == SelectionChannel.Finish) Checkpoint();
-        if (Barrier(packet.Type))
+        if (Barrier(packet.Type) || SelectionChannel.IsFinish(packet))
         {
             Checkpoint();
             txEpoch = packet.Id;

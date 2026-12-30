@@ -339,7 +339,7 @@ namespace MouseWithoutBorders.Class
             var keyboardHookStruct = LParamToKeyboardHookStruct(lParam);
             if (IsOwnInput(keyboardHookStruct.DwExtraInfo))
                 return NativeMethods.CallNextHookEx(hKeyboardHook, nCode, wParam, lParam);
-            if (keyboardHookStruct.VkCode == (int)VK.ESCAPE) SelectionBridge.ModeChanged();
+            if (keyboardHookStruct.VkCode == (int)VK.ESCAPE) SelectionBridge.Cancel();
             // A handled trigger belongs to this hook through its physical up,
             // even if the destination or shortcut preference has changed.
             if (shortcuts.Consume(keyboardHookStruct.VkCode, (keyboardHookStruct.Flags & (int)WM.LLKHF.UP) != 0))

@@ -198,7 +198,7 @@ namespace MouseWithoutBorders.Class
             return rv;
         }
 
-        internal static void MoveMouseEx(int x, int y)
+        internal static bool MoveMouseEx(int x, int y)
         {
             NativeMethods.INPUT mouse_input = default;
 
@@ -216,14 +216,16 @@ namespace MouseWithoutBorders.Class
 
             mouse_input.mi.dwFlags |= (int)(NativeMethods.MOUSEEVENTF.MOVE | NativeMethods.MOUSEEVENTF.ABSOLUTE);
 
+            bool sent = false;
             Common.DoSomethingInTheInputSimulationThread(() =>
             {
-                SendInputEx(mouse_input);
+                sent = SendInputEx(mouse_input) == 1;
             });
+            return sent;
         }
 
         // x, y is in pixel
-        internal static void MoveMouse(int x, int y)
+        internal static bool MoveMouse(int x, int y)
         {
             // Common.Log("Mouse move: " + x.ToString(CultureInfo.CurrentCulture) + "," + y.ToString(CultureInfo.CurrentCulture));
             NativeMethods.INPUT mouse_input = default;
@@ -235,16 +237,18 @@ namespace MouseWithoutBorders.Class
 
             Logger.LogDebug($"InputSimulation.MoveMouse: x = {x}, y = {y}.");
 
+            bool sent = false;
             Common.DoSomethingInTheInputSimulationThread(() =>
             {
-                SendInputEx(mouse_input);
+                sent = SendInputEx(mouse_input) == 1;
 
                 // NativeMethods.SetCursorPos(x, y);
             });
+            return sent;
         }
 
         // dx, dy is in pixel, relative
-        internal static void MoveMouseRelative(int dx, int dy)
+        internal static bool MoveMouseRelative(int dx, int dy)
         {
             NativeMethods.INPUT mouse_input = default;
             mouse_input.type = 0;
@@ -255,16 +259,19 @@ namespace MouseWithoutBorders.Class
 
             Logger.LogDebug($"InputSimulation.MoveMouseRelative: x = {dx}, y = {dy}.");
 
+            bool sent = false;
             Common.DoSomethingInTheInputSimulationThread(() =>
             {
-                SendInputEx(mouse_input);
+                sent = SendInputEx(mouse_input) == 1;
 
                 // NativeMethods.SetCursorPos(x, y);
             });
+            return sent;
         }
 
-        internal static void MouseUp()
+        internal static bool MouseUp()
         {
+            bool sent = false;
             Common.DoSomethingInTheInputSimulationThread(() =>
             {
                 NativeMethods.INPUT input = default;
@@ -274,9 +281,10 @@ namespace MouseWithoutBorders.Class
                 input.mi.mouseData = 0;
                 input.mi.dwFlags = (int)NativeMethods.MOUSEEVENTF.LEFTUP;
 
-                _ = SendInputEx(input);
+                sent = SendInputEx(input) == 1;
                 Logger.LogDebug("MouseUp() called");
             });
+            return sent;
         }
 
         private static bool winDown;

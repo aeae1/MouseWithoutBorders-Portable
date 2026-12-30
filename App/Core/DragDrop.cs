@@ -132,7 +132,12 @@ internal static partial class DragDrop
             if (h != IntPtr.Zero)
             {
                 ForgetRemoteTarget(h);
-                SetSelectionTicket(h, SelectionBridge.HelperToken());
+                int selection = SelectionBridge.HelperToken();
+                SetSelectionTicket(h, selection);
+                // A browser can delay rendering OLE data on the helper STA.
+                // Avoid waiting on that process from the settings UI.
+                const uint asyncNoActivate = 0x4000 | 0x0010;
+                uint flags = selection == 0 ? 0 : asyncNoActivate;
                 _ = Interlocked.Exchange(ref dragDropStep05ExCalledByIpc, 0);
 
                 Common.MainForm.Hide();
@@ -141,7 +146,7 @@ internal static partial class DragDrop
                 Point p = default;
 
                 // NativeMethods.SetWindowText(h, "");
-                _ = NativeMethods.SetWindowPos(h, NativeMethods.HWND_TOPMOST, 0, 0, 0, 0, NativeMethods.SWP_SHOWWINDOW);
+                _ = NativeMethods.SetWindowPos(h, NativeMethods.HWND_TOPMOST, 0, 0, 0, 0, NativeMethods.SWP_SHOWWINDOW | flags);
 
                 for (int i = -10; i < 10; i++)
                 {
@@ -153,7 +158,7 @@ internal static partial class DragDrop
 
                     _ = NativeMethods.GetCursorPos(ref p);
                     Logger.LogDebug("DragDropStep04: Moving Mouse Without Borders Helper to (" + p.X.ToString(CultureInfo.CurrentCulture) + ", " + p.Y.ToString(CultureInfo.CurrentCulture) + ")");
-                    _ = NativeMethods.SetWindowPos(h, NativeMethods.HWND_TOPMOST, p.X - 100 + i, p.Y - 100 + i, 200, 200, 0);
+                    _ = NativeMethods.SetWindowPos(h, NativeMethods.HWND_TOPMOST, p.X - 100 + i, p.Y - 100 + i, 200, 200, flags);
                     _ = NativeMethods.PostMessage(h, 0x000F, IntPtr.Zero, IntPtr.Zero); // WM_PAINT
                     Thread.Sleep(20);
                     Application.DoEvents();
@@ -197,7 +202,7 @@ internal static partial class DragDrop
         try
         {
             if (dragCancelledUntilPress) return;
-            SelectionBridge.ModeChanged();
+            SelectionBridge.Cancel();
             int offer = QueuedFileTransfer.Offer(paths);
             lock (cancelSync)
             {

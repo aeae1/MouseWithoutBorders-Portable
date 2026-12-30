@@ -169,7 +169,7 @@ internal sealed class SelectionPicture
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
         using var attributes = new ImageAttributes();
         attributes.SetWrapMode(WrapMode.TileFlipXY);
-        attributes.SetColorMatrix(new ColorMatrix { Matrix33 = 0.72f });
+        attributes.SetColorMatrix(new ColorMatrix { Matrix33 = 0.52f });
         g.DrawImage(image, new Rectangle(0, 0, width, height), 0, 0, Width, Height, GraphicsUnit.Pixel, attributes);
         return result;
     }

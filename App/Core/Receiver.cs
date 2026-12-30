@@ -151,10 +151,11 @@ internal static class Receiver
                     {
                         if (package.Md.dwFlags == WM.WM_MOUSEMOVE)
                         {
-                            InputSimulation.MoveMouseRelative(
+                            bool moved = InputSimulation.MoveMouseRelative(
                                 package.Md.X < 0 ? package.Md.X + Event.MOVE_MOUSE_RELATIVE : package.Md.X - Event.MOVE_MOUSE_RELATIVE,
                                 package.Md.Y < 0 ? package.Md.Y + Event.MOVE_MOUSE_RELATIVE : package.Md.Y - Event.MOVE_MOUSE_RELATIVE);
-                            _ = NativeMethods.GetCursorPos(ref lastXY);
+                            bool positionKnown = NativeMethods.GetCursorPos(ref lastXY);
+                            SelectionBridge.Motion(tcp?.Link, moved && positionKnown);
 
                             Point p = MachineStuff.MoveToMyNeighbourIfNeeded(lastXY.X, lastXY.Y, Common.MachineID);
 
@@ -182,8 +183,9 @@ internal static class Receiver
                     }
                     else
                     {
-                        _ = InputSimulation.SendMouse(package.Md);
-                        _ = NativeMethods.GetCursorPos(ref lastXY);
+                        bool sent = InputSimulation.SendMouse(package.Md) == 1;
+                        bool located = NativeMethods.GetCursorPos(ref lastXY);
+                        if (InputQueue.Move(package)) SelectionBridge.Motion(tcp?.Link, sent && located);
                     }
 
                     Common.LastX = lastXY.X;

@@ -194,6 +194,7 @@ namespace MouseWithoutBorders
                     }
                     timerHelper.Stop();
                     if (ticket != 0) Core.DragDrop.ForgetRemoteTarget(Handle);
+                    Core.DragDrop.SetSelectionTicket(Handle, 0);
                     Hide();
                 }
             }

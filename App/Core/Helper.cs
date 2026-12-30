@@ -104,6 +104,8 @@ internal static class Helper
                 {
                     if (MachineStuff.SwitchLocation.Count > 0)
                     {
+                        int selection = SelectionBridge.ReturnToken;
+                        bool moved;
                         MachineStuff.SwitchLocation.Count--;
 
                         // When we want to move mouse by pixels, we add 300k to x and y (search for XY_BY_PIXEL for other related code).
@@ -112,13 +114,14 @@ internal static class Helper
                         // MaxXY = 65535 so 100k is safe.
                         if (MachineStuff.SwitchLocation.X > Event.XY_BY_PIXEL - 100000 || MachineStuff.SwitchLocation.Y > Event.XY_BY_PIXEL - 100000)
                         {
-                            InputSimulation.MoveMouse(MachineStuff.SwitchLocation.X - Event.XY_BY_PIXEL, MachineStuff.SwitchLocation.Y - Event.XY_BY_PIXEL);
+                            moved = InputSimulation.MoveMouse(MachineStuff.SwitchLocation.X - Event.XY_BY_PIXEL, MachineStuff.SwitchLocation.Y - Event.XY_BY_PIXEL);
                         }
                         else
                         {
-                            InputSimulation.MoveMouseEx(MachineStuff.SwitchLocation.X, MachineStuff.SwitchLocation.Y);
+                            moved = InputSimulation.MoveMouseEx(MachineStuff.SwitchLocation.X, MachineStuff.SwitchLocation.Y);
                         }
 
+                        SelectionBridge.ReturnPosition(selection, moved);
                         Helper.MainFormDot();
                     }
                 }

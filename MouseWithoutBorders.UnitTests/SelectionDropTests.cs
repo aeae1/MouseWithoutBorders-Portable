@@ -26,9 +26,47 @@ public sealed class SelectionDropTests
         Assert.IsTrue(drag.Ready, "A drag may begin above an invalid drop target.");
         Assert.IsTrue(drag.Release(Destination, WindowA, 150));
         Assert.IsFalse(drag.Release(Point.Empty, (IntPtr)2, 151));
+        Assert.AreEqual(DragAction.Continue, drag.Query(false, 1, Destination, WindowA, 152));
+        drag.Feedback(DragDropEffects.Copy, Destination, WindowA, 155);
         Assert.AreEqual(DragAction.Drop, drag.Query(false, 1, Destination, WindowA, 160));
         Assert.IsTrue(drag.Committed);
         Assert.AreEqual(DragAction.Cancel, drag.Query(false, 0, Destination, WindowA, 170));
+    }
+
+    [TestMethod]
+    public void OnlyFreshFeedbackForTheReleaseTargetCanAuthorizeCopy()
+    {
+        SelectionDrop.Gesture Start()
+        {
+            var drag = new SelectionDrop.Gesture(0);
+            drag.Arm();
+            drag.Feedback(DragDropEffects.Copy, Destination, WindowA, 9);
+            Assert.IsTrue(drag.Release(Destination, WindowA, 10));
+            // An earlier DragOver may still be completing on the STA.
+            drag.Feedback(DragDropEffects.Copy, Destination, WindowA, 11);
+            Assert.AreEqual(DragAction.Continue, drag.Query(false, 0, Destination, WindowA, 12));
+            return drag;
+        }
+
+        var stalled = Start();
+        Assert.AreEqual(DragAction.Continue, stalled.Query(false, 0, Destination, WindowA, 13));
+        Assert.AreEqual(DragAction.Cancel, stalled.Query(false, 0, Destination, WindowA, 360));
+        var switched = Start();
+        switched.Feedback(DragDropEffects.Copy, Destination, (IntPtr)2, 13);
+        Assert.IsTrue(switched.Cancelled);
+        var moved = Start();
+        moved.Feedback(DragDropEffects.Copy, Point.Empty, WindowA, 13);
+        Assert.IsTrue(moved.Cancelled);
+        var refused = Start();
+        refused.Feedback(DragDropEffects.None, Destination, WindowA, 13);
+        Assert.IsTrue(refused.Cancelled);
+        var lost = Start();
+        lost.Feedback(DragDropEffects.Copy, Destination, WindowA, 13);
+        lost.Feedback(DragDropEffects.Move, Destination, WindowA, 14);
+        Assert.IsTrue(lost.Cancelled);
+        var replaced = Start();
+        replaced.Feedback(DragDropEffects.Copy, Destination, WindowA, 13);
+        Assert.AreEqual(DragAction.Cancel, replaced.Query(false, 0, Destination, (IntPtr)2, 14));
     }
 
     [TestMethod]
@@ -133,7 +171,7 @@ public sealed class SelectionDropTests
         var content = SelectionContent.TryCapture(data, pictures: false);
         Assert.IsNotNull(content);
         string? received = null;
-        int clicks = 0, drops = 0, entries = 0;
+        int clicks = 0, drops = 0, entries = 0, overs = 0, leaves = 0;
         DragDropEffects allowed = DragDropEffects.None;
         target.MouseDown += (_, _) => clicks++;
         target.MouseUp += (_, _) => clicks++;
@@ -143,7 +181,8 @@ public sealed class SelectionDropTests
             allowed = e.AllowedEffect;
             e.Effect = DragDropEffects.Copy;
         };
-        target.DragOver += (_, e) => e.Effect = DragDropEffects.Copy;
+        target.DragOver += (_, e) => { overs++; e.Effect = DragDropEffects.Copy; };
+        target.DragLeave += (_, _) => leaves++;
         target.DragDrop += (_, e) =>
         {
             received = e.Data?.GetData(DataFormats.UnicodeText) as string;
@@ -151,7 +190,7 @@ public sealed class SelectionDropTests
             e.Effect = DragDropEffects.Copy;
         };
 
-        static void PumpUntil(Func<bool> complete, string reason)
+        static void PumpUntil(Func<bool> complete, string reason, Func<string> details)
         {
             var clock = Stopwatch.StartNew();
             while (!complete() && clock.ElapsedMilliseconds < 3000)
@@ -159,7 +198,7 @@ public sealed class SelectionDropTests
                 Application.DoEvents();
                 System.Threading.Thread.Sleep(5);
             }
-            Assert.IsTrue(complete(), reason);
+            Assert.IsTrue(complete(), reason + " " + details());
         }
 
         SelectionDrop? current = null;
@@ -187,14 +226,18 @@ public sealed class SelectionDropTests
                 var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 current = SelectionDrop.TryStart(content, preview: !cancel, success => done.TrySetResult(success));
                 Assert.IsNotNull(current);
+                string Details() => $"cancel={cancel}, move={move}, entered={entries - before}, overs={overs}, " +
+                    $"leaves={leaves}, drops={drops}, ready={current.Ready}, done={done.Task.IsCompleted}, " +
+                    $"target={target.Handle}, hit={WindowFromPoint(Cursor.Position)}, pointer={Cursor.Position}, " +
+                    $"foreground={GetForegroundWindow()}, {current.Diagnostics}";
                 if (move)
                 {
-                    PumpUntil(() => current.Ready, "A drag could not begin above a non-droppable window.");
+                    PumpUntil(() => current.Ready, "A drag could not begin above a non-droppable window.", Details);
                     Cursor.Position = location;
                 }
                 PumpUntil(() => (entries > before && current.Ready) || done.Task.IsCompleted,
-                    "OLE never entered the waiting target.");
-                Assert.IsFalse(done.Task.IsCompleted, "OLE finished without a release.");
+                    "OLE never entered the waiting target.", Details);
+                Assert.IsFalse(done.Task.IsCompleted, "OLE finished without a release. " + Details());
                 Assert.IsNull(SelectionDrop.TryStart(content, true, _ => { }));
                 Assert.AreEqual(DragDropEffects.Copy, allowed);
                 Assert.AreEqual(foreground, GetForegroundWindow(), "The drag preview stole focus.");
@@ -202,10 +245,10 @@ public sealed class SelectionDropTests
                 Assert.AreEqual(previousDrops, drops);
 
                 if (cancel) current.Cancel();
-                else Assert.IsTrue(current.Release(location));
-                PumpUntil(() => done.Task.IsCompleted, "The stationary OLE loop did not finish.");
-                Assert.AreEqual(!cancel, done.Task.Result);
-                Assert.AreEqual(previousDrops + (cancel ? 0 : 1), drops);
+                else Assert.IsTrue(current.Release(location), Details());
+                PumpUntil(() => done.Task.IsCompleted, "The stationary OLE loop did not finish.", Details);
+                Assert.AreEqual(!cancel, done.Task.Result, Details());
+                Assert.AreEqual(previousDrops + (cancel ? 0 : 1), drops, Details());
                 Assert.AreEqual(0, clicks);
                 Assert.AreEqual(location, Cursor.Position);
             }
