@@ -81,13 +81,13 @@ The default install folder is `%LOCALAPPDATA%\Programs\Mouse Without Borders`. O
 ### Connect your PCs
 
 1. **Open Machine Setup.** On each PC, right-click the Mouse Without Borders icon near the Windows clock and choose **Settings**.
-2. **Make one PC visible.** Choose **Make this PC visible**. You have two minutes to find it from the other PC.
+2. **Make one PC discoverable.** Choose **Make this PC discoverable**. You have two minutes to find it from the other PC.
 3. **Pair from the other PC.** Click **Find PCs**, then **Connect** beside the right computer. If all six digits match, click **Numbers match** on both screens. MWB shares the key automatically.
 4. **Match your desk.** The solid green name bar identifies this PC. Drag the tiles into position on either PC and click **Apply** once. Repeat the pairing step to add more PCs, up to four in total.
 
 **Already have the key?** Enter the other PC’s Windows name and saved key under **Manual setup**, then click **Apply**. You can change the shared key later with **Apply**.
 
-**Combining two groups?** When each group has two PCs, put all four online and make sure the saved keys match. Make one PC visible in the first group. In the second group, click **Find PCs → Connect**. The first group keeps its layout and the two joining PCs fill its empty slots. Groups stay separate until someone connects.
+**Combining two groups?** When each group has two PCs, put all four online and make sure the saved keys match. Make one PC discoverable in the first group. In the second group, click **Find PCs → Connect**. The first group keeps its layout and the two joining PCs fill its empty slots. Groups stay separate until someone connects.
 
 **Need room?** Offline PCs still count toward the four-PC limit. Choose **Remove** and **Apply** to free a slot. The removed PC can join again with the key. To revoke the old key, check **Also change key** before applying and keep the remaining PCs online. To move a single PC out of a group, use **Leave group** on that PC.
 

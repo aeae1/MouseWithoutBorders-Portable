@@ -163,7 +163,7 @@ public sealed class B1SetupTests
             Assert.IsTrue(key.Visible);
             Assert.AreNotEqual('\0', key.PasswordChar);
             Assert.AreEqual("LOCAL-PC", form.Find<Label>("localName").Text);
-            Assert.AreEqual("Make this PC visible", form.Find<Button>("visibilityAction").Text);
+            Assert.AreEqual("Make this PC discoverable", form.Find<Button>("visibilityAction").Text);
             Assert.AreEqual("Find PCs", form.Find<Button>("find").Text);
             Assert.IsFalse(apply.Enabled);
             key.Text = "a b c";
@@ -278,7 +278,8 @@ public sealed class B1SetupTests
         {
             long until = Environment.TickCount64 + 120_000;
             form.Setup.Refresh(Group with { VisibleUntil = until });
-            StringAssert.Contains(form.Find<Label>("visibility").Text, "Visible for ");
+            Preview(form, "discoverable");
+            StringAssert.Contains(form.Find<Label>("visibility").Text, "Discoverable for ");
             Assert.AreEqual("Hide this PC", form.Find<Button>("visibilityAction").Text);
             var results = Group with
             {
@@ -288,6 +289,8 @@ public sealed class B1SetupTests
             };
             form.Setup.Refresh(results);
             Preview(form, "found");
+            Assert.AreEqual("Discoverable PCs", form.Find<Label>("resultsTitle").Text);
+            StringAssert.StartsWith(form.Find<Label>("result0Time").Text, "Discoverable for ");
             Assert.IsFalse(form.Find<Label>("visibility").Visible);
             StringAssert.Contains(form.Find<Label>("included").Text, "net");
             StringAssert.Contains(form.Find<Label>("groupHelp").Text, "Leave group");
@@ -300,6 +303,7 @@ public sealed class B1SetupTests
             };
             form.Setup.Refresh(comparing);
             Preview(form, "comparison");
+            Assert.AreEqual("Also discoverable", form.Find<Label>("otherResults").Text);
             Assert.AreEqual("012 345", form.Find<Label>("compareDigits").Text);
             Assert.IsTrue(form.Find<Button>("confirm").Enabled);
             Assert.IsTrue(form.Find<Button>("reject").Enabled);

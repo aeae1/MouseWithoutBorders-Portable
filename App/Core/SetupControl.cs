@@ -387,7 +387,7 @@ internal sealed partial class SetupController
             var peer = response.Hello;
             if (response.Status == "full") throw new SetupError(Capacity);
             if (response.Status == "busy") throw new SetupError(Blocked);
-            if (response.Status == "expired") throw new SetupError("Make the other PC visible again, then click Find PCs.");
+            if (response.Status == "expired") throw new SetupError("Make the other PC discoverable again, then click Find PCs.");
             if (returning && response.Status == "moved") throw new ContactMoved();
             if (response.Status != "hello" || !local.Compatible(peer, merging) || !SetupDesk.Names.Equals(peer.Name, target.Name)
                 || (group != Guid.Empty && group != peer.Group) || (returning && target.Device != peer.Device))

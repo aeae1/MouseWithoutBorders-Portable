@@ -148,7 +148,7 @@ internal sealed partial class SetupController : IDisposable
                 var session = visible;
                 _ = Task.Run(() => ListenForPairAsync(session));
             }
-            catch (Exception) { Note("Couldn’t make this PC visible. Check your LAN connection or use Manual setup.", true); }
+            catch (Exception) { Note("Couldn’t make this PC discoverable. Check your LAN connection or use Manual setup.", true); }
         }
     }
 
@@ -178,7 +178,7 @@ internal sealed partial class SetupController : IDisposable
             lock (gate)
             {
                 if (visible == session && Environment.TickCount64 < session.ExpiresAt && e is not OperationCanceledException)
-                    Note("Visibility ended. Make this PC visible again to retry.", true);
+                    Note("This PC is no longer discoverable. Make it discoverable again to retry.", true);
             }
         }
         finally
