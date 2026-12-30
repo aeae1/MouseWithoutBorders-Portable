@@ -74,8 +74,9 @@ internal static partial class DragDrop
         }
     }
 
-    internal static bool ReceiveDragCancellation(DATA packet, Action hide = null)
+    internal static bool ReceiveDragCancellation(DATA packet, out bool endedActiveDrag, Action hide = null)
     {
+        endedActiveDrag = false;
         if (packet.Machine3 != (ID)CancelDragMarker) return false;
         if (packet.Des != Common.MachineID && packet.Des != ID.ALL) return true;
         int offer = (int)packet.Machine2;
@@ -88,6 +89,7 @@ internal static partial class DragDrop
             // A delayed cancel must never dismiss a newer or unrelated drag.
             if (sending || receiving)
             {
+                endedActiveDrag = true;
                 consumeLeftUp = true;
                 ClearCancelledDrag(hide);
             }

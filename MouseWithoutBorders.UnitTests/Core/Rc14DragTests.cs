@@ -94,13 +94,15 @@ public sealed class Rc14DragTests
         var old = new DATA { Type = PackageType.ClipboardDragDropEnd, Des = ID.ALL, Src = (ID)12,
             Machine1 = (ID)12, Machine2 = (ID)44, Machine3 = (ID)Drag.CancelDragMarker };
         int hidden = 0;
-        Assert.IsTrue(Drag.ReceiveDragCancellation(old, () => hidden++));
+        Assert.IsTrue(Drag.ReceiveDragCancellation(old, out bool ended, () => hidden++));
+        Assert.IsFalse(ended, "An old offer must not cancel the current edge gesture.");
         Assert.AreEqual(0, hidden); Assert.IsTrue(Drag.IsIncomingOffer(45));
-        old.Machine2 = (ID)45; Assert.IsTrue(Drag.ReceiveDragCancellation(old, () => hidden++));
+        old.Machine2 = (ID)45; Assert.IsTrue(Drag.ReceiveDragCancellation(old, out ended, () => hidden++));
+        Assert.IsTrue(ended, "The swallowed cancel click must also end the relative edge gesture.");
         Assert.AreEqual(1, hidden); Assert.IsFalse(Drag.IsDropping);
         Drag.DragDropStep08_2(new DATA { Des = Common.MachineID, Src = (ID)12, Machine2 = (ID)45, Machine3 = (ID)QueuedFileTransfer.Marker });
         Assert.IsFalse(Drag.IsDropping);
-        Assert.IsFalse(Drag.ReceiveDragCancellation(new DATA { Type = PackageType.ClipboardDragDropEnd }));
+        Assert.IsFalse(Drag.ReceiveDragCancellation(new DATA { Type = PackageType.ClipboardDragDropEnd }, out _));
     }
 
     [TestMethod]

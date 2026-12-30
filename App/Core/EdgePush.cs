@@ -65,10 +65,12 @@ internal struct EdgePush
         return (edge, outward);
     }
 
-    internal void Cancel(string reason = "Cancelled")
+    internal void Cancel(string reason = "Cancelled", long? now = null)
     {
         if (!Active) return;
-        Report(reason, false, false);
+        // The UI may already show a timeout before the next input arrives.
+        long tick = now ?? (profile.Mode == EdgeMode.Original ? Environment.TickCount64 : EdgeLab.Now);
+        Report(tick > deadline ? "Timed out" : reason, false, false);
     }
 
     private bool Report(string reason, bool active = true, bool allowed = false)
@@ -98,9 +100,9 @@ internal struct EdgePush
         var (edge, outward) = Contact(bounds, x, y, motion);
         if (Active)
         {
-            if (epoch != version || options != profile || legacy != level) Cancel("Settings changed");
-            else if (from != origin || path != reading.Path) Cancel("Source changed");
-            else if (now < start || now > deadline) Cancel("Timed out");
+            if (epoch != version || options != profile || legacy != level) Cancel("Settings changed", now);
+            else if (from != origin || path != reading.Path) Cancel("Source changed", now);
+            else if (now < start || now > deadline) Cancel("Timed out", now);
         }
 
         if (edge == Side.None)
@@ -124,16 +126,16 @@ internal struct EdgePush
                 };
                 return Report(retreat >= reading.Goal ? "Waiting for second tap" : "Move farther back");
             }
-            Cancel("Backed away");
+            Cancel("Backed away", now);
             return false;
         }
 
         if (to is ID.NONE or ID.ALL || to == from)
         {
-            Cancel("Edge unavailable");
+            Cancel("Edge unavailable", now);
             return false;
         }
-        if (Active && (side != edge || destination != to)) Cancel("Target changed");
+        if (Active && (side != edge || destination != to)) Cancel("Target changed", now);
         bool tap = mode == EdgeMode.DoubleTap;
         if (!Active)
         {
@@ -163,7 +165,7 @@ internal struct EdgePush
             reading = reading with { ElapsedMs = (int)(now - start), Reports = 1 };
             return Report("Second tap", false, true);
         }
-        if (outward < 0) Cancel("Backed away");
+        if (outward < 0) Cancel("Backed away", now);
         if (outward <= 0) return false;
 
         long elapsed = now - start;

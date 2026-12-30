@@ -404,7 +404,12 @@ internal static class Receiver
 
             case PackageType.ClipboardDragDropEnd:
                 Package.PackageReceived.ClipboardDragDropEnd++;
-                if (!DragDrop.ReceiveDragCancellation(package)) DragDrop.DragDropStep12(package.Src);
+                // The sender swallowed the cancel click. Clear only its own
+                // pending return gesture, and only for a matching live offer.
+                if (!DragDrop.ReceiveDragCancellation(package, out bool endedActiveDrag))
+                    DragDrop.DragDropStep12(package.Src);
+                else if (endedActiveDrag && tcp?.Link?.Received is { } sender)
+                    sender.RelativePush.Cancel("Drag cancelled");
                 break;
 
             case PackageType.ClipboardText:

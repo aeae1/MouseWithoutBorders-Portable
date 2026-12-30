@@ -371,6 +371,24 @@ public sealed class EdgeLabTests
     }
 
     [TestMethod]
+    public void LateClicksDoNotReplaceTimeoutsAndCancelledDragsLosePartialPressure()
+    {
+        EdgeLab.Current = EdgeProfile.Default(EdgeMode.Distance);
+        var peer = new PacketWindow();
+        bool Move(long ms, int dx) => peer.RelativePush.Allow(EdgeLab.Current, 0, Here, There, Desktop,
+            Desktop.Right - 1, 10, new Point(dx, 0), ms, "relative");
+        Assert.IsFalse(Move(0, 1));
+        Assert.IsFalse(Move(10, 99));
+        peer.RelativePush.Cancel("Drag cancelled", 11);
+        Assert.AreEqual("Drag cancelled", EdgeLab.Read(11).Single().Reason);
+        Assert.IsFalse(Move(12, 10));
+        Assert.IsFalse(Move(13, 10));
+        Assert.AreEqual("Timed out", EdgeLab.Read(500)[0].Reason);
+        peer.RelativePush.Cancel("Button or wheel", 501);
+        Assert.AreEqual("Timed out", EdgeLab.Read(502)[0].Reason);
+    }
+
+    [TestMethod]
     public void HistoryStaysBoundedAndNewestFirstAcrossRepeatedCrossings()
     {
         EdgeLab.Current = EdgeProfile.Default(EdgeMode.Original);
