@@ -106,7 +106,7 @@ internal static class Event
                     myLastX = contact.X;
                     myLastY = contact.Y;
 
-                    PrepareToSwitchToMachine(target, p);
+                    PrepareToSwitchToMachine(target, p, edgePush.ExitSide);
                 }
             }
             else edgePush.Cancel(e.dwFlags == WM.WM_MOUSEMOVE ? "Switching disabled" : "Button or wheel");
@@ -188,7 +188,7 @@ internal static class Event
             ((EasyMouseOption)Setting.Values.EasyMouse == EasyMouseOption.Enable || InputHook.EasyMouseKeyDown);
     }
 
-    internal static void PrepareToSwitchToMachine(ID newDesMachineID, Point desMachineXY)
+    internal static void PrepareToSwitchToMachine(ID newDesMachineID, Point desMachineXY, string exitSide = null)
     {
         Logger.LogDebug($"PrepareToSwitchToMachine: newDesMachineID = {newDesMachineID}, desMachineXY = {desMachineXY}");
 
@@ -242,6 +242,7 @@ internal static class Event
             if (EmergencyReturn.CanSwitch && MachineStuff.NewDesMachineID == newDesMachineID)
             {
                 CompleteSwitch(previous, newDesMachineID, handoff: true);
+                EdgeFeedback.Cross(previous, newDesMachineID, desMachineXY, exitSide);
             }
         }
     }

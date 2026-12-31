@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <!-- Portable fork version and repository metadata. -->
-    <Version>1.5.0-rc.1</Version>
+    <Version>1.5.0-rc.2</Version>
     <VersionChannel>prerelease</VersionChannel>
     <ChecksumAlgorithm>SHA256</ChecksumAlgorithm>
 

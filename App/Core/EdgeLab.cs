@@ -16,7 +16,7 @@ internal sealed record EdgeProfile(EdgeMode Mode, int Pixels, int DurationMs, in
         EdgeMode.Twin => new(mode, 120, 150, 300),
         EdgeMode.Light => new(mode, 16, 60, 90),
         EdgeMode.Firm => new(mode, 32, 120, 90),
-        EdgeMode.Heavy => new(mode, 48, 180, 90),
+        EdgeMode.Heavy => new(mode, 1250, 63, 58),
         EdgeMode.DoubleTap => new(mode, 12, 300, 0),
         EdgeMode.Wall => new(mode, 80, 1000, 150),
         EdgeMode.Sky => new(mode, 80, 180, 300),
@@ -39,7 +39,8 @@ internal static class EdgeLab
     // for experimental presets. Gesture state never spans a profile change.
     private static readonly long Origin = Environment.TickCount64;
     private static readonly long Start = Stopwatch.GetTimestamp();
-    private static volatile EdgeProfile current = EdgeProfile.Default(EdgeMode.Firm);
+    internal static readonly EdgeProfile Startup = EdgeProfile.Default(EdgeMode.Heavy);
+    private static volatile EdgeProfile current = Startup;
     private static long serial;
     private static int epoch;
 

@@ -160,11 +160,13 @@ public sealed class EdgeLabTests
     [DataRow(16, 60)]
     [DataRow(32, 120)]
     [DataRow(48, 180)]
+    [DataRow(1250, 63)]
     [DataRow(80, 1000)]
     public void GradualPresetsStayDistinctEvenAtHighSpeed(int pixels, int duration)
     {
-        EdgeMode mode = duration switch { 60 => EdgeMode.Light, 120 => EdgeMode.Firm, 180 => EdgeMode.Heavy, _ => EdgeMode.Wall };
-        EdgeLab.Current = EdgeProfile.Default(mode);
+        EdgeMode mode = duration switch { 60 => EdgeMode.Light, 120 => EdgeMode.Firm, 63 or 180 => EdgeMode.Heavy, _ => EdgeMode.Wall };
+        // Keep the previous strong configuration in the timing sweep too.
+        EdgeLab.Current = duration == 180 ? new EdgeProfile(mode, 48, 180, 90) : EdgeProfile.Default(mode);
         Assert.AreEqual(pixels, EdgeLab.Current.Pixels);
         Assert.AreEqual(duration, EdgeLab.Current.DurationMs);
         foreach (string path in Paths)
@@ -175,8 +177,8 @@ public sealed class EdgeLabTests
             Assert.IsFalse(p.Move(0, 800));
             int ms = interval;
             for (; ms < duration; ms += interval)
-                Assert.IsFalse(p.Move(ms, 120, ms / 2), $"{mode} opened early after {ms} ms at {interval} ms/report on {path}.");
-            Assert.IsTrue(p.Move(ms, 120, ms / 2), $"{mode} failed at {ms} ms on {path}.");
+                Assert.IsFalse(p.Move(ms, Math.Max(120, pixels), ms / 2), $"{mode} opened early after {ms} ms at {interval} ms/report on {path}.");
+            Assert.IsTrue(p.Move(ms, Math.Max(120, pixels), ms / 2), $"{mode} failed at {ms} ms on {path}.");
         }
     }
 

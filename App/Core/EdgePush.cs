@@ -15,6 +15,8 @@ internal struct EdgePush
     private long start, deadline;
     private EdgeProfile profile;
     private EdgeReading reading;
+    private int along, energy;
+    internal string ExitSide { get; private set; }
     private static readonly EdgeProfile Original = EdgeProfile.Default(EdgeMode.Original);
     internal readonly bool Active => profile != null;
 
@@ -77,7 +79,21 @@ internal struct EdgePush
     {
         reading = reading with { Reason = reason, Active = active, Allowed = allowed, Progress = allowed ? 100 : reading.Progress };
         EdgeLab.Publish(reading, deadline, epoch);
-        if (!active) this = default;
+        // Send the same gated percentage used by diagnostics. Movement
+        // energy can brighten the artwork, never advance a crossing.
+        if (!allowed && EdgeFeedback.Sink is { } send && epoch == EdgeLab.Epoch)
+        {
+            long at = EdgeLab.Now;
+            int remaining = active ? (int)Math.Clamp(deadline - at, 0, 1000) : 0;
+            send(origin, new EdgeCue(active ? CueKind.Push : CueKind.Cancel, reading.Side,
+                along, reading.Progress, energy, at, remaining));
+        }
+        if (!active)
+        {
+            string exit = allowed ? reading.Side : null;
+            this = default;
+            ExitSide = exit;
+        }
         return allowed;
     }
 
@@ -137,6 +153,8 @@ internal struct EdgePush
         }
         if (Active && (side != edge || destination != to)) Cancel("Target changed", now);
         bool tap = mode == EdgeMode.DoubleTap;
+        int previousAlong = along;
+        along = EdgeCue.Fraction(edge is Side.Left or Side.Right, bounds, x, y);
         if (!Active)
         {
             // Initial impact contributes nothing, even on a very fast flick.
@@ -166,7 +184,12 @@ internal struct EdgePush
             return Report("Second tap", false, true);
         }
         if (outward < 0) Cancel("Backed away", now);
-        if (outward <= 0) return false;
+        if (outward <= 0)
+        {
+            // Slide the artwork along the edge without extending the deadline.
+            if (Active && along != previousAlong) { energy = 0; return Report(reading.Reason); }
+            return false;
+        }
 
         long elapsed = now - start;
         int raw = (int)Math.Min(int.MaxValue, reading.Distance + outward);
@@ -176,6 +199,8 @@ internal struct EdgePush
         int goalPx = reading.Goal;
         int duration = reading.DurationMs;
         long gap = now - (deadline - reading.ResetMs);
+        int force = (int)Math.Min(100, 32L * outward / Math.Max(1L, gap));
+        energy = Math.Max(force, Math.Max(0, energy - (int)Math.Clamp(gap * 2, 1, 100)));
         deadline = now + reading.ResetMs;
         // The Sky reference uses total time since contact, including gaps.
         activeMs = (int)Math.Min(duration, mode == EdgeMode.Sky ? elapsed : activeMs + Math.Clamp(gap, 0L, 24L));

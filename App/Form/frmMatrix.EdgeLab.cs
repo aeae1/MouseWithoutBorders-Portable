@@ -39,7 +39,8 @@ internal partial class FrmMatrix
         private readonly Timer clock = new() { Interval = 85 };
         private readonly Label title, help, recent, foot;
         private readonly ComboBox mode;
-        private readonly Button defaults, clear, copy, older, newer;
+        private readonly Button defaults, clear, copy, older, newer, effects;
+        private EdgeEffectsWindow studio;
         private readonly CheckBox freeze;
         private readonly TrackBar[] sliders = new TrackBar[3];
         private readonly NumericUpDown[] numbers = new NumericUpDown[3];
@@ -70,10 +71,12 @@ internal partial class FrmMatrix
             ResizeRedraw = true;
             SuspendLayout();
             title = Caption("Test preset", true);
+            effects = ActionButton("edgeEffects", "Edge effects…",
+                "Preview eight animations and tune the glow at the screen edge. Changes last until you exit MWB.", OpenStudio);
             mode = Add(new ComboBox { Name = "edgeMode", DropDownStyle = ComboBoxStyle.DropDownList,
                 AccessibleName = "Edge resistance preset", MaxDropDownItems = names.Length });
             mode.Items.AddRange(names);
-            Tip(mode, "Choose a preset to try it immediately. Each keeps its own adjustments until MWB exits. Default on launch is D.");
+            Tip(mode, "Choose a preset to try it immediately. Each keeps its own adjustments until MWB exits. Default on launch is E (1,250 px, 63 ms push, 58 ms reset).");
             defaults = ActionButton("edgeDefaults", "Reset", "Restore this preset’s starting values. Other presets keep their settings.",
                 () => SelectProfile(EdgeProfile.Default(EdgeLab.Current.Mode)));
             help = Caption("");
@@ -130,6 +133,20 @@ internal partial class FrmMatrix
             Sync();
             RefreshResults(true);
             ResumeLayout(true);
+        }
+
+        private void OpenStudio()
+        {
+            if (studio == null || studio.IsDisposed)
+            {
+                studio = new EdgeEffectsWindow();
+                studio.Show(FindForm());
+            }
+            else
+            {
+                if (studio.WindowState == FormWindowState.Minimized) studio.WindowState = FormWindowState.Normal;
+                studio.Activate();
+            }
         }
 
         private T Add<T>(T control) where T : Control
@@ -310,7 +327,7 @@ internal partial class FrmMatrix
         private void CopyResults()
         {
             var p = EdgeLab.Current;
-            var b = new StringBuilder("MWB 1.5.0-rc.1 · Edge Lab\n");
+            var b = new StringBuilder("MWB 1.5.0-rc.2 · Edge Lab\n");
             b.AppendLine($"{names[(int)p.Mode]} · Switch at edges = {ActivationText} · Relative = {Setting.Values.MoveMouseRelatively}");
             if (p.Mode == EdgeMode.Original) b.AppendLine($"1.4.9 level = {Setting.Values.EdgeResistance} (0 none, 1 light, 2 firm)");
             else b.AppendLine($"Selected target = {p.Pixels} px / {p.DurationMs} ms / idle {p.ResetMs} ms");
@@ -441,7 +458,9 @@ internal partial class FrmMatrix
                 int col = width * 52 / 100, right = margin + col + margin;
                 int row = Math.Max(mode.PreferredHeight, f * 8 / 5);
                 int y = gap, titleHeight = f + gap;
-                title.SetBounds(margin, y, col, titleHeight);
+                int actionWidth = Math.Max(f * 7, TextRenderer.MeasureText(effects.Text, Font).Width + 3 * gap);
+                title.SetBounds(margin, y, col - actionWidth - gap, titleHeight);
+                effects.SetBounds(margin + col - actionWidth, y - 1, actionWidth, titleHeight + 2);
                 y += titleHeight + gap;
                 int resetWidth = Math.Max(f * 4, TextRenderer.MeasureText(defaults.Text, Font).Width + gap);
                 mode.SetBounds(margin, y, col - resetWidth - gap, mode.PreferredHeight);
@@ -486,7 +505,7 @@ internal partial class FrmMatrix
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { clock.Dispose(); heading?.Dispose(); }
+            if (disposing) { studio?.Dispose(); clock.Dispose(); heading?.Dispose(); }
             base.Dispose(disposing);
         }
     }

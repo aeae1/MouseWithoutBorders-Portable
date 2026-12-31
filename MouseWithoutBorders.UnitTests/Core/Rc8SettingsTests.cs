@@ -638,6 +638,18 @@ public sealed class Rc8SettingsTests
                 }
             }
             CheckLayout();
+            if (scale == 100)
+            {
+                var owner = tabs.FindForm()!;
+                var launcher = Find<Button>("edgeEffects");
+                launcher.PerformClick();
+                Application.DoEvents();
+                launcher.PerformClick();
+                var gallery = owner.OwnedForms.OfType<EdgeEffectsWindow>().Single();
+                Assert.IsTrue(gallery.Visible);
+                gallery.Close();
+                Application.DoEvents();
+            }
             foreach (var preset in Enum.GetValues<EdgeMode>())
             {
                 mode.SelectedIndex = (int)preset;
@@ -667,7 +679,8 @@ public sealed class Rc8SettingsTests
                     };
                     var slider = sliders[i];
                     var value = values[i];
-                    Assert.AreEqual(ActiveValue(), slider.Value);
+                    int expectedPosition = i == 0 && ActiveValue() > 400 ? 400 + (ActiveValue() - 400) / 10 : ActiveValue();
+                    Assert.AreEqual(expectedPosition, slider.Value);
                     Assert.AreEqual(ActiveValue(), (int)value.Value);
                     if (i == 0 && preset != EdgeMode.DoubleTap)
                     {
