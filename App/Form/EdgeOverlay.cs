@@ -94,7 +94,9 @@ internal sealed class EdgeDisplay : IDisposable
     private readonly EdgeMailbox mailbox = new();
     private readonly EdgeMailbox.Entry[] batch = new EdgeMailbox.Entry[4];
     private EdgeOverlay overlay;
-    private EdgeCue? latest;
+    private readonly EdgeHover hover = new();
+    private EdgeCue? latest, displayedRest;
+    private EdgeLook displayedLook;
     private IntPtr host;
     private bool painting;
     private long retry;
@@ -150,11 +152,6 @@ internal sealed class EdgeDisplay : IDisposable
         }
     }
 
-    // A coalesced interior movement must not erase the start of a press,
-    // a double-tap retreat or a just-received arrival flash.
-    internal static bool MayPreview(EdgeCue? latest, EdgeLook look, long now) =>
-        latest is not { } active || active.ApproachPx != 0 || active.Alpha(look, now) == 0;
-
     private void PaintNext()
     {
         if (painting || host == IntPtr.Zero) return;
@@ -166,20 +163,34 @@ internal sealed class EdgeDisplay : IDisposable
             for (int i = 0; i < count; i++)
             {
                 var item = batch[i];
-                if (item.Desktop == Common.MachineID) latest = item.Cue;
-                else Forward(item, now);
+                if (item.Desktop != Common.MachineID) { Forward(item, now); continue; }
+                latest = item.Cue;
+                if (item.Cue.Kind == CueKind.Exit)
+                {
+                    hover.Clear();
+                    motion = null;
+                }
             }
             var look = EdgeLook.Current;
-            if (motion is { } sample && MayPreview(latest, look, now))
-                latest = sample.Resolve(look, now);
-            if (latest is { } cue && cue.Alpha(look, now) > 0 && now >= retry &&
-                !Common.RunOnLogonDesktop && !Common.RunOnScrSaverDesktop)
+            if (now >= retry && !Common.RunOnLogonDesktop && !Common.RunOnScrSaverDesktop)
             {
-                overlay ??= new EdgeOverlay();
-                overlay.Render(cue, look, now, SystemInformation.VirtualScreen);
-                return;
+                if (latest is { } signal && signal.Alpha(look, now) <= 0) latest = null;
+                var rest = hover.Update(motion, look, now);
+                if (EdgeHover.Frame(latest, rest, look, now) is { } cue)
+                {
+                    // Keep full-rate response to movement, but only redraw
+                    // a stationary hint when renewed or its appearance changes.
+                    if (latest == null && displayedRest == cue && look == displayedLook &&
+                        overlay is { Visible: true }) return;
+                    overlay ??= new EdgeOverlay();
+                    overlay.Render(cue, look, now, SystemInformation.VirtualScreen);
+                    displayedRest = latest == null ? rest : null;
+                    displayedLook = look;
+                    return;
+                }
             }
-            latest = null;
+            latest = displayedRest = null;
+            hover.Clear();
             if (overlay is { Visible: true }) overlay.Hide();
             // Keep one timer interval after forwarding too. Otherwise a
             // remote-only push could wake the window once per mouse report.
@@ -188,7 +199,8 @@ internal sealed class EdgeDisplay : IDisposable
         catch (Exception)
         {
             // Losing the display or the graphics device must not break input.
-            latest = null;
+            latest = displayedRest = null;
+            hover.Clear();
             retry = EdgeLab.Now + 1500;
             overlay?.Dispose();
             overlay = null;

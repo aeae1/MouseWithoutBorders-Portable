@@ -2,7 +2,6 @@
 #if PORTABLE_SINGLE_FILE
 using System;
 using System.Drawing;
-using System.Linq;
 using System.Text;
 using System.Windows.Forms;
 using MouseWithoutBorders.Class;
@@ -23,15 +22,6 @@ internal partial class FrmMatrix
     // can be destroyed and recreated while a different PC owns the pointer.
     private sealed class EdgeLabView : Panel
     {
-        private static readonly EdgeProfile[] session = Enum.GetValues<EdgeMode>().Select(EdgeProfile.Default).ToArray();
-        private static readonly string[] names =
-        [
-            "Original · Follow Options", "A · Distance only", "B · Distance + time",
-            "C · Gradual light", "D · Gradual firm", "E · Gradual strong",
-            "F · Double-tap", "G · One-second test", "H · SkyGlide style",
-        ];
-
-        private static string Code(EdgeMode mode) => mode == EdgeMode.Original ? "Orig." : ((char)('A' + (int)mode - 1)).ToString();
         private static Color Jade => SystemInformation.HighContrast ? SystemColors.ControlText : Color.FromArgb(14, 96, 78);
         private static Color Faint => SystemInformation.HighContrast ? SystemColors.ControlText : Color.FromArgb(80, 93, 90);
         private static Color Pale => SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(227, 241, 236);
@@ -72,13 +62,17 @@ internal partial class FrmMatrix
             SuspendLayout();
             title = Caption("Test preset", true);
             effects = ActionButton("edgeEffects", "Edge effects…",
-                "Preview 12 animations and choose how far from the edge the glow begins. Changes last until you exit MWB.", OpenStudio);
+                "Preview eight effects and choose how far from the edge the glow begins. Changes last until you exit MWB.", OpenStudio);
             mode = Add(new ComboBox { Name = "edgeMode", DropDownStyle = ComboBoxStyle.DropDownList,
-                AccessibleName = "Edge resistance preset", MaxDropDownItems = names.Length });
-            mode.Items.AddRange(names);
-            Tip(mode, "Choose a preset to try it immediately. Each keeps its own adjustments until MWB exits. Default on launch is E (1,510 px, 10 ms push, 58 ms reset).");
+                AccessibleName = "Edge resistance preset", MaxDropDownItems = EdgeLab.PresetNames.Length });
+            mode.Items.AddRange(EdgeLab.PresetNames);
+            Tip(mode, "Light (default) takes 700 px of outward travel, Medium 1,300 px and Strong 2,000 px. Changes also apply in Options until you exit MWB.");
             defaults = ActionButton("edgeDefaults", "Reset", "Restore this preset’s starting values. Other presets keep their settings.",
-                () => SelectProfile(EdgeProfile.Default(EdgeLab.Current.Mode)));
+                () =>
+                {
+                    EdgeLab.EditPreset(EdgeProfile.Default(EdgeLab.Current.Mode));
+                    RefreshPreset();
+                });
             help = Caption("");
             help.Name = "edgeExplanation";
             help.ForeColor = Faint;
@@ -97,7 +91,7 @@ internal partial class FrmMatrix
 
             meter = Add(new LabCanvas { Name = "edgeMeter", AccessibleName = "Edge pressure", BackColor = Pale });
             meter.Paint += (_, e) => DrawMeter(e.Graphics);
-            Tip(meter, "Shows the latest eligible contact. Travel counts outward movement, or retreat for F. Reports counts input samples. A pass means the resistance check allowed a handoff. It does not confirm a connection.");
+            Tip(meter, "Shows the latest eligible contact. Travel counts outward movement after contact. Reports counts input samples. A pass means the resistance check allowed a handoff. It does not confirm a connection.");
 
             recent = Caption("Recent attempts", true);
             freeze = Add(new CheckBox { Name = "edgeFreeze", Text = "Freeze", UseVisualStyleBackColor = true });
@@ -122,13 +116,15 @@ internal partial class FrmMatrix
             foot.ForeColor = Faint;
             mode.SelectedIndexChanged += (_, _) =>
             {
-                if (!updating && mode.SelectedIndex >= 0) SelectProfile(session[mode.SelectedIndex]);
+                if (updating || mode.SelectedIndex < 0) return;
+                EdgeLab.SelectPreset(mode.SelectedIndex);
+                RefreshPreset();
             };
             clock.Tick += (_, _) => RefreshResults(false);
             VisibleChanged += (_, _) =>
             {
                 clock.Enabled = Visible;
-                if (Visible) { Sync(); RefreshResults(true); }
+                if (Visible) RefreshPreset();
             };
             Sync();
             RefreshResults(true);
@@ -178,10 +174,8 @@ internal partial class FrmMatrix
             return c;
         }
 
-        private void SelectProfile(EdgeProfile profile)
+        private void RefreshPreset()
         {
-            session[(int)profile.Mode] = profile;
-            EdgeLab.Current = profile;
             restoreNote = 0;
             Sync();
             RefreshResults(true);
@@ -212,8 +206,7 @@ internal partial class FrmMatrix
             {
                 sliders[i].Value = ToSlider(i, value);
                 numbers[i].Value = value;
-                session[(int)p.Mode] = next;
-                EdgeLab.Current = next;
+                EdgeLab.EditPreset(next);
             }
             finally { updating = false; }
             restoreNote = 0;
@@ -228,44 +221,28 @@ internal partial class FrmMatrix
             {
                 var p = EdgeLab.Current;
                 var start = EdgeProfile.Default(p.Mode);
-                bool original = p.Mode == EdgeMode.Original, tap = p.Mode == EdgeMode.DoubleTap;
-                mode.SelectedIndex = (int)p.Mode;
-                defaults.Enabled = !original;
-                string level = Setting.Values.EdgeResistance switch { 1 => "Light push", 2 => "Firm push", _ => "None" };
-                help.Text = p.Mode switch
-                {
-                    EdgeMode.Original => $"Uses {level} from Options, exactly as in 1.4.9. Change it on that tab.",
-                    EdgeMode.Distance => "Push past the edge. A quick flick can supply the whole distance.",
-                    EdgeMode.Twin => "Reach both targets. A large first push counts, but keep moving to cross.",
-                    EdgeMode.DoubleTap => "Touch the edge, pull back, then hit the same edge again within the time limit.",
-                    EdgeMode.Wall => "Long push to check resistance. The default is a full second.",
-                    EdgeMode.Sky => "Gradual pressure with a time cap. Try a fast flick, then a steady push.",
-                    _ => "Keep pushing outward. Pressure builds gradually, even with a fast mouse.",
-                };
+                mode.SelectedIndex = EdgeLab.SelectedPreset;
+                help.Text = "Push past the edge to switch PCs. Strong takes more travel than Medium or Light.";
                 Tip(help, help.Text);
-                int saved = Setting.Values.EdgeResistance switch { 1 => 8, 2 => 24, _ => 0 };
-                Row(0, tap ? "Pull back" : "Distance", tap ? 2 : 1, tap ? 80 : MaxDistance, original ? saved : p.Pixels,
-                    !original, start.Pixels, tap ? "Move inward by this many pixels before hitting the same edge again." :
+                Row(0, "Distance", 1, MaxDistance, p.Pixels, start.Pixels,
                     "Outward travel after contact, from 1 to 4,000 px. Above 400 px the slider moves in 10 px steps. Type a number for exact control.");
-                Row(1, tap ? "Tap window" : "Min. push", tap ? 100 : 10, tap ? 1000 : 1200, p.DurationMs,
-                    !original && p.Mode != EdgeMode.Distance, start.DurationMs, tap ?
-                    "Maximum time from first contact to the second hit." : "Minimum push time. Waiting without outward movement never switches PCs.");
-                Row(2, "Idle reset", 1, 500, original ? 180 : p.ResetMs, !original && !tap, start.ResetMs,
+                Row(1, "Min. push", 10, 1200, p.DurationMs, start.DurationMs,
+                    "Minimum push time. Waiting without outward movement never switches PCs.");
+                Row(2, "Idle reset", 1, 500, p.ResetMs, start.ResetMs,
                     "Longest gap between outward movements, from 1 to 500 ms. At 1 ms, a 2 ms gap resets your push. Increase this if attempts keep timing out.");
             }
             finally { updating = false; }
         }
 
-        private void Row(int i, string text, int min, int max, int value, bool enabled, int initial, string explanation)
+        private void Row(int i, string text, int min, int max, int value, int initial, string explanation)
         {
             captions[i].Text = text;
             var s = sliders[i];
             var n = numbers[i];
-            s.Enabled = n.Enabled = captions[i].Enabled = units[i].Enabled = enabled;
             n.Minimum = s.Minimum = 0;
             s.Maximum = ToSlider(i, max);
             n.Maximum = max;
-            s.Minimum = enabled ? min : 0;
+            s.Minimum = min;
             n.Minimum = s.Minimum;
             s.LargeChange = Math.Max(1, s.Maximum / 20);
             s.SmallChange = 1;
@@ -273,8 +250,7 @@ internal partial class FrmMatrix
             s.Value = ToSlider(i, (int)n.Value);
             s.AccessibleName = text;
             n.AccessibleName = text + " in " + units[i].Text;
-            string tooltip = enabled ? $"{explanation} Default for this preset is {initial} {units[i].Text}."
-                : EdgeLab.Current.Mode == EdgeMode.Original ? "The original preset follows Options." : "This preset doesn’t use this setting.";
+            string tooltip = $"{explanation} Default for this preset is {initial} {units[i].Text}.";
             Tip(captions[i], tooltip);
             Tip(s, tooltip);
             Tip(n, tooltip);
@@ -327,14 +303,13 @@ internal partial class FrmMatrix
         private void CopyResults()
         {
             var p = EdgeLab.Current;
-            var b = new StringBuilder("MWB 1.5.0-rc.3 · Edge Lab\n");
-            b.AppendLine($"{names[(int)p.Mode]} · Switch at edges = {ActivationText} · Relative = {Setting.Values.MoveMouseRelatively}");
-            if (p.Mode == EdgeMode.Original) b.AppendLine($"1.4.9 level = {Setting.Values.EdgeResistance} (0 none, 1 light, 2 firm)");
-            else b.AppendLine($"Selected target = {p.Pixels} px / {p.DurationMs} ms / idle {p.ResetMs} ms");
-            b.AppendLine("Attempt\tMode\tEdge\tInput\tTravel_px\tGoal_px\tMin_or_tap_ms\tReset_ms\tElapsed_ms\tReports\tProgress_%\tResult");
+            var b = new StringBuilder("MWB 1.5.0-rc.4 · Edge Lab\n");
+            b.AppendLine($"{EdgeLab.PresetName(p.Mode)} · Switch at edges = {ActivationText} · Relative = {Setting.Values.MoveMouseRelatively}");
+            b.AppendLine($"Selected target = {p.Pixels} px / {p.DurationMs} ms / idle {p.ResetMs} ms");
+            b.AppendLine("Attempt\tMode\tEdge\tInput\tTravel_px\tGoal_px\tMin_push_ms\tReset_ms\tElapsed_ms\tReports\tProgress_%\tResult");
             foreach (var r in rows)
             {
-                b.AppendLine($"{r.Id}\t{Code(r.Mode)}\t{r.Side}\t{r.Path}\t{r.Distance}\t{r.Goal}\t{r.DurationMs}\t{r.ResetMs}\t{r.ElapsedMs}\t{r.Reports}\t{r.Progress}\t{r.Reason}");
+                b.AppendLine($"{r.Id}\t{EdgeLab.PresetName(r.Mode)}\t{r.Side}\t{r.Path}\t{r.Distance}\t{r.Goal}\t{r.DurationMs}\t{r.ResetMs}\t{r.ElapsedMs}\t{r.Reports}\t{r.Progress}\t{r.Reason}");
             }
             try
             {
@@ -366,7 +341,7 @@ internal partial class FrmMatrix
             var r = any ? rows[0] : default;
             Color ink = SystemColors.ControlText;
             string label = freeze.Checked ? "Frozen" : !any ? "Live pressure" : r.Active ? "Live push" : "Last attempt";
-            Print(g, label + (any ? "  ·  " + Code(r.Mode) : ""), heading ?? Font, Jade,
+            Print(g, label + (any ? "  ·  " + EdgeLab.PresetName(r.Mode) : ""), heading ?? Font, Jade,
                 new Rectangle(margin, margin / 2, w * 2 / 3, row));
             Print(g, any ? $"{r.Progress}%" : "0%", heading ?? Font, Jade,
                 new Rectangle(margin + w * 2 / 3, margin / 2, w / 3, row), true);
@@ -389,7 +364,7 @@ internal partial class FrmMatrix
                 Print(g, any ? amount.ToString() : "—", heading ?? Font, ink, new Rectangle(cell * pos, y, cell, row), true);
                 Print(g, caption, Font, Faint, new Rectangle(cell * pos, y + row, cell, row), true);
             }
-            Metric(0, any && r.Mode == EdgeMode.DoubleTap ? "Back px" : "Travel px", r.Distance);
+            Metric(0, "Travel px", r.Distance);
             Metric(1, "Time ms", r.ElapsedMs);
             Metric(2, "Reports", r.Reports);
         }
@@ -399,7 +374,7 @@ internal partial class FrmMatrix
             int w = history.ClientSize.Width, h = history.ClientSize.Height;
             int row = h / (PageSize + 1);
             if (row < 1) return;
-            int[] x = [1, 11, 22, 36, 49, 60, 72, 100];
+            int[] x = [1, 14, 25, 38, 52, 63, 73, 100];
             string[] labels = ["Mode", "Edge", "Input", "Travel", "Time", "Push", "Result"];
             using var shade = new SolidBrush(SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(235, 239, 237));
             g.FillRectangle(shade, 0, 0, w, row);
@@ -420,7 +395,7 @@ internal partial class FrmMatrix
                 int n = i + 1;
                 var ink = SystemColors.ControlText;
                 if (i > 0) g.DrawLine(SystemPens.ControlLight, 0, n * row, w, n * row);
-                Cell(0, n, Code(r.Mode), Jade);
+                Cell(0, n, EdgeLab.PresetName(r.Mode), Jade);
                 Cell(1, n, r.Side, ink);
                 Cell(2, n, r.Path, ink);
                 Cell(3, n, $"{r.Distance} px", ink);

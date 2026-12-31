@@ -228,10 +228,10 @@ internal partial class FrmMatrix
         var activation = page.Choice(comboBoxEasyMouseOption, "Switch at edges", "Always",
             "Move across an edge to switch PCs. You can require Ctrl or Shift, or turn edge switching off and use a keyboard shortcut.");
         edgeResistance = new ComboBox { Name = "edgeResistance" };
-        string[] levels = ["None", "Light push", "Firm push"];
-        ListChoices(edgeResistance, levels[Math.Clamp(Setting.Values.EdgeResistance, 0, 2)], levels);
-        var resistance = page.Choice(edgeResistance, "Original resistance", "None",
-            "Only used by the Original preset in Edge Lab. None crosses immediately. Light and Firm require 8 and 24 extra pixels.");
+        var levels = EdgeLab.PresetNames;
+        ListChoices(edgeResistance, levels[Math.Max(0, EdgeLab.SelectedPreset)], levels);
+        var resistance = page.Choice(edgeResistance, "Edge resistance", "Light",
+            "Choose how far to push after reaching the edge. Light starts at 700 px, Medium at 1,300 px and Strong at 2,000 px. Tune the preset in Edge Lab. Resets on exit.");
         var wrap = page.Check(checkBoxCircle, "Wrap around the layout", false,
             "Move past the last PC in a row to continue on the first PC at the opposite edge.");
         var corners = page.Check(checkBoxBlockMouseAtCorners, "Block switching near corners", false,
@@ -282,21 +282,16 @@ internal partial class FrmMatrix
             () => Setting.Values.ShowClipNetStatus, value => Setting.Values.SetBackgroundNotifications(value));
         var footer = page.Add(new Panel { Name = "optionsDivider", BackColor = SystemColors.ControlLight });
         var legend = page.Legend("defaultLegend");
-        var saves = page.Caption("Changes save automatically on this PC.");
+        var saves = page.Caption("Edge Lab settings last until MWB exits.");
         saves.TextAlign = ContentAlignment.MiddleCenter;
-        void ShowPreset()
+        saves.ForeColor = SystemInformation.HighContrast ? SystemColors.ControlText : Color.FromArgb(14, 96, 78);
+        page.VisibleChanged += (_, _) =>
         {
-            var selected = EdgeLab.Current.Mode;
-            saves.Text = selected == EdgeMode.Original ? "Changes save automatically on this PC."
-                : $"Edge Lab {(char)('A' + (int)selected - 1)} overrides resistance.";
-            saves.ForeColor = SystemInformation.HighContrast || selected == EdgeMode.Original
-                ? SystemColors.ControlText : Color.FromArgb(14, 96, 78);
-        }
-        page.VisibleChanged += (_, _) => { if (page.Visible) ShowPreset(); };
-        ShowPreset();
+            if (page.Visible) edgeResistance.SelectedIndex = EdgeLab.SelectedPreset;
+        };
         saves.Cursor = Cursors.Hand;
         saves.Click += (_, _) => tabControlSetting.SelectedTab = tabControlSetting.TabPages["edgeLabTab"];
-        toolTip.SetToolTip(saves, "Open Edge Lab to try a preset or select Original. Options still save normally.");
+        toolTip.SetToolTip(saves, "Open Edge Lab to tune the resistance preset and edge effects. Other options save automatically.");
         shortcutButton = page.Add(new Button { Name = "keyboardShortcutsButton", Text = "Keyboard shortcuts…" });
         shortcutButton.Click += (_, _) => ShowShortcutPage(true);
         SetOptionTip(shortcutButton, "Shortcuts off", "Assign keys for switching, reconnecting or controlling several PCs. Return to this PC works independently.");
@@ -316,13 +311,9 @@ internal partial class FrmMatrix
         };
         edgeResistance.SelectedIndexChanged += (_, _) =>
         {
-            if (edgeResistance.SelectedIndex < 0 || edgeResistance.SelectedIndex == Setting.Values.EdgeResistance) return;
-            try { Setting.Values.EdgeResistance = edgeResistance.SelectedIndex; }
-            catch (Exception error)
-            {
-                edgeResistance.SelectedIndex = Math.Clamp(Setting.Values.EdgeResistance, 0, 2);
-                SettingsError(error);
-            }
+            int selected = edgeResistance.SelectedIndex;
+            if (selected >= 0 && selected != EdgeLab.SelectedPreset)
+                EdgeLab.SelectPreset(selected);
         };
         relative.CheckedChanged += (_, _) => UpdateOptionDependencies();
         clipboard.CheckedChanged += (_, _) => UpdateOptionDependencies();

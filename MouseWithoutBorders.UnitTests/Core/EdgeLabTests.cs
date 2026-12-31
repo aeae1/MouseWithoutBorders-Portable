@@ -123,7 +123,7 @@ public sealed class EdgeLabTests
     [TestMethod]
     public void GradualFirmSustainsOneMillisecondReportsAtMaximumDistance()
     {
-        EdgeLab.Current = EdgeProfile.Default(EdgeMode.Firm) with { Pixels = 4000, ResetMs = 1 };
+        EdgeLab.Current = EdgeProfile.Default(EdgeMode.Firm) with { Pixels = 4000, DurationMs = 120, ResetMs = 1 };
         foreach (string path in Paths)
         {
             var p = new Pointer(path);
@@ -157,6 +157,41 @@ public sealed class EdgeLabTests
     }
 
     [TestMethod]
+    public void ThreePresetsDifferOnlyInOutwardDistanceAndResetAfterFiftyMilliseconds()
+    {
+        CollectionAssert.AreEqual(new[] { "Light", "Medium", "Strong" }, EdgeLab.PresetNames);
+        Assert.AreEqual(new EdgeProfile(EdgeMode.Light, 700, 10, 50), EdgeLab.Startup);
+        EdgeMode[] modes = [EdgeMode.Light, EdgeMode.Firm, EdgeMode.Heavy];
+        int[] distances = [700, 1300, 2000];
+        for (int index = 0; index < modes.Length; ++index)
+        {
+            EdgeLab.SelectPreset(index);
+            int distance = distances[index];
+            Assert.AreEqual(new EdgeProfile(modes[index], distance, 10, 50), EdgeLab.Current);
+            Assert.AreEqual(index, EdgeLab.SelectedPreset);
+            Assert.AreEqual(EdgeLab.PresetNames[index], EdgeLab.PresetName(modes[index]));
+            foreach (string path in Paths)
+            foreach (var (dx, dy) in Directions)
+            {
+                var p = new Pointer(path, dx, dy);
+                Assert.IsFalse(p.Move(0, 4000), "A fast first contact never counts.");
+                Assert.IsFalse(p.Move(10, distance - 1));
+                Assert.IsTrue(p.Move(60, 1), "Exactly 50 ms retains the push.");
+                Assert.IsFalse(p.Move(70, 4000));
+                Assert.IsFalse(p.Move(80, distance - 1));
+                Assert.IsFalse(p.Move(131, 1), "A gap of 51 ms must start over.");
+                Assert.AreEqual(0, EdgeLab.Read(131)[0].Progress);
+                Assert.IsFalse(p.Move(140, 4000), "A 9 ms push is too short.");
+                Assert.AreEqual(90, EdgeLab.Read(140)[0].Progress);
+                Assert.IsTrue(p.Move(141, distance / 10));
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(700, 10)]
+    [DataRow(1300, 10)]
+    [DataRow(2000, 10)]
     [DataRow(16, 60)]
     [DataRow(32, 120)]
     [DataRow(48, 180)]
@@ -165,9 +200,12 @@ public sealed class EdgeLabTests
     [DataRow(80, 1000)]
     public void GradualPresetsStayDistinctEvenAtHighSpeed(int pixels, int duration)
     {
-        EdgeMode mode = duration switch { 60 => EdgeMode.Light, 120 => EdgeMode.Firm, 10 or 63 or 180 => EdgeMode.Heavy, _ => EdgeMode.Wall };
-        // Keep the previous strong configuration in the timing sweep too.
-        EdgeLab.Current = duration is 180 or 63 ? new EdgeProfile(mode, pixels, duration, duration == 180 ? 90 : 58) : EdgeProfile.Default(mode);
+        // Keep previous tunings in the timing sweep alongside all three new defaults.
+        EdgeMode mode = pixels switch
+        {
+            700 or 16 => EdgeMode.Light, 1300 or 32 => EdgeMode.Firm, 80 => EdgeMode.Wall, _ => EdgeMode.Heavy,
+        };
+        EdgeLab.Current = EdgeProfile.Default(mode) with { Pixels = pixels, DurationMs = duration };
         Assert.AreEqual(pixels, EdgeLab.Current.Pixels);
         Assert.AreEqual(duration, EdgeLab.Current.DurationMs);
         foreach (string path in Paths)
@@ -186,7 +224,7 @@ public sealed class EdgeLabTests
     [TestMethod]
     public void FirmCannotBankAnEarlyFlickOrAccumulateWhileResting()
     {
-        EdgeLab.Current = EdgeProfile.Default(EdgeMode.Firm);
+        EdgeLab.Current = new EdgeProfile(EdgeMode.Firm, 32, 120, 90);
         foreach (string path in Paths)
         {
             var p = new Pointer(path);
@@ -205,7 +243,7 @@ public sealed class EdgeLabTests
     [TestMethod]
     public void GradualPushCannotUseStationaryTimeToSkipResistance()
     {
-        EdgeLab.Current = EdgeProfile.Default(EdgeMode.Light);
+        EdgeLab.Current = new EdgeProfile(EdgeMode.Light, 16, 60, 90);
         foreach (string path in Paths)
         {
             var p = new Pointer(path);
@@ -251,8 +289,8 @@ public sealed class EdgeLabTests
         {
             var p = new Pointer(path);
             Assert.IsFalse(p.Move(0, 900));
-            for (int ms = 20; ms <= 180; ms += 20) Assert.IsFalse(p.Move(ms, 3, ms));
-            Assert.IsFalse(p.Move(190, 4));
+            for (int ms = 20; ms <= 180; ms += 20) Assert.IsFalse(p.Move(ms, 140, ms));
+            Assert.IsFalse(p.Move(190, 39));
             Assert.IsTrue(p.Move(200, 1));
         }
     }
@@ -344,7 +382,7 @@ public sealed class EdgeLabTests
                 p.Back(start + 40, 3);
             }
             Assert.IsFalse(p.Move(480, 100));
-            for (int i = 1; i <= 5; ++i) Assert.IsFalse(p.Move(480 + 10 * i, 5, i));
+            for (int i = 1; i <= 5; ++i) Assert.IsFalse(p.Move(480 + 10 * i, 139, i));
             Assert.IsTrue(p.Move(540, 5, 6));
         }
     }
@@ -389,18 +427,18 @@ public sealed class EdgeLabTests
         EdgeLab.Current = EdgeProfile.Default(EdgeMode.Firm);
         var p = new Pointer("relative");
         Assert.IsFalse(p.Move(10, 50));
-        for (int ms = 20; ms <= 70; ms += 10) Assert.IsFalse(p.Move(ms, 15));
+        for (int ms = 20; ms <= 70; ms += 10) Assert.IsFalse(p.Move(ms, 100));
         var live = EdgeLab.Read(70).Single();
         Assert.IsTrue(live.Active && !live.Allowed);
         Assert.AreEqual(EdgeMode.Firm, live.Mode);
-        Assert.AreEqual(32, live.Goal);
+        Assert.AreEqual(1300, live.Goal);
         Assert.AreEqual(60, live.ElapsedMs);
         Assert.IsTrue(live.Progress is > 0 and <= 50);
-        Assert.IsTrue(live.Reports > 0 && live.Distance >= 90);
+        Assert.IsTrue(live.Reports > 0 && live.Distance == 600);
         Assert.IsFalse(string.IsNullOrWhiteSpace(live.Side));
         Assert.IsFalse(string.IsNullOrWhiteSpace(live.Path));
-        for (int ms = 80; ms < 130; ms += 10) Assert.IsFalse(p.Move(ms, 15));
-        Assert.IsTrue(p.Move(130, 15));
+        for (int ms = 80; ms < 130; ms += 10) Assert.IsFalse(p.Move(ms, 120));
+        Assert.IsTrue(p.Move(130, 100));
         var done = EdgeLab.Read(130).Single();
         Assert.AreEqual(live.Id, done.Id);
         Assert.IsTrue(done.Allowed && !done.Active);

@@ -42,9 +42,10 @@ internal sealed class EdgeEffectsWindow : System.Windows.Forms.Form
     private readonly Label[] captions = new Label[Ranges.Length], units = new Label[Ranges.Length];
     private readonly TrackBar[] sliders = new TrackBar[Ranges.Length];
     private readonly NumericUpDown[] numbers = new NumericUpDown[Ranges.Length];
-    private readonly CheckBox auto, light, enabled, pulse, exit, arrival;
+    private readonly CheckBox auto, enabled, pulse, exit, arrival;
     private readonly Label previewLabel, pressureLabel, styleLabel, colorLabel, tuningLabel, eventLabel, info, footer;
-    private readonly ComboBox side;
+    private readonly ComboBox side, background;
+    private enum Backdrop { Dark, Matching, White, Gray, Busy }
     private readonly TrackBar pressure;
     private readonly Button custom, reset, copy, close;
     private Font heading, display;
@@ -107,12 +108,16 @@ internal sealed class EdgeEffectsWindow : System.Windows.Forms.Form
         side.Items.AddRange(["Left", "Right", "Top", "Bottom"]);
         side.SelectedIndex = 0;
         side.SelectedIndexChanged += (_, _) => RefreshArt();
-        light = Check("Light background", "Light", "Try the effect on a light desktop in the preview.", RefreshArt);
+        background = Add(new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Preview background" },
+            "Background", "Compare contrast across all swatches. Match effect color uses the exact selected color. These samples never capture your screen.");
+        background.Items.AddRange(["Dark background", "Match effect color", "White background", "Gray background", "Busy pattern"]);
+        background.SelectedIndex = (int)Backdrop.Dark;
+        background.SelectedIndexChanged += (_, _) => RefreshArt();
         preview = Add(new Sample { AccessibleName = "Simulated edge approach and pressure" }, "Preview",
             "The preview shows distance until contact, then progress toward a switch. It never moves your pointer.");
         preview.Paint += DrawSample;
         pressureLabel = Caption("");
-        pressure = Add(new TrackBar { Minimum = 0, Maximum = 100, Value = 65, AutoSize = false,
+        pressure = Add(new TrackBar { Minimum = 0, Maximum = 100, Value = 56, AutoSize = false,
             TickStyle = TickStyle.None, AccessibleName = "Preview approach and push" },
             "Pressure", "Drag from left to right to approach, touch the edge and push to 100%. Dragging pauses Auto.");
         pressure.ValueChanged += (_, _) =>
@@ -128,15 +133,20 @@ internal sealed class EdgeEffectsWindow : System.Windows.Forms.Form
             sampleAlpha = 1;
             RefreshArt();
         });
-        auto.Checked = true;
         styleLabel = Caption("Animation", true);
         foreach (var style in Enum.GetValues<EdgeStyle>())
         {
             string tip = style switch
             {
-                EdgeStyle.Mist or EdgeStyle.Bloom or EdgeStyle.Beam or EdgeStyle.Aura =>
-                    $"{style} is a glow with no bar. It grows as you push.",
-                _ => $"Choose {style}. Drag the preview slider to compare how each style responds.",
+                EdgeStyle.Mist => "A diffuse glow with soft white light and a feathered shadow. This is the default.",
+                EdgeStyle.Eclipse => "A luminous crescent against a dark disc.",
+                EdgeStyle.Orbit => "A hollow white ring with a black outline for contrast on light and dark screens.",
+                EdgeStyle.Pearl => "A small glossy dot with a soft halo.",
+                EdgeStyle.Comet => "A bright head with a tapering trail of dots.",
+                EdgeStyle.Prism => "A diamond split into light and dark halves.",
+                EdgeStyle.Veil => "Wisps of light and shade along the edge.",
+                EdgeStyle.Beacon => "Three contrasting dots spread apart as you push.",
+                _ => style.ToString(),
             };
             var tile = Add(new Swatch { Text = style.ToString(), AccessibleName = style.ToString() },
                 "Style" + style, tip);
@@ -272,7 +282,7 @@ internal sealed class EdgeEffectsWindow : System.Windows.Forms.Form
             arrival.Checked = look.ShowArrival;
             pressure.Minimum = look.Approach > 0 ? -Lead : 0;
             pressureLabel.Text = look.Approach > 0 ? "Approach → Push" : "Pressure";
-            info.Text = look.Approach > 0 ? "The glow starts before contact. Push to 100% to cross." :
+            info.Text = look.Approach > 0 ? "The glow stays on near the edge. Push to 100% to cross." :
                 "Early glow is off. Raise Approach to see it before contact.";
             int[] values = Values(look);
             for (int i = 0; i < values.Length; i++)
@@ -379,7 +389,7 @@ internal sealed class EdgeEffectsWindow : System.Windows.Forms.Form
         g.FillEllipse(fill, x + 3, y + 3, d - 6, d - 6);
         g.DrawEllipse(ring, x, y, d, d);
         if (!chip.Selected) return;
-        using var mark = new Pen(c.GetBrightness() < .48f ? Color.White : Color.FromArgb(17, 44, 44), Math.Max(1.5f, d / 13));
+        using var mark = new Pen(ReadableInk(c), Math.Max(1.5f, d / 13));
         g.DrawLines(mark, new PointF[] { new(x + d * .31f, y + d * .51f), new(x + d * .45f, y + d * .65f), new(x + d * .70f, y + d * .35f) });
     }
 
@@ -395,13 +405,12 @@ internal sealed class EdgeEffectsWindow : System.Windows.Forms.Form
         var area = new Rectangle(b, b, w - 2 * b, h - caption - b);
         if (area.Width < 5 || area.Height < 5) return;
         using var border = new SolidBrush(tile.Selected ? Accent : Rule);
-        using var canvas = new SolidBrush(light.Checked ? Color.FromArgb(232, 239, 243) : Color.FromArgb(19, 35, 47));
         using var bg = new SolidBrush(SystemInformation.HighContrast ? SystemColors.Control : Color.White);
         g.FillRectangle(border, tile.ClientRectangle);
         if (!tile.Selected) g.FillRectangle(bg, 1, 1, w - 2, h - 2);
-        g.FillRectangle(canvas, area);
-        var look = EdgeLook.Current with { Style = style, Length = 180, Depth = 68 };
-        float scale = Math.Min((area.Width - 2) / 180f, (area.Height - 2) / 68f);
+        PaintBackgroundSample(g, area, false);
+        var look = EdgeLook.Current with { Style = style, Length = 160, Depth = 88 };
+        float scale = Math.Min((area.Width - 2) / (float)look.Length, (area.Height - 2) / (float)look.Depth);
         var state = g.Save();
         g.SetClip(area);
         // During approach the main preview shows the early glow. Keep all
@@ -415,22 +424,59 @@ internal sealed class EdgeEffectsWindow : System.Windows.Forms.Form
 
     private float Intensity => .5f + .5f * MathF.Sin(phase * MathF.Tau);
 
+    // Match the chosen color exactly, including custom colors. Only the
+    // default dark preview uses a gradient or grid.
+    private Color PaintBackgroundSample(Graphics g, Rectangle area, bool main)
+    {
+        var choice = (Backdrop)background.SelectedIndex;
+        if (choice == Backdrop.Busy)
+        {
+            using var pattern = new HatchBrush(HatchStyle.WideUpwardDiagonal, Color.FromArgb(48, 62, 74), Color.FromArgb(218, 225, 230));
+            g.FillRectangle(pattern, area);
+            return Color.White;
+        }
+        if (choice == Backdrop.Dark && main)
+        {
+            using var gradient = new LinearGradientBrush(area, Color.FromArgb(17, 30, 44), Color.FromArgb(24, 49, 57), 22f);
+            g.FillRectangle(gradient, area);
+            using var lines = new Pen(Color.FromArgb(10, Color.White));
+            int interval = U(28);
+            for (int x = area.Width / 2 % interval; x < area.Width; x += interval) g.DrawLine(lines, x, 0, x, area.Height);
+            for (int y = area.Height / 2 % interval; y < area.Height; y += interval) g.DrawLine(lines, 0, y, area.Width, y);
+            return Color.FromArgb(237, 250, 254);
+        }
+
+        var color = choice switch
+        {
+            Backdrop.Matching => EdgeLook.Current.Color,
+            Backdrop.White => Color.White,
+            Backdrop.Gray => Color.Gray,
+            _ => Color.FromArgb(19, 35, 47),
+        };
+        using var solid = new SolidBrush(color);
+        g.FillRectangle(solid, area);
+        return main ? ReadableInk(color) : Color.Empty;
+    }
+
+    // Black and white give the same contrast ratio at this luminance.
+    internal static Color ReadableInk(Color c)
+    {
+        static double Linear(byte value)
+        {
+            double x = value / 255d;
+            return x <= .04045 ? x / 12.92 : Math.Pow((x + .055) / 1.055, 2.4);
+        }
+        double luminance = .2126 * Linear(c.R) + .7152 * Linear(c.G) + .0722 * Linear(c.B);
+        return luminance > .17913 ? Color.Black : Color.White;
+    }
+
     private void DrawSample(object sender, PaintEventArgs e)
     {
         var g = e.Graphics;
         var bounds = preview.ClientRectangle;
         int w = bounds.Width, h = bounds.Height;
         if (w < 8 || h < 8 || display == null) return;
-        bool bright = light.Checked;
-        Color ink = bright ? Color.FromArgb(24, 46, 59) : Color.FromArgb(237, 250, 254);
-        using var bg = new LinearGradientBrush(bounds,
-            bright ? Color.FromArgb(245, 248, 250) : Color.FromArgb(17, 30, 44),
-            bright ? Color.FromArgb(222, 233, 238) : Color.FromArgb(24, 49, 57), 22f);
-        g.FillRectangle(bg, bounds);
-        using var lines = new Pen(Color.FromArgb(bright ? 12 : 10, ink));
-        int interval = U(28);
-        for (int x = w / 2 % interval; x < w; x += interval) g.DrawLine(lines, x, 0, x, h);
-        for (int y = h / 2 % interval; y < h; y += interval) g.DrawLine(lines, 0, y, w, y);
+        Color ink = PaintBackgroundSample(g, bounds, true);
 
         string edge = (string)side.SelectedItem ?? "Left";
         if (arriving) edge = EdgeCue.Opposite(edge);
@@ -462,6 +508,13 @@ internal sealed class EdgeEffectsWindow : System.Windows.Forms.Form
             int distance = Math.Max(1, (int)Math.Round(-pressure.Value * look.Approach / (float)Lead));
             reading = $"{distance} px";
             stage = $"To the {edge.ToLowerInvariant()} edge";
+        }
+        if ((Backdrop)background.SelectedIndex == Backdrop.Busy)
+        {
+            int pad = U(5), height = display.Height + Font.Height + 2 * pad;
+            int width = Math.Max(TextRenderer.MeasureText(reading, display).Width, TextRenderer.MeasureText(stage, heading).Width) + 2 * pad;
+            using var badge = new SolidBrush(Color.FromArgb(223, 17, 30, 44));
+            g.FillRectangle(badge, (w - width) / 2, center - height / 2, width, height);
         }
         Center(g, reading, display, ink, new Rectangle(0, center - display.Height / 2 - Font.Height / 2, w, display.Height));
         Center(g, stage, heading, ink, new Rectangle(0, center + display.Height / 2 - Font.Height / 2, w, Font.Height + 2));
@@ -527,9 +580,9 @@ internal sealed class EdgeEffectsWindow : System.Windows.Forms.Form
         int bottom = y - U(22);
 
         y = U(12);
-        int edgeWidth = U(90), lightWidth = U(144);
-        light.SetBounds(left + first - lightWidth, y, lightWidth, row);
-        side.SetBounds(light.Left - gap - edgeWidth, y + (row - side.PreferredHeight) / 2, edgeWidth, side.PreferredHeight);
+        int edgeWidth = U(90), backWidth = U(160);
+        background.SetBounds(left + first - backWidth, y + (row - background.PreferredHeight) / 2, backWidth, background.PreferredHeight);
+        side.SetBounds(background.Left - gap - edgeWidth, y + (row - side.PreferredHeight) / 2, edgeWidth, side.PreferredHeight);
         previewLabel.SetBounds(left, y, side.Left - gap - left, row);
         enabled.SetBounds(col2, y, second, row);
 

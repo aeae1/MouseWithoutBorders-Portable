@@ -14,9 +14,9 @@ internal sealed record EdgeProfile(EdgeMode Mode, int Pixels, int DurationMs, in
         EdgeMode.Original => new(mode, 0, 0, 180),
         EdgeMode.Distance => new(mode, 100, 0, 180),
         EdgeMode.Twin => new(mode, 120, 150, 300),
-        EdgeMode.Light => new(mode, 16, 60, 90),
-        EdgeMode.Firm => new(mode, 32, 120, 90),
-        EdgeMode.Heavy => new(mode, 1510, 10, 58),
+        EdgeMode.Light => new(mode, 700, 10, 50),
+        EdgeMode.Firm => new(mode, 1300, 10, 50),
+        EdgeMode.Heavy => new(mode, 2000, 10, 50),
         EdgeMode.DoubleTap => new(mode, 12, 300, 0),
         EdgeMode.Wall => new(mode, 80, 1000, 150),
         EdgeMode.Sky => new(mode, 80, 180, 300),
@@ -39,7 +39,12 @@ internal static class EdgeLab
     // for experimental presets. Gesture state never spans a profile change.
     private static readonly long Origin = Environment.TickCount64;
     private static readonly long Start = Stopwatch.GetTimestamp();
-    internal static readonly EdgeProfile Startup = EdgeProfile.Default(EdgeMode.Heavy);
+    // Options and Edge Lab share these session-only presets. Keep the old
+    // comparison algorithms out of the selector and out of portable preferences.
+    internal static readonly string[] PresetNames = ["Light", "Medium", "Strong"];
+    private static readonly EdgeMode[] Modes = [EdgeMode.Light, EdgeMode.Firm, EdgeMode.Heavy];
+    private static readonly EdgeProfile[] Session = Array.ConvertAll(Modes, EdgeProfile.Default);
+    internal static readonly EdgeProfile Startup = Session[0];
     private static volatile EdgeProfile current = Startup;
     private static long serial;
     private static int epoch;
@@ -47,6 +52,27 @@ internal static class EdgeLab
     internal static long Now => Origin + Stopwatch.GetElapsedTime(Start).Ticks / TimeSpan.TicksPerMillisecond;
     internal static int Epoch => Volatile.Read(ref epoch);
     internal static long NextId() => Interlocked.Increment(ref serial);
+
+    internal static int SelectedPreset => Array.IndexOf(Modes, Current.Mode);
+
+    internal static string PresetName(EdgeMode mode)
+    {
+        int index = Array.IndexOf(Modes, mode);
+        return index >= 0 ? PresetNames[index] : mode.ToString();
+    }
+
+    internal static void SelectPreset(int index)
+    {
+        if ((uint)index < Session.Length && index != SelectedPreset) Current = Session[index];
+    }
+
+    internal static void EditPreset(EdgeProfile profile)
+    {
+        int index = Array.IndexOf(Modes, profile.Mode);
+        if (index < 0) throw new ArgumentOutOfRangeException(nameof(profile));
+        Session[index] = profile;
+        Current = profile;
+    }
 
     internal static EdgeProfile Current
     {

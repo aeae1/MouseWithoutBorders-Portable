@@ -13,7 +13,6 @@ namespace MouseWithoutBorders.UnitTests.Core;
 public sealed class EdgeEffectsWindowTests
 {
     private static readonly string[] Sides = ["Left", "Right", "Top", "Bottom"];
-    private static readonly EdgeStyle[] SoftGlows = [EdgeStyle.Mist, EdgeStyle.Bloom, EdgeStyle.Beam, EdgeStyle.Aura];
     private static T Find<T>(Control form, string name) where T : Control =>
         (T)form.Controls.Find("effects" + name, true).Single();
 
@@ -29,11 +28,13 @@ public sealed class EdgeEffectsWindowTests
             window.Show();
             Application.DoEvents();
             var styles = Enum.GetValues<EdgeStyle>();
-            Assert.AreEqual(12, styles.Length);
+            Assert.AreEqual(8, styles.Length);
             Assert.AreEqual("Left", Find<ComboBox>(window, "Side").Text);
-            Assert.IsTrue(Find<CheckBox>(window, "Auto").Checked);
-            Assert.AreEqual(new EdgeLook(EdgeStyle.Glow, Color.FromArgb(153, 222, 36),
-                148, 120, 100, 100, 139, true, true, true, false, 120), EdgeLook.Current);
+            Assert.IsFalse(Find<CheckBox>(window, "Auto").Checked);
+            Assert.AreEqual(56, Find<TrackBar>(window, "Pressure").Value);
+            Assert.AreEqual("Dark background", Find<ComboBox>(window, "Background").Text);
+            Assert.AreEqual(new EdgeLook(EdgeStyle.Mist, Color.FromArgb(153, 222, 36),
+                148, 62, 100, 100, 139, true, true, true, false, 120), EdgeLook.Current);
             Assert.IsFalse(Find<CheckBox>(window, "Exit").Checked);
             Assert.IsTrue(Find<Button>(window, "Color5").AccessibleName!.Contains("selected"));
             foreach (var style in styles)
@@ -70,6 +71,7 @@ public sealed class EdgeEffectsWindowTests
             Range("Speed", 0, 200, p => p.Speed);
             Range("Fade", 50, 1000, p => p.Fade);
             var preview = Find<TrackBar>(window, "Pressure");
+            Find<CheckBox>(window, "Auto").Checked = true;
             // Ensure the manual scrub changes the value even if the timer
             // happened to stop on this exact approach sample.
             preview.Value = preview.Value == -20 ? -19 : -20;
@@ -154,20 +156,65 @@ public sealed class EdgeEffectsWindowTests
                 Assert.IsFalse(Pixels(near).AsSpan().SequenceEqual(Pixels(empty)), $"No approach preview on {side}.");
                 Assert.IsFalse(Pixels(empty).AsSpan().SequenceEqual(Pixels(full)), $"Static {side} preview.");
             }
-            Find<CheckBox>(window, "Light").Checked = percent == 150;
+            var backdrop = Find<ComboBox>(window, "Background");
+            Assert.AreEqual(5, backdrop.Items.Count);
+            var backgrounds = new HashSet<int>();
+            for (int i = 0; i < backdrop.Items.Count; i++)
+            {
+                backdrop.SelectedIndex = i;
+                using var panel = Capture(canvas);
+                Assert.IsTrue(backgrounds.Add(panel.GetPixel(1, 1).ToArgb()), $"Repeated preview background #{i}.");
+            }
+            backdrop.SelectedIndex = 0;
             Assert.AreEqual(look, EdgeLook.Current, "Preview controls must not alter the desktop effect.");
             Find<TrackBar>(window, "Speed").Value = EdgeLook.Default.Speed;
             Find<ComboBox>(window, "Side").SelectedItem = "Left";
-            pressure.Value = 72;
+            pressure.Value = 56;
             if (PreviewFolder() is { } folder)
             {
                 using var bitmap = Capture(window);
                 bitmap.Save(Path.Combine(folder, $"edge-visuals-{percent}.png"), ImageFormat.Png);
-                Find<Button>(window, "StyleBloom").PerformClick();
+                backdrop.SelectedItem = "Match effect color";
+                Find<Button>(window, "StyleOrbit").PerformClick();
+                using var contrast = Capture(window);
+                contrast.Save(Path.Combine(folder, $"edge-matching-{percent}.png"), ImageFormat.Png);
                 pressure.Value = -13;
                 using var approach = Capture(window);
                 approach.Save(Path.Combine(folder, $"edge-approach-{percent}.png"), ImageFormat.Png);
             }
+        }
+        finally { EdgeLook.Current = original; }
+    }
+
+    [STATestMethod]
+    public void MatchingPreviewUsesTheExactSelectedColorAcrossSwatches()
+    {
+        var original = EdgeLook.Current;
+        try
+        {
+            EdgeLook.Current = EdgeLook.Default with { Speed = 0 };
+            using var window = new EdgeEffectsWindow();
+            window.Show();
+            Application.DoEvents();
+            var canvas = Find<Panel>(window, "Preview");
+            Find<ComboBox>(window, "Background").SelectedItem = "Match effect color";
+            foreach (int index in new[] { 5, 6, 1 })
+            {
+                Find<Button>(window, "Color" + index).PerformClick();
+                int color = EdgeLook.Current.Color.ToArgb();
+                using var main = Capture(canvas);
+                for (int x = 2; x < main.Width; x += 13)
+                    Assert.AreEqual(color, main.GetPixel(x, 1).ToArgb(), "Preview must have a solid matching background.");
+                foreach (var style in Enum.GetValues<EdgeStyle>())
+                {
+                    using var swatch = Capture(Find<Button>(window, "Style" + style));
+                    Assert.AreEqual(color, swatch.GetPixel(8, 8).ToArgb(), style.ToString());
+                }
+            }
+            Assert.AreEqual(Color.Black, EdgeEffectsWindow.ReadableInk(EdgeLook.Default.Color));
+            Assert.AreEqual(Color.Black, EdgeEffectsWindow.ReadableInk(Color.Gray));
+            Assert.AreEqual(Color.White, EdgeEffectsWindow.ReadableInk(Color.Blue));
+            Assert.AreEqual(Color.White, EdgeEffectsWindow.ReadableInk(Color.Black));
         }
         finally { EdgeLook.Current = original; }
     }
@@ -233,7 +280,7 @@ public sealed class EdgeEffectsWindowTests
             return count;
         }
 
-        foreach (var style in SoftGlows)
+        foreach (var style in Enum.GetValues<EdgeStyle>())
         foreach (var side in Sides)
         {
             var look = EdgeLook.Default with { Style = style };
@@ -246,6 +293,8 @@ public sealed class EdgeEffectsWindowTests
             string message = $"{style} on the {side} edge.";
             Assert.AreEqual(0, LitPixels(far), message);
             Assert.IsTrue(Pixels(touching).AsSpan().SequenceEqual(Pixels(contact)), message);
+            Assert.IsTrue(LitPixels(approaching) > 0, message);
+            if (style != EdgeStyle.Mist) continue;
             int last = 0;
             foreach (var sample in new[] { approaching, contact, middle, full })
             {
@@ -308,45 +357,85 @@ public sealed class EdgeEffectsWindowTests
         Environment.GetEnvironmentVariable("MWB_SETTINGS_PREVIEWS") is { Length: > 0 } path
             ? Directory.CreateDirectory(path).FullName : null;
 
-    private static void SaveComparison(string folder, bool glowOnly)
+    [TestMethod]
+    public void VisibleAgainstMatchingLightAndDarkBackgrounds()
     {
-        // Render each side on its own transparent surface, exactly as on the desktop.
-        var styles = glowOnly ? SoftGlows : Enum.GetValues<EdgeStyle>();
-        int columns = glowOnly ? 4 : 6, groups = styles.Length / columns;
-        int rows = glowOnly ? 4 : 3;
-        int pitch = 2 * (EdgeLook.Default.Depth + 12) + 14, row = EdgeLook.Default.Length + 24;
-        int section = 58 + row * rows;
-        using var sheet = new Bitmap(138 + pitch * columns, 76 + section * groups);
-        using var g = Graphics.FromImage(sheet);
-        using var dark = new SolidBrush(Color.FromArgb(23, 38, 44));
-        using var title = new Font("Segoe UI", 15, FontStyle.Bold);
-        using var label = new Font("Segoe UI", 11, FontStyle.Bold);
-        using var center = new StringFormat { Alignment = StringAlignment.Center };
-        g.Clear(Color.FromArgb(237, 242, 241));
-        g.DrawString(glowOnly ? "Edge Lab    /    Glow without a bar" : "Edge Lab    /    Push progress on dark and light screens",
-            title, dark, 22, 16);
-        for (int group = 0; group < groups; group++)
-        for (int rowIndex = 0; rowIndex < rows; rowIndex++)
+        foreach (var style in Enum.GetValues<EdgeStyle>())
         {
-            int y = 100 + group * section + row * rowIndex;
-            int stage = rowIndex - (glowOnly ? 1 : 0);
-            string caption = stage switch { -1 => "40 px away", 0 => "Contact", _ => $"{stage * 50}% push" };
-            g.DrawString(caption, label, dark, 63, y + row / 2 - 16, center);
-            float fraction = stage < 0 ? 1f - 40f / EdgeLook.Default.Approach : stage / 2f;
-            for (int i = 0; i < columns; i++)
+            var look = EdgeLook.Default with { Style = style };
+            foreach (var bg in new[] { look.Color, Color.White, Color.FromArgb(19, 35, 47), Color.Gray })
             {
-                var look = EdgeLook.Default with { Style = styles[group * columns + i] };
-                float strength = stage <= 0 ? 0f : .7f;
-                using var right = Frame(look, "Right", fraction, strength, stage < 0);
-                using var left = Frame(look, "Left", fraction, strength, stage < 0);
-                int x = 124 + pitch * i;
-                if (rowIndex == 0) g.DrawString(look.Style.ToString(), label, dark, x + right.Width, y - 29, center);
-                g.FillRectangle(dark, x, y, right.Width, right.Height);
-                g.FillRectangle(Brushes.White, x + right.Width, y, left.Width, left.Height);
-                g.DrawImageUnscaled(right, x, y);
-                g.DrawImageUnscaled(left, x + right.Width, y);
+                using var effect = Frame(look, "Left", .56f);
+                using var composed = new Bitmap(effect.Width, effect.Height);
+                using (var g = Graphics.FromImage(composed))
+                {
+                    g.Clear(bg);
+                    g.DrawImageUnscaled(effect, 0, 0);
+                }
+                var bytes = Pixels(composed);
+                int visible = 0;
+                for (int i = 0; i < bytes.Length; i += 4)
+                {
+                    int difference = Math.Max(Math.Abs(bytes[i] - bg.B),
+                        Math.Max(Math.Abs(bytes[i + 1] - bg.G), Math.Abs(bytes[i + 2] - bg.R)));
+                    if (difference >= 24) visible++;
+                }
+                Assert.IsTrue(visible >= 12, $"No contrasting core for {style} on {bg}.");
             }
         }
-        sheet.Save(Path.Combine(folder, glowOnly ? "edge-glows-comparison.png" : "edge-visuals-comparison.png"), ImageFormat.Png);
+    }
+
+    private static void SaveComparison(string folder, bool progress)
+    {
+        // Actual desktop renderer and dimensions, anchored to the lower
+        // edge as in the gallery. The swatch backgrounds are solid colors.
+        var styles = Enum.GetValues<EdgeStyle>();
+        var dark = Color.FromArgb(19, 35, 47);
+        var backdrops = new[] { EdgeLook.Default.Color, dark, Color.White, Color.Gray };
+        string[] captions = progress ? ["40 px away", "Contact", "56% push", "Full push"] :
+            ["Same color", "Dark", "White", "Gray"];
+        const int margin = 18, labelWidth = 118, rowStart = 126, gap = 10;
+        int width = EdgeLook.Default.Length + 14, height = EdgeLook.Default.Depth + 26;
+        int pitch = width + gap, row = height + gap;
+        using var sheet = new Bitmap(labelWidth + pitch * styles.Length - gap + margin,
+            rowStart + row * captions.Length - gap + margin);
+        using var g = Graphics.FromImage(sheet);
+        using var ink = new SolidBrush(dark);
+        using var muted = new SolidBrush(Color.FromArgb(62, 85, 81));
+        using var title = new Font("Segoe UI", 25, FontStyle.Bold, GraphicsUnit.Pixel);
+        using var label = new Font("Segoe UI", 16, FontStyle.Bold, GraphicsUnit.Pixel);
+        using var note = new Font("Segoe UI", 16, FontStyle.Regular, GraphicsUnit.Pixel);
+        using var center = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+        g.Clear(Color.FromArgb(234, 240, 239));
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+        g.DrawString(progress ? "Edge Lab    /    From approach to full pressure" : "Edge Lab    /    Contrast on four backgrounds",
+            title, ink, margin, 12);
+        g.DrawString(progress ? "The glow appears before contact. Pressure starts at the screen edge." :
+            "The top row matches the selected lime green exactly. All eight effects show 56% pressure.",
+            note, muted, margin + 1, 51);
+        for (int i = 0; i < styles.Length; i++)
+        {
+            int x = labelWidth + pitch * i;
+            var look = EdgeLook.Default with { Style = styles[i] };
+            g.DrawString(look.Style.ToString(), label, ink, new RectangleF(x, 85, width, 38), center);
+            for (int j = 0; j < captions.Length; j++)
+            {
+                int y = rowStart + row * j;
+                if (i == 0)
+                    g.DrawString(captions[j], label, ink, new RectangleF(0, y, labelWidth, height), center);
+                using var backdrop = new SolidBrush(progress ? dark : backdrops[j]);
+                g.FillRectangle(backdrop, x, y, width, height);
+                float fraction = !progress ? .56f : j switch
+                {
+                    0 => 1f - 40f / look.Approach,
+                    1 => 0,
+                    2 => .56f,
+                    _ => 1,
+                };
+                using var sample = Frame(look, "Bottom", fraction, fraction == 0 ? 0 : .7f, progress && j == 0);
+                g.DrawImageUnscaled(sample, x + (width - sample.Width) / 2, y + height - sample.Height);
+            }
+        }
+        sheet.Save(Path.Combine(folder, progress ? "edge-glows-comparison.png" : "edge-contrast-comparison.png"), ImageFormat.Png);
     }
 }

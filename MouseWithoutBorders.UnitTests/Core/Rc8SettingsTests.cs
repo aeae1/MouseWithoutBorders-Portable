@@ -352,8 +352,10 @@ public sealed class Rc8SettingsTests
         {
             var original = Setting.Values;
             string machine = Common.MachineName;
+            var originalProfile = EdgeLab.Current;
             try
             {
+                EdgeLab.Current = EdgeLab.Startup;
                 var document = new MouseWithoutBordersSettings();
                 document.Properties.DefaultReceivingFolder = folder;
                 Setting.Values = Settings(document);
@@ -388,13 +390,26 @@ public sealed class Rc8SettingsTests
                 var full = Find<CheckBox>("stayFullscreen");
                 var home = Find<CheckBox>("emergencyReturn");
                 Assert.AreEqual("Always", mode.Text);
-                CollectionAssert.AreEqual(new[] { "None", "Light push", "Firm push" }, push.Items.Cast<string>().ToArray());
-                Assert.AreEqual("None", push.Text);
+                CollectionAssert.AreEqual(new[] { "Light", "Medium", "Strong" }, push.Items.Cast<string>().ToArray());
+                Assert.AreEqual("Light", push.Text);
+                int legacyResistance = Setting.Values.EdgeResistance;
                 push.SelectedIndex = 1;
-                Assert.AreEqual(1, Setting.Values.EdgeResistance);
-                push.SelectedIndex = 2;
-                Assert.AreEqual(2, Setting.Values.EdgeResistance);
-                StringAssert.Contains(tips.GetToolTip(push) ?? "", "Default: None");
+                Assert.AreEqual(new EdgeProfile(EdgeMode.Firm, 1300, 10, 50), EdgeLab.Current);
+                var lab = tabs.TabPages["edgeLabTab"]!;
+                tabs.SelectedTab = lab;
+                Application.DoEvents();
+                var preset = Descendants(lab).OfType<ComboBox>().Single(c => c.Name == "edgeMode");
+                var distance = Descendants(lab).OfType<NumericUpDown>().Single(c => c.Name == "edgeDistanceValue");
+                Assert.AreEqual("Medium", preset.Text);
+                Assert.AreEqual(1300m, distance.Value);
+                preset.SelectedIndex = 2;
+                Assert.AreEqual(2000m, distance.Value);
+                tabs.SelectedTab = page;
+                Application.DoEvents();
+                Assert.AreEqual("Strong", push.Text);
+                Assert.AreEqual(new EdgeProfile(EdgeMode.Heavy, 2000, 10, 50), EdgeLab.Current);
+                Assert.AreEqual(legacyResistance, Setting.Values.EdgeResistance);
+                StringAssert.Contains(tips.GetToolTip(push) ?? "", "Default: Light");
                 full.Checked = false;
                 Assert.IsFalse(Setting.Values.DisableEasyMouseWhenForegroundWindowIsFullscreen);
                 mode.SelectedItem = "Off";
@@ -406,7 +421,7 @@ public sealed class Rc8SettingsTests
                 mode.SelectedItem = "Hold Shift";
                 Assert.AreEqual((int)EasyMouseOption.Shift, Setting.Values.EasyMouse);
                 Assert.IsTrue(push.Enabled && full.Enabled && !full.Checked);
-                Assert.AreEqual("Firm push", push.Text);
+                Assert.AreEqual("Strong", push.Text);
 
                 var launch = Find<Button>("keyboardShortcutsButton");
                 launch.PerformClick();
@@ -469,10 +484,10 @@ public sealed class Rc8SettingsTests
                 Assert.AreEqual((int)'1', (int)data.HotKeySwitchMachine.Value);
                 Assert.IsFalse(data.DisableEasyMouseWhenForegroundWindowIsFullscreen);
                 var loaded = new MouseWithoutBorders.Class.Settings(new SettingsUtils(path), false);
-                Assert.AreEqual(2, loaded.EdgeResistance);
+                Assert.AreEqual(legacyResistance, loaded.EdgeResistance);
                 form.Close();
             }
-            finally { Setting.Values = original; Common.MachineName = machine; }
+            finally { EdgeLab.Current = originalProfile; Setting.Values = original; Common.MachineName = machine; }
         });
     }
 
@@ -593,18 +608,18 @@ public sealed class Rc8SettingsTests
                     active, allowed, distance, profile.Pixels, profile.DurationMs, profile.ResetMs,
                     elapsed, reports, progress), long.MaxValue, EdgeLab.Epoch);
             }
-            Sample(EdgeMode.Light, "Right", "local", "Threshold met", false, true, 24, 64, 8, 100);
-            Sample(EdgeMode.Light, "Left", "remote", "Threshold met", false, true, 46, 78, 10, 100);
-            Sample(EdgeMode.Firm, "Right", "local", "Backed away", false, false, 12, 40, 5, 33);
-            Sample(EdgeMode.Firm, "Right", "local", "Pushing", true, false, 39, 84, 11, 70);
+            Sample(EdgeMode.Heavy, "Right", "local", "Threshold met", false, true, 2012, 134, 18, 100);
+            Sample(EdgeMode.Firm, "Left", "remote", "Threshold met", false, true, 1310, 78, 10, 100);
+            Sample(EdgeMode.Light, "Right", "local", "Backed away", false, false, 231, 40, 5, 33);
+            Sample(EdgeMode.Light, "Right", "local", "Pushing", true, false, 490, 84, 11, 70);
             inspect(page, mode, "edge-lab");
-            Assert.AreEqual(Enum.GetValues<EdgeMode>().Length, mode.Items.Count);
+            CollectionAssert.AreEqual(new[] { "Light", "Medium", "Strong" }, mode.Items.Cast<string>().ToArray());
             Assert.IsTrue(copy.Visible && copy.Enabled && clear.Visible && clear.Enabled);
             Assert.IsTrue(freeze.Visible && freeze.Enabled && defaults.Visible);
-            Assert.AreEqual((int)EdgeLab.Current.Mode, mode.SelectedIndex);
+            Assert.AreEqual(EdgeLab.SelectedPreset, mode.SelectedIndex);
             StringAssert.Contains(meter.AccessibleDescription ?? "", "Pushing");
             freeze.Checked = true;
-            Sample(EdgeMode.Firm, "Right", "local", "Threshold met", false, true, 65, 128, 16, 100);
+            Sample(EdgeMode.Light, "Right", "local", "Threshold met", false, true, 716, 128, 16, 100);
             Assert.IsTrue(EdgeLab.Read()[0].Allowed, "Freezing the display must not pause recording.");
             Assert.IsFalse(older.Enabled, "The frozen display picked up the fifth trace.");
             freeze.Checked = false;
@@ -650,26 +665,20 @@ public sealed class Rc8SettingsTests
                 gallery.Close();
                 Application.DoEvents();
             }
-            foreach (var preset in Enum.GetValues<EdgeMode>())
+            EdgeMode[] presets = [EdgeMode.Light, EdgeMode.Firm, EdgeMode.Heavy];
+            int[] distances = [700, 1300, 2000];
+            for (int index = 0; index < presets.Length; ++index)
             {
-                mode.SelectedIndex = (int)preset;
+                var preset = presets[index];
+                mode.SelectedIndex = index;
                 Application.DoEvents();
-                Assert.AreEqual(preset, EdgeLab.Current.Mode);
+                Assert.AreEqual(new EdgeProfile(preset, distances[index], 10, 50), EdgeLab.Current);
+                Assert.AreEqual(index, EdgeLab.SelectedPreset);
                 CheckLayout();
-                if (preset == EdgeMode.DoubleTap && scale == 100)
-                {
-                    freeze.Checked = true;
-                    Sample(preset, "Left", "remote", "Waiting for second tap", true, false, 16, 96, 0, 50);
-                    freeze.Checked = false;
-                    inspect(page, mode, "edge-lab-double-tap");
-                }
+                if (scale == 100 && index != 0) inspect(page, mode, "edge-lab-" + mode.Text.ToLowerInvariant());
                 for (int i = 0; i < sliders.Length; i++)
                 {
-                    bool expected = preset != EdgeMode.Original && !(i == 1 && preset == EdgeMode.Distance)
-                        && !(i == 2 && preset == EdgeMode.DoubleTap);
-                    Assert.AreEqual(expected, sliders[i].Enabled, $"{preset} {names[i]}");
-                    Assert.AreEqual(expected, values[i].Enabled, $"{preset} {names[i]}Value");
-                    if (!expected) continue;
+                    Assert.IsTrue(sliders[i].Enabled && values[i].Enabled, $"{preset} {names[i]}");
                     Assert.IsTrue(sliders[i].Visible && values[i].Visible);
                     int ActiveValue() => i switch
                     {
@@ -682,7 +691,7 @@ public sealed class Rc8SettingsTests
                     int expectedPosition = i == 0 && ActiveValue() > 400 ? 400 + (ActiveValue() - 400) / 10 : ActiveValue();
                     Assert.AreEqual(expectedPosition, slider.Value);
                     Assert.AreEqual(ActiveValue(), (int)value.Value);
-                    if (i == 0 && preset != EdgeMode.DoubleTap)
+                    if (i == 0)
                     {
                         Assert.AreEqual(4000m, value.Maximum);
                         slider.Value = 400;
@@ -691,8 +700,8 @@ public sealed class Rc8SettingsTests
                         Assert.AreEqual(410, ActiveValue());
                         value.Value = 3987;
                         Assert.AreEqual(3987, ActiveValue(), "Typed distances must not round to a slider step.");
-                        mode.SelectedIndex = (int)EdgeMode.Original;
-                        mode.SelectedIndex = (int)preset;
+                        mode.SelectedIndex = (index + 1) % presets.Length;
+                        mode.SelectedIndex = index;
                         Assert.AreEqual(3987m, value.Value);
                         Assert.AreEqual(3987, ActiveValue());
                     }
@@ -711,10 +720,9 @@ public sealed class Rc8SettingsTests
                     Assert.AreEqual((int)value.Minimum, ActiveValue());
                     Assert.AreEqual((int)value.Minimum, slider.Value);
                 }
-                if (preset == EdgeMode.Original) continue;
                 var edited = EdgeLab.Current;
-                mode.SelectedIndex = (int)EdgeMode.Original;
-                mode.SelectedIndex = (int)preset;
+                mode.SelectedIndex = (index + 1) % presets.Length;
+                mode.SelectedIndex = index;
                 Assert.AreEqual(edited, EdgeLab.Current, "A preset lost its edits when switching modes.");
                 defaults.PerformClick();
                 Assert.AreEqual(EdgeProfile.Default(preset), EdgeLab.Current, $"Reset {preset}");
@@ -728,8 +736,8 @@ public sealed class Rc8SettingsTests
         }
         finally
         {
-            mode.SelectedIndex = (int)original.Mode;
             EdgeLab.Current = original;
+            mode.SelectedIndex = EdgeLab.SelectedPreset;
             EdgeLab.Clear();
         }
     }

@@ -94,8 +94,7 @@ internal static class Event
                         profile.Mode == EdgeMode.Original ? Common.GetTick() : EdgeLab.Now, local ? "local" : "remote");
                     allowed &= immediate || open;
                 }
-                if (local && !edgePush.Active && !allowed)
-                    EdgeMotion.Track(new Point(e.X, e.Y), fromPeer: false);
+                if (local && !allowed) EdgeMotion.Track(contact);
                 if (allowed)
                 {
                     Logger.LogDebug(string.Format(

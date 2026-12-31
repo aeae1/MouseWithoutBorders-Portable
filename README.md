@@ -26,33 +26,25 @@
 
 Copy a link on your desktop, slide the pointer over to your laptop, and paste it. Drag a folder back the same way. Each PC keeps its own screen and apps.
 
-## Experimental Edge Lab · 1.5.0-rc.3
+## Experimental Edge Lab · 1.5.0-rc.4
 
-The links above point to stable 1.4.9. The experimental build is available for testing through the [Windows build workflow](https://github.com/aeae1/MouseWithoutBorders-Portable/actions/workflows/build.yml?query=branch%3Arelease%2F1.5.0-rc.3). Exit MWB before switching versions. Keep the experimental EXE in another folder with a copy of that PC’s own preferences.
+The links above point to stable 1.4.9. The experimental build is available for testing through the [Windows build workflow](https://github.com/aeae1/MouseWithoutBorders-Portable/actions/workflows/build.yml?query=branch%3Arelease%2F1.5.0-rc.4). Exit MWB before switching versions. Keep the experimental EXE in another folder with a copy of that PC’s own preferences.
 
-Open **Settings → Edge Lab**. Each launch starts on **E · Gradual strong** with a 1,510 px target, 10 ms minimum push and 58 ms idle reset. Sliders and number fields take effect immediately and keep separate values per preset for this session. Reset restores only the selected preset.
+Open **Settings → Edge Lab**. Options and Edge Lab share three presets. Each uses gradual pressure, a 10 ms minimum push and a 50 ms idle reset. The launch preset is **Light**. The sliders and number fields apply immediately. Adjustments last until you exit MWB. Reset restores the selected preset.
 
-Choose **Edge effects…** to try 12 live swatches. **Mist**, **Bloom**, **Beam** and **Aura** grow with pressure without a bar or markers. By default, the lime Glow starts to appear 120 px before you reach a connected edge. Set **Approach** to 0 to turn off the early glow or try up to 500 px. Approaching an edge contributes no push distance or time and creates no attempts.
-
-Glow starts at 148 px long and 120 px deep, with 100% opacity and speed, a 139 ms fade, push accent and arrival enabled, and exit flash off. The fill follows your actual progress toward the crossing threshold. Push accent brightens the effect with movement speed. A hard flick can brighten it without filling it. Try either the automatic preview or scrub the pressure slider on any of the four sides. The preview never switches PCs.
-
-Run this build on both PCs. Each screen uses its own style, color, speed, size and fade. A switch can light up both the exit and the arrival. When a different PC is processing the mouse, MWB sends optional visual updates over the existing connection. Slow links can drop visual frames. No changes to pairing, cursor parking, or the gesture thresholds you set.
-
-Push distance ranges from 1 to 4,000 px. Above 400 px the slider moves in 10 px steps. Type a value for single-pixel adjustments. Idle reset ranges from 1 to 500 ms. A gap longer than your selected interval clears the push, so try a higher value if the history keeps showing **Timed out**.
-
-| Preset | What to try |
+| Preset | Outward travel after contact |
 | --- | --- |
-| Original | Select None, Light or Firm in Options for the 1.4.9 behavior. |
-| A | Push 100 pixels beyond the edge. A fast movement can cross immediately after contact. |
-| B | Push for at least 150 ms and travel 120 pixels. Earlier movement counts in full. |
-| C, D, E | Keep pushing for at least 60, 120 or 10 ms respectively. E requires much more outward travel. A fast initial burst cannot supply all the pressure. |
-| F | Touch the edge, retreat 12 pixels and hit the same edge again within 300 ms. |
-| G | Keep pushing for one second. Use this to check whether resistance is active. |
-| H | Compare a SkyGlide-style cap on progress based on total elapsed time, 80 px over 180 ms with a 300 ms reset. |
+| Light | 700 px |
+| Medium | 1,300 px |
+| Strong | 2,000 px |
 
-Start with G, then compare D and H. Resting at an edge never completes a push. Try diagonal movement, a quick trip back and a file drag. Relative movement uses the other PC’s preset on the way back. Keep presets alike on both PCs for that test.
+Choose **Edge effects…** to try eight swatches. The default is lime Mist, 148 px long and 62 px deep, at 100% opacity and speed with a 139 ms fade. Push accent and arrival are on. Exit flash is off. Try **Match effect color** in the preview to see how much contrast each effect provides. Orbit has both light and dark outlines around a clear center. These effects use no screen capture.
 
-The meter shows the last eligible edge attempt on this PC. Travel is the raw outward distance, or inward retreat for F. The percentage shows how far that movement progressed toward crossing. A pass means the resistance check permitted a switch. Freeze pauses the display while measurement continues. Copy results copies up to 32 attempts without names or keys. Clipboard sharing may send the report to paired PCs.
+A glow starts within 120 px of a connected edge and stays visible when the pointer rests there. Set **Approach** to 0 for contact only, or increase it up to 500 px. After the idle reset, pressure returns to zero while the glow remains. Approaching an edge adds no pressure. Resting at one never completes a switch.
+
+Run this test build on both PCs. Each screen uses its own appearance settings. In normal movement mode, the PC with the mouse controls resistance in both directions. With relative movement, each PC evaluates the push as you leave it. Slow links may skip visual updates. Try a quick return, a diagonal push and a file drag in both directions.
+
+The meter shows the last eligible edge attempt. Travel measures raw outward movement. The percentage indicates progress toward the threshold. Freeze pauses the display while measurement continues. Copy results copies up to 32 attempts without names or keys. Clipboard sharing may send the report to paired PCs.
 
 ## Getting started
 

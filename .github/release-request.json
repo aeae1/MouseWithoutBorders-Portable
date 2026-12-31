@@ -1,24 +1,21 @@
 {
-  "tag": "mwb-v1.5.0-rc.3",
-  "title": "Mouse Without Borders Portable 1.5.0-rc.3 · Edge Lab",
+  "tag": "mwb-v1.5.0-rc.4",
+  "title": "Mouse Without Borders Portable 1.5.0-rc.4 · Edge Lab",
   "prerelease": true,
-  "summary": "[Download the experimental Windows x64 EXE](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.0-rc.3/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.0-rc.3/MouseWithoutBorders.exe.sha256)\n\nThis test build adds a full **Settings → Edge Lab** tab. It starts on **E · Gradual strong**. The regular stable release is still 1.4.9.",
+  "summary": "[Download the experimental Windows x64 EXE](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.0-rc.4/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.0-rc.4/MouseWithoutBorders.exe.sha256)\n\nTry three edge resistance settings and eight edge effects in **Settings → Edge Lab**. Stable remains 1.4.9.",
   "changes": [
-    "E starts at 1,510 px with a 10 ms minimum push and 58 ms idle reset. Reset on E restores those values.",
-    "Open Edge effects in Edge Lab for 12 pressure animations including four soft glows without bars. The approach glow starts 120 px from connected edges. Set Approach to 0 to turn it off. Settings last until MWB exits.",
-    "Push distance now reaches 4,000 px. Idle reset can be as short as 1 ms. A longer gap between outward movements resets the push.",
+    "Choose Light (700 px), Medium (1,300 px) or Strong (2,000 px) in Options or Edge Lab. All three start with a 10 ms minimum push and 50 ms idle reset. Light is selected at launch.",
+    "A resting glow stays visible near a connected edge. A pause still resets pressure. Moving closer never contributes push distance or time.",
+    "Mist uses a softer fade. Compare eight swatches on matching, light, dark, gray or patterned backgrounds. Try Orbit for a circle with both light and dark outlines.",
     "Machine Setup uses **Make this PC discoverable** for the existing two-minute discovery window.",
-    "**Original** follows the 1.4.9 setting in Options. **A** uses distance alone. **B** combines distance and a minimum push time.",
-    "**C, D and E** build pressure gradually over 60, 120 and 10 ms. Long gaps contribute little. **H** uses a SkyGlide-style time cap with an 80 px target, 180 ms push and 300 ms reset.",
-    "**F** requires a retreat and a second hit. **G** starts at one second of pushing, a deliberately obvious test.",
     "Adjust sliders or type exact values. Reset restores the chosen preset. Lab edits last until you exit MWB. They do not replace your normal resistance choice.",
     "Inspect the live meter and up to 32 attempts. Freeze pauses the display only. Copy results puts plain text on the clipboard, which can sync to paired PCs."
   ],
   "testing": [
     "Finish transfers, exit MWB and use a separate folder with this EXE and a copy of that PC’s own MouseWithoutBorders.prefs.json. Keep the stable EXE. Use the experimental build on both PCs to test both keyboards and relative movement.",
     "Run this build on both PCs to see exit and arrival effects in both directions. Each screen uses its own visual settings.",
-    "Enable edge switching in Options. Try G first, then D and H. Compare short flicks, sustained pushes, diagonals, rapid returns and file drags. A threshold pass means a switch was permitted. It does not verify that the other PC received the pointer.",
-    "Use Original with None for immediate crossing. A hidden or closed Settings window does not turn the experiment off. Exit this build before going back to stable."
+    "Pause near the edge and directly on it. Compare normal movement, diagonals, rapid returns and file drags. Unplugging or disconnecting a peer should clear its glow.",
+    "Adjust Approach from 0 to 500 px. A setting of 0 shows the effect only at contact. Close Settings to continue testing or exit the experimental app before going back to stable."
   ],
   "known_limitations": [
     "Experimental and unsigned. Movement thresholds are based on MWB input, so the feel depends on hardware and pointer settings. Test on a trusted private network.",

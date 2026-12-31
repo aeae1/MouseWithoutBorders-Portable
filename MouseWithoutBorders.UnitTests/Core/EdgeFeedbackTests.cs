@@ -17,11 +17,11 @@ public sealed class EdgeFeedbackTests
     private static readonly MyRectangle Desktop = new() { Left = -1600, Top = -300, Right = 1200, Bottom = 900 };
 
     [TestMethod]
-    public void LaunchAndResetUseSelectedStrongValues()
+    public void LaunchAndResetUseSelectedLightValues()
     {
-        var expected = new EdgeProfile(EdgeMode.Heavy, 1510, 10, 58);
+        var expected = new EdgeProfile(EdgeMode.Light, 700, 10, 50);
         Assert.AreEqual(expected, EdgeLab.Startup);
-        Assert.AreEqual(expected, EdgeProfile.Default(EdgeMode.Heavy));
+        Assert.AreEqual(expected, EdgeProfile.Default(EdgeMode.Light));
     }
 
     [TestMethod]
@@ -230,7 +230,8 @@ public sealed class EdgeFeedbackTests
             Assert.AreEqual(0f, cue.Alpha(look with { Approach = 0 }, 101));
             Assert.AreEqual(0f, cue.Alpha(look, 600));
         }
-        Assert.IsFalse(EdgeMotion.Near(Desktop, new Point(1199, 42), 120));
+        Assert.IsTrue(EdgeMotion.Near(Desktop, new Point(1199, 42), 0));
+        Assert.IsFalse(EdgeMotion.Near(Desktop, new Point(1200, 42), 120));
         Assert.IsFalse(EdgeMotion.Near(Desktop, new Point(-1800, 899), 120));
         var corner = new EdgeMotion(new Point(-1590, -290), true, 100);
         Assert.AreEqual("Left", corner.Project(Desktop, all, 120)?.Side);
@@ -254,16 +255,81 @@ public sealed class EdgeFeedbackTests
         Assert.AreEqual(5119L, last.Value.At);
         Assert.AreEqual(contact, batch[0].Cue);
         var look = EdgeLook.Default;
-        Assert.IsFalse(EdgeDisplay.MayPreview(contact, look, 5120));
-        Assert.IsFalse(EdgeDisplay.MayPreview(contact with { Kind = CueKind.Arrival }, look, 5120));
-        Assert.IsTrue(EdgeDisplay.MayPreview(contact with { Kind = CueKind.Cancel }, look, 5120));
-        Assert.IsTrue(EdgeDisplay.MayPreview(contact with { ApproachPx = 23 }, look, 5120));
-        Assert.IsTrue(EdgeDisplay.MayPreview(contact, look, 5600));
+        var rest = contact with { Percent = 0, Energy = 0, ApproachPx = 23 };
+        var arrival = contact with { Kind = CueKind.Arrival };
+        Assert.AreEqual(contact, EdgeHover.Frame(contact, rest, look, 5120).Value);
+        Assert.AreEqual(arrival, EdgeHover.Frame(arrival, rest, look, 5120).Value);
+        Assert.AreEqual(rest, EdgeHover.Frame(contact with { Kind = CueKind.Cancel }, rest, look, 5120).Value);
+        Assert.AreEqual(rest, EdgeHover.Frame(contact, rest, look, 5600).Value);
         Assert.IsTrue(box.SleepIfEmpty());
         Assert.IsTrue(box.Observe(default));
         Assert.AreEqual(0, box.Drain(batch, out var cleared));
         Assert.AreEqual(default(EdgeMotion), cleared.Value);
         Assert.IsTrue(box.SleepIfEmpty());
+    }
+
+    [TestMethod]
+    public void ApproachingAndTouchingRemainVisibleAcrossThousandsOfIdleFrames()
+    {
+        var look = EdgeLook.Default;
+        var history = EdgeLab.Read(long.MaxValue);
+        foreach (bool peer in new[] { false, true })
+        foreach (int distance in new[] { 0, 1, 55, 119 })
+        {
+            Point? point = new Point(1199 - distance, 27);
+            bool connected = true;
+            int checks = 0;
+            var state = new EdgeHover(() => { checks++; return point; },
+                (sample, style, now) => connected ? sample.Project(Desktop, Side.Right, style.Approach) : null);
+            var motion = new EdgeMotion(point.Value, peer, 100);
+            var initial = state.Update(motion, look, 100).Value;
+            Assert.AreEqual(distance, initial.ApproachPx);
+            for (long now = 110; now <= 60100; now += 10)
+            {
+                var idle = state.Update(null, look, now).Value;
+                Assert.AreEqual(0, idle.Percent);
+                Assert.AreEqual(distance, idle.ApproachPx);
+                Assert.AreEqual(1f, idle.Alpha(look, now));
+            }
+            Assert.IsTrue(checks is >= 700 and <= 800);
+            connected = false;
+            Assert.IsNull(state.Update(null, look, 60200));
+            connected = true;
+            Assert.IsNull(state.Update(null, look, 60300), "A reconnect cannot revive a stale hint.");
+            Assert.IsNotNull(state.Update(motion with { At = 61000 }, look, 61000));
+            point = new Point(-200, 200);
+            Assert.IsNull(state.Update(null, look, 61100));
+            Assert.IsNotNull(state.Update(motion with { At = 61200 }, look, 61200));
+            Assert.IsNull(state.Update(default(EdgeMotion), look, 61201));
+            Assert.IsNotNull(state.Update(motion with { At = 61300 }, look, 61300));
+            Assert.IsNull(state.Update(null, look with { Enabled = false }, 61301));
+            point = motion.Position;
+            Assert.IsNotNull(state.Update(motion with { At = 61400 }, look, 61400));
+            Assert.IsNull(state.Update(null, look, 66400), "Do not keep a stale glow after sleep.");
+            Assert.IsNotNull(state.Update(motion with { At = 66500 }, look, 66500));
+            point = null;
+            Assert.IsNull(state.Update(null, look, 66600), "Release when the desktop becomes unavailable.");
+        }
+        CollectionAssert.AreEqual(history, EdgeLab.Read(long.MaxValue));
+    }
+
+    [TestMethod]
+    public void AfterTheFiftyMillisecondResetPressureSettlesToAVisibleContact()
+    {
+        var look = EdgeLook.Default;
+        var rest = new EdgeCue(CueKind.Push, "Left", 1234, 0, 0, 100, 150);
+        var push = rest with { Percent = 84, Energy = 85, Hold = 50 };
+        int previous = 84;
+        for (int time = 100; time <= 240; time++)
+        {
+            var frame = EdgeHover.Frame(push, rest, look, time).Value;
+            Assert.AreEqual(1f, frame.Alpha(look, time));
+            Assert.IsTrue(frame.Percent <= previous);
+            if (time <= 150) Assert.AreEqual(84, frame.Percent);
+            previous = frame.Percent;
+        }
+        Assert.AreEqual(0, previous);
+        Assert.IsNull(EdgeHover.Frame(push, null, look, 250));
     }
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]

@@ -10,17 +10,19 @@ namespace MouseWithoutBorders.Core;
 internal readonly record struct EdgeMotion(Point Position, bool FromPeer, long At)
 {
     internal static volatile Action<EdgeMotion> Observe;
+    internal ID Controller { get; init; }
 
     internal static bool Near(MyRectangle b, Point p, int range)
     {
-        // Contact and overshoot are solely the resistance engine's job.
-        if (range <= 0 || p.X <= b.Left || p.X >= b.Right - 1 || p.Y <= b.Top || p.Y >= b.Bottom - 1)
+        // Include contact even with the early glow disabled. The resting
+        // image at contact represents zero pressure, regardless of dwell.
+        if (range < 0 || p.X < b.Left || p.X >= b.Right || p.Y < b.Top || p.Y >= b.Bottom)
             return false;
         return p.X - b.Left <= range || b.Right - 1 - p.X <= range ||
             p.Y - b.Top <= range || b.Bottom - 1 - p.Y <= range;
     }
 
-    internal static void Track(Point position, bool fromPeer)
+    internal static void Track(Point position, ID controller = ID.NONE)
     {
         var observe = Observe;
         if (observe == null) return;
@@ -28,13 +30,16 @@ internal readonly record struct EdgeMotion(Point Position, bool FromPeer, long A
         if (look.Enabled && Near(MachineStuff.DesktopBounds, position, look.Approach))
         {
             tracking = true;
-            observe(new EdgeMotion(position, fromPeer, EdgeLab.Now));
+            observe(new EdgeMotion(position, controller != ID.NONE, EdgeLab.Now) { Controller = controller });
         }
-        else if (tracking)
-        {
-            tracking = false;
-            observe(default);
-        }
+        else Clear();
+    }
+
+    internal static void Clear()
+    {
+        if (!tracking) return;
+        tracking = false;
+        Observe?.Invoke(default);
     }
 
     // Skip posting interior motion except once on leaving the preview band.
@@ -45,9 +50,9 @@ internal readonly record struct EdgeMotion(Point Position, bool FromPeer, long A
     internal EdgeCue? Resolve(EdgeLook look, long now)
     {
         var links = Common.Sk?.Hub?.Active;
-        if (At == 0 || !look.Enabled || look.Approach == 0 || now - At > 120 || links == null || links.Length == 0 ||
+        if (At == 0 || !look.Enabled || now - At > 120 || links == null || links.Length == 0 ||
             Common.DesMachineID != Common.MachineID || !EmergencyReturn.CanSwitch ||
-            Common.GetTick() - MachineStuff.lastJump < 100 || (!FromPeer && !Event.IsSwitchingByMouseEnabled()))
+            (FromPeer ? !Common.IsConnectedTo(Controller) : !Event.IsSwitchingByMouseEnabled()))
             return null;
 
         var slots = MachineStuff.MachineMatrix;
@@ -123,7 +128,83 @@ internal readonly record struct EdgeMotion(Point Position, bool FromPeer, long A
         Consider(Sides.Bottom, "Bottom", b.Bottom - 1 - Position.Y);
         if (side == null) return null;
         int along = EdgeCue.Fraction(side is "Left" or "Right", b, Position.X, Position.Y);
-        // This sample can only become a local preview. Idle hints fade out.
+        // The UI can renew this zero-pressure cue while the pointer stays here.
         return new EdgeCue(CueKind.Push, side, along, 0, 0, At, 150) { ApproachPx = distance };
+    }
+}
+
+// A resting glow has a different lifetime from pressure. Only the UI thread
+// checks the actual pointer while resting. No new input or timer on the hook.
+internal sealed class EdgeHover
+{
+    private readonly Func<Point?> readCursor;
+    private readonly Func<EdgeMotion, EdgeLook, long, EdgeCue?> resolve;
+    private EdgeMotion last;
+    private EdgeCue? resting;
+    private long nextCheck;
+    private EdgeLook previousLook;
+
+    internal EdgeHover(Func<Point?> readCursor = null, Func<EdgeMotion, EdgeLook, long, EdgeCue?> resolve = null)
+    {
+        this.readCursor = readCursor ?? ReadCursor;
+        this.resolve = resolve ?? ((sample, look, now) => sample.Resolve(look, now));
+    }
+
+    private static Point? ReadCursor()
+    {
+        Point point = default;
+        return NativeMethods.GetCursorPos(ref point) ? point : null;
+    }
+
+    internal void Clear()
+    {
+        last = default;
+        resting = null;
+    }
+
+    internal EdgeCue? Update(EdgeMotion? sample, EdgeLook look, long now)
+    {
+        if (!look.Enabled || sample is { At: 0 }) { Clear(); return null; }
+        if (sample is { } moved) last = moved;
+        else
+        {
+            if (last.At == 0) return null;
+            if (now < nextCheck && look == previousLook) return resting;
+            // Release after a warp, display change, sleep, or unavailable
+            // input desktop. A parked cursor must never start another glow.
+            var cursor = readCursor();
+            if (cursor is not { } current || now - last.At > 1000 ||
+                Math.Abs((long)current.X - last.Position.X) > 3 ||
+                Math.Abs((long)current.Y - last.Position.Y) > 3)
+            {
+                Clear();
+                return null;
+            }
+            last = last with { Position = current, At = now };
+        }
+        previousLook = look;
+        nextCheck = now + 80;
+        resting = resolve(last, look, now);
+        if (resting == null) Clear();
+        return resting;
+    }
+
+    // An expired push should smoothly settle back to the original glow.
+    // Never keep old credit on screen or change the edge engine's decision.
+    internal static EdgeCue? Frame(EdgeCue? transient, EdgeCue? rest, EdgeLook look, long now)
+    {
+        if (transient is not { } active || active.Alpha(look, now) <= 0) return rest;
+        if (active.Kind == CueKind.Exit || rest is not { } below || below.Side != active.Side ||
+            below.ApproachPx > 4 || Math.Abs(active.Along - below.Along) > 700) return active;
+
+        float remaining = active.Alpha(look, now);
+        float impulse = Math.Clamp(1 - (now - active.At) / 105f, 0, 1);
+        return below with
+        {
+            ApproachPx = 0,
+            Percent = (int)Math.Round(active.Percent * remaining),
+            Energy = (int)Math.Round(active.Energy * impulse * remaining),
+            At = now,
+        };
     }
 }

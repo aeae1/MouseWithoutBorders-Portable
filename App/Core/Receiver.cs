@@ -212,8 +212,8 @@ internal static class Receiver
                     // The actual injected position is already available here in
                     // both absolute and relative mode, including file drags.
                     if (package.Md.dwFlags == WM.WM_MOUSEMOVE && package.Des == Common.MachineID &&
-                        source != null && !source.RelativePush.Active)
-                        EdgeMotion.Track(lastXY, fromPeer: true);
+                        source != null)
+                        EdgeMotion.Track(lastXY, package.Src);
                     Common.LastX = lastXY.X;
                     Common.LastY = lastXY.Y;
                     CustomCursor.ShowFakeMouseCursor(Common.LastX, Common.LastY);
@@ -442,6 +442,7 @@ internal static class Receiver
                 break;
 
             case PackageType.HideMouse:
+                EdgeMotion.Clear();
                 Clipboard.HasSwitchedMachineSinceLastCopy = true;
                 Common.HideMouseCursor(true);
                 Helper.MainFormDotEx(false);
