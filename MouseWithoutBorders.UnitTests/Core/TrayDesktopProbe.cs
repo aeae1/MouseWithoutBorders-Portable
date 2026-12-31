@@ -66,6 +66,7 @@ public sealed class TrayDesktopProbe
                 }
             }
             Target();
+            Cursor.Position=new Point(300,300); Pump(350);
             var screenArea=screen.Bounds;
             notes.Add($"screen={screenArea} work={screen.WorkingArea} events={moves} pos={Cursor.Position}");
             if(moves==0)
@@ -80,7 +81,7 @@ public sealed class TrayDesktopProbe
                 foreach ($el in $barItems){
                   $c=$el.Current
                   Write-Output "$($c.ClassName) $($c.AutomationId) $($c.Name) $($c.BoundingRectangle)"
-                  if ($c.Name -match '^Show hidden icons' -or $c.AutomationId -match 'Chevron' -or $c.ClassName -match 'ChevronIcon') {
+                  if ($c.ClassName -ne "ToolTip" -and $c.Name -match '^Show hidden icons' -or $c.AutomationId -match 'Chevron' -or $c.ClassName -match 'ChevronIcon') {
                     $r=$c.BoundingRectangle
                     if($r.Width -gt 1 -and $r.Width -lt 150){ Write-Output ("HIT "+[int]($r.X+$r.Width/2)+" "+[int]($r.Y+$r.Height/2)); break }
                   }
