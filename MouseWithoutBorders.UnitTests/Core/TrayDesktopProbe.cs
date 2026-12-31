@@ -65,7 +65,6 @@ public sealed class TrayDesktopProbe
                     notes.Add($"cursor after relative movement={Cursor.Position}, moves={moves}");
                 }
             }
-            Target();
             Cursor.Position=new Point(300,300); Pump(350);
             var screenArea=screen.Bounds;
             notes.Add($"screen={screenArea} work={screen.WorkingArea} events={moves} pos={Cursor.Position}");
@@ -81,7 +80,7 @@ public sealed class TrayDesktopProbe
                 foreach ($el in $barItems){
                   $c=$el.Current
                   Write-Output "$($c.ClassName) $($c.AutomationId) $($c.Name) $($c.BoundingRectangle)"
-                  if ($c.ClassName -ne "ToolTip" -and $c.Name -match '^Show hidden icons' -or $c.AutomationId -match 'Chevron' -or $c.ClassName -match 'ChevronIcon') {
+                  if ($c.ClassName -eq "SystemTray.NormalButton" -and $c.Name -match '^Show hidden icons' -or $c.AutomationId -match 'Chevron' -or $c.ClassName -match 'ChevronIcon') {
                     $r=$c.BoundingRectangle
                     if($r.Width -gt 1 -and $r.Width -lt 150){ Write-Output ("HIT "+[int]($r.X+$r.Width/2)+" "+[int]($r.Y+$r.Height/2)); break }
                   }
@@ -103,6 +102,12 @@ public sealed class TrayDesktopProbe
                         mouse_event(4,0,0,0,IntPtr.Zero);
                         Pump(600);
                         Target();
+                        if (moves==0)
+                        {
+                            using var panel=new Bitmap(330,190);
+                            using(var g=Graphics.FromImage(panel))g.CopyFromScreen(screen.Bounds.Right-330,screen.Bounds.Bottom-190,0,0,panel.Size);
+                            panel.Save(Path.Combine(Environment.GetEnvironmentVariable("MWB_SETTINGS_PREVIEWS")!,"tray-probe.png"));
+                        }
                         notes.Add($"after target, armed={hover.Armed}, foreground={NativeMethods.GetForegroundWindow()}");
                         if (moves==0)
                         {
