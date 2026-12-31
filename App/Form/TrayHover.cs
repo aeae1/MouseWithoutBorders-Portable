@@ -16,8 +16,6 @@ internal sealed class TrayHover : IDisposable
     [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Point point);
     [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr window, uint flags);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, StringBuilder name, int capacity);
-    [DllImport("user32.dll")] private static extern uint GetMessagePos();
-    [DllImport("user32.dll")] private static extern int GetMessageTime();
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] private static extern IntPtr GetShellWindow();
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint process);
@@ -35,11 +33,6 @@ internal sealed class TrayHover : IDisposable
     internal static bool IsTrayHost(string name) => name is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd"
         or "NotifyIconOverflowWindow" or "TopLevelWindowForOverflowXamlIsland";
 
-    internal static bool FreshMove(Point point, uint packed, int sent, int now) =>
-        unchecked((uint)(now - sent)) < 300 &&
-        Math.Abs((int)unchecked((short)(point.X - (int)packed))) <= 4 &&
-        Math.Abs((int)unchecked((short)(point.Y - (int)(packed >> 16)))) <= 4;
-
     private static bool TrayWindow(IntPtr window)
     {
         if (window == IntPtr.Zero) return false;
@@ -56,12 +49,12 @@ internal sealed class TrayHover : IDisposable
         if (Control.MouseButtons != MouseButtons.None) { Dismiss(); return; }
         var point = Cursor.Position;
         var window = WindowFromPoint(point);
-        // Explorer owns the desktop and ordinary folder windows too. A
-        // delayed callback during startup must never arm over either one.
-        if ((surface != window && !TrayWindow(window)) ||
-            !FreshMove(point, GetMessagePos(), GetMessageTime(), Environment.TickCount))
+        // Explorer also owns the desktop and ordinary folder windows. Only
+        // arm on a live tray surface. The shell can send this callback directly,
+        // so the last queued message's time and position may be unrelated.
+        if (window == IntPtr.Zero || (surface != window && !TrayWindow(window)))
         {
-            if (window != surface) Dismiss();
+            Dismiss();
             return;
         }
         Observe(window, point, Environment.TickCount64);
