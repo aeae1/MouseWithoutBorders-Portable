@@ -194,7 +194,7 @@ public sealed class Rc14DragTests
             for (int x = 0; x < frame.Width; x++)
             {
                 var pixel = frame.GetPixel(x, y);
-                if (pixel.A > 100 && pixel.G > pixel.R + 60) count++;
+                if (pixel.A > 100 && pixel.G > Math.Max(pixel.R, pixel.B) + 60) count++;
             }
             widest = Math.Max(widest, count);
         }
