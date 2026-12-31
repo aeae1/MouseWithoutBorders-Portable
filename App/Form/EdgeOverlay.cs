@@ -153,14 +153,26 @@ internal sealed class EdgeDisplay : IDisposable
     private EdgeOverlay overlay;
     private readonly EdgeHover hover = new();
     private EdgeCue? latest;
-    private IntPtr host;
-    private bool painting;
-    private long retry;
+    private volatile IntPtr host;
+    private bool painting, disposed;
+    private long retry, frames, wakes, recovered, failures;
+    private string lastFailure = "none";
+
+    internal string Status => $"enabled={EdgeLook.Current.Enabled}, pending={mailbox.WakePending}, " +
+        $"timer={clock.Enabled}, visible={overlay?.Visible == true}, wakes={wakes}, " +
+        $"frames={frames}, recovered={recovered}, errors={failures}, last error={lastFailure}";
 
     internal EdgeDisplay(System.Windows.Forms.Form form)
     {
         host = form.Handle;
-        form.HandleCreated += (_, _) => host = form.Handle;
+        form.HandleDestroyed += (_, _) => host = IntPtr.Zero;
+        form.HandleCreated += (_, _) =>
+        {
+            if (disposed) return;
+            host = form.Handle;
+            // A message posted to the old HWND cannot wake its replacement.
+            if (!clock.Enabled && mailbox.WakePending) Notify();
+        };
         form.Disposed += (_, _) => Dispose();
         clock.Tick += (_, _) => PaintNext();
         EdgeFeedback.Sink = Offer;
@@ -182,13 +194,23 @@ internal sealed class EdgeDisplay : IDisposable
     private void Notify()
     {
         var target = host;
-        if (target == IntPtr.Zero || !MouseWithoutBorders.Class.NativeMethods.PostMessage(target, WakeMessage, IntPtr.Zero, IntPtr.Zero))
-            mailbox.Reset();
+        if (target != IntPtr.Zero)
+            _ = MouseWithoutBorders.Class.NativeMethods.PostMessage(target, WakeMessage, IntPtr.Zero, IntPtr.Zero);
+    }
+
+    // The existing main-window heartbeat is a backstop if a queued wake is
+    // lost. No new timer, lock, rendering or polling of the cursor at idle.
+    internal void RecoverWake()
+    {
+        if (disposed || clock.Enabled || !mailbox.WakePending || host == IntPtr.Zero) return;
+        recovered++;
+        Wake();
     }
 
     internal void Wake()
     {
-        if (host == IntPtr.Zero || clock.Enabled) return;
+        if (disposed || host == IntPtr.Zero || clock.Enabled || !mailbox.WakePending) return;
+        wakes++;
         clock.Start();
         PaintNext();
     }
@@ -237,7 +259,8 @@ internal sealed class EdgeDisplay : IDisposable
                     // Keep the timer and mailbox responsive even on a frozen
                     // frame. A push may start while the cursor stays clipped.
                     overlay ??= new EdgeOverlay();
-                    overlay.Render(cue, look, now, resting: latest == null, layout: MachineStuff.DesktopBounds);
+                    if (overlay.Render(cue, look, now, resting: latest == null, layout: MachineStuff.DesktopBounds))
+                        frames++;
                     return;
                 }
             }
@@ -248,9 +271,12 @@ internal sealed class EdgeDisplay : IDisposable
             // remote-only push could wake the window once per mouse report.
             if (count == 0 && !motion.HasValue && mailbox.SleepIfEmpty()) clock.Stop();
         }
-        catch (Exception)
+        catch (Exception error)
         {
             // Losing the display or the graphics device must not break input.
+            failures++;
+            lastFailure = error is System.ComponentModel.Win32Exception win32
+                ? $"Win32 {win32.NativeErrorCode}" : $"{error.GetType().Name} (0x{error.HResult:X8})";
             latest = null;
             hover.Clear();
             retry = EdgeLab.Now + 1500;
@@ -263,6 +289,8 @@ internal sealed class EdgeDisplay : IDisposable
 
     public void Dispose()
     {
+        if (disposed) return;
+        disposed = true;
         host = IntPtr.Zero;
         if (EdgeFeedback.Sink == Offer) EdgeFeedback.Sink = null;
         if (EdgeMotion.Observe == Observe) EdgeMotion.Observe = null;

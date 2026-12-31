@@ -115,7 +115,8 @@ internal sealed class EdgeMailbox
     internal readonly record struct Entry(ID Desktop, EdgeCue Cue);
     private readonly Entry[] pending = new Entry[4];
     private int count;
-    private bool awake;
+    private volatile bool awake;
+    internal bool WakePending => awake;
     private EdgeMotion? motion;
 
     // Approach never replaces a real push or crossing in a desktop's slot.

@@ -371,6 +371,7 @@ namespace MouseWithoutBorders
             try
             {
                 RefreshTray();
+                edgeDisplay?.RecoverWake();
                 if (!WinAPI.IsMyDesktopActive() || Common.CurrentProcess.SessionId != NativeMethods.WTSGetActiveConsoleSessionId())
                 {
                     myDesktopNotActive = true;
@@ -973,6 +974,7 @@ namespace MouseWithoutBorders
         }
 
         private EdgeDisplay edgeDisplay;
+        internal string GlowStatus => edgeDisplay?.Status ?? "display not initialized";
 
         private void FrmScreen_Shown(object sender, EventArgs e)
         {

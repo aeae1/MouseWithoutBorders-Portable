@@ -209,8 +209,10 @@ public sealed class DurableTransferTests
         {
             try
             {
-                bool confirm = false;
-                using var form = new MouseWithoutBorders.TransferCenter(() => confirm); form.Show();
+                int prompts = 0;
+                using var form = new MouseWithoutBorders.TransferCenter(() => { prompts++; return true; });
+                form.Show();
+                var handle = form.Handle;
                 var panel = form.Controls.OfType<System.Windows.Forms.FlowLayoutPanel>().Single(p => p.Dock == System.Windows.Forms.DockStyle.Fill);
                 Assert.AreEqual(2, panel.Controls.Count);
                 var rows = panel.Controls.Cast<System.Windows.Forms.Control>().ToArray();
@@ -218,10 +220,19 @@ public sealed class DurableTransferTests
                 Assert.AreEqual(1, rows[1].Controls.OfType<System.Windows.Forms.ProgressBar>().Count());
                 rows[0].Controls.OfType<System.Windows.Forms.Button>().Single(b => b.Text == "Pause").PerformClick();
                 Assert.AreEqual("Paused", first.State); Assert.AreEqual("Transferring", second.State);
-                form.Close(); Assert.IsFalse(form.IsDisposed, "Declining cancellation must leave the transfer window open.");
+                form.Close();
+                Assert.IsFalse(form.Visible || form.IsDisposed || form.TopMost);
+                Assert.AreEqual(0, prompts);
+                Assert.AreEqual("Paused", first.State);
                 Assert.AreEqual("Transferring", second.State);
-                confirm = true; form.Close();
-                Assert.AreEqual("Cancelled", first.State); Assert.AreEqual("Cancelled", second.State);
+                second.Bytes = 70;
+                TransferCenter.ShowQueue(); // A delayed update for the same transfer must not steal focus.
+                System.Windows.Forms.Application.DoEvents();
+                Assert.IsFalse(form.Visible);
+                Assert.AreSame(form, TransferCenter.Review());
+                Assert.AreEqual(handle, form.Handle);
+                Assert.AreEqual(700, rows[1].Controls.OfType<System.Windows.Forms.ProgressBar>().Single().Value);
+                Assert.AreEqual(0, prompts);
                 form.Dispose(); done.SetResult();
             }
             catch (Exception error) { done.SetException(error); }
@@ -229,6 +240,41 @@ public sealed class DurableTransferTests
         thread.IsBackground = true; thread.SetApartmentState(System.Threading.ApartmentState.STA); thread.Start();
         await done.Task.WaitAsync(TimeSpan.FromSeconds(10));
     }
+
+    [TestMethod]
+    public Task ClosedWindowAllowsBackgroundCommitAndExactlyOneFolderNotification() =>
+        TransferWindowTests.OnStaWithoutExplorer(() =>
+        {
+            var bytes = RandomNumberGenerator.GetBytes(4097);
+            var job = NewJob(bytes);
+            job.State = "Transferring";
+            TransferExplorer.ForgetLastFolder();
+            int prompts = 0;
+            using var form = new TransferCenter(() => { prompts++; return true; }, () => false);
+            form.Show();
+            form.Close();
+            Assert.AreEqual(0, prompts);
+            Assert.IsFalse(form.Visible || job.Hidden || job.Attempt.IsCancellationRequested);
+
+            // Exercise the actual receiver, including the final disk commit, with a hidden UI.
+            Task.Run(() =>
+            {
+                using var input = new MemoryStream();
+                using var output = new MemoryStream();
+                Chunk(input, job, bytes, 0);
+                Finish(input, job);
+                Receive(job, input, output);
+            }).GetAwaiter().GetResult();
+            Assert.AreEqual("Completed", job.State);
+            CollectionAssert.AreEqual(bytes, File.ReadAllBytes(job.Destination));
+            TransferDialogTests.PumpUntil(() => TransferExplorer.LastFolder == folder);
+            Assert.IsFalse(form.Visible || job.ReceivedHere);
+            TransferExplorer.ForgetLastFolder();
+            Assert.AreSame(form, TransferCenter.Review());
+            System.Windows.Forms.Application.DoEvents();
+            Assert.IsNull(TransferExplorer.LastFolder, "Reopening the list must not trigger a second reveal.");
+            Assert.IsTrue(form.Controls.Find("transferName", true).Any(c => c.Visible && c.Text == job.Name));
+        });
 
     [TestMethod]
     public void DeferredFileDoesNotImmediatelyRefillTheSlotItJustReleased()

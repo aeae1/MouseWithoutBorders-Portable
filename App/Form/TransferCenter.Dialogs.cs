@@ -68,7 +68,7 @@ internal sealed partial class TransferCenter
                 if (!IsDisposed && Setting.Values.OpenReceivedFolder) OpenReceivedFolder(folder);
         }
         if (Visible) return false;
-        timer.Stop();
+        CheckBackground();
         return true;
     }
 }

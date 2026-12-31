@@ -1,6 +1,8 @@
 // Licensed under the MIT license.
 using System;
 using System.Drawing;
+using System.Linq;
+using MouseWithoutBorders.Core;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -13,6 +15,11 @@ internal sealed partial class TransferCenter
     private static string pendingFailure;
     private string displayedFailure;
     internal static bool HasTransferWarning => Volatile.Read(ref pendingFailure) != null;
+
+    internal static bool NeedsAttention => HasTransferWarning || DurableTransfers.RecoveryError.Length != 0 ||
+        DurableTransfers.Jobs.Any(job => !job.Hidden && job.State == "Error") ||
+        DurableTransfers.Preparations.Any(p => !p.Hidden && p.Error.Length > 0) ||
+        current?.clipboard.Entries.Values.Any(e => e.Finished && !e.Succeeded && e.Row.Error?.Length > 0) == true;
 
     internal static void ReportFailure(string message)
     {

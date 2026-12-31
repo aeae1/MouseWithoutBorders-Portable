@@ -221,6 +221,22 @@ internal static partial class DurableTransfers
     internal static bool IsStopping { get { lock (Sync) return stopping; } }
     internal static void DismissVisible() => HideFinished(dismiss: true);
 
+    // A drop can arrive between copying the display history and checkpointing it.
+    // Never dismiss a new batch or an error that was absent from that snapshot.
+    internal static bool TryDismissVisible(TransferJob[] finished, Preparation[] notices)
+    {
+        var known = finished.ToHashSet();
+        var seen = notices.ToHashSet();
+        lock (Sync)
+        {
+            if (stopping || (journal != null && journal.Jobs.Any(j => !j.Hidden &&
+                    (!known.Contains(j) || !j.Terminal || j.Running || j.CleanupPending))) ||
+                preparations.Any(p => !p.Hidden && (!p.Finished || !seen.Contains(p)))) return false;
+            if (finished.Length > 0 || notices.Length > 0) DismissVisible();
+            return true;
+        }
+    }
+
     internal static void RunMaintenanceForTests() => Maintenance();
     private static void Maintenance()
     {

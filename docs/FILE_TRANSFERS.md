@@ -125,7 +125,11 @@ You can hide File Transfers and reopen it from Settings or the tray without losi
 
 File Transfers briefly stays on top when it opens. A confirmation stays in front of the transfer window even after those two seconds pass. While you decide, new transfers can run in the background and automatic folder opening waits. Settings no longer stays above other apps.
 
-Minimize the window to keep copying. Closing unfinished work asks whether to cancel. If cleanup is waiting for a missing drive, you can close the window and check back later. Reconnect the drive to let cleanup finish. After local cleanup, a completed queue counts down for ten seconds. A fully cancelled queue also counts down. Click anywhere inside the window during that countdown to stop it for this window. Moving the pointer or clicking another window leaves it running. More work interrupts the timer. You can also close a finished window immediately. Turn off **Auto-close File Transfers window** under **Options** to keep windows open on this PC. Errors remain visible either way.
+**X** and **Alt+F4** close the window without a prompt. Active transfers keep copying in the background. Paused transfers stay paused. Reopen **File Transfers** from the tray menu or Settings to check progress or cancel. A new drop opens the window again. If you enabled **Open folder after receiving files**, Explorer still opens the destination after a successful receive.
+
+The tray menu marks transfers that need attention. If cleanup is waiting for a missing drive, reconnect the drive to let cleanup finish. Closing the window is different from choosing **Exit**, which stops MWB.
+
+After local cleanup, completed or cancelled queues count down for ten seconds. Click anywhere inside the window during that countdown to keep it open. Moving the pointer or clicking another window leaves the countdown running. More work interrupts it. Turn off **Auto-close File Transfers window** under **General** to keep windows open on this PC.
 
 ## Reporting a problem
 

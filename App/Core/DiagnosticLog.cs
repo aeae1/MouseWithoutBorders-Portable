@@ -61,6 +61,8 @@ internal static class DiagnosticLog
         };
         report.AppendLine($"Screen Edges: {mode}, wrap={edges.Wrap}, block corners={edges.Corners}, " +
             $"resistance={EdgeLab.PresetNames[edges.Level]}, glow={edges.Glow}, color=#{edges.Rgb:X6}");
+        if (Common.MainForm is { IsDisposed: false } main)
+            report.AppendLine($"Edge glow: {main.GlowStatus}");
         report.AppendLine(Helper.GetMiniLog(optionControls));
         report.AppendLine();
         AppendNetwork(report, Common.Sk?.Hub.Active ?? Array.Empty<LiteLink>(), ConnectionActivity.Current.Snapshot(),

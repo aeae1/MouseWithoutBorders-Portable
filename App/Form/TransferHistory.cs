@@ -145,9 +145,9 @@ internal sealed class TransferHistory
 
 internal static class TransferPrompts
 {
-    internal static bool Cancel(Control owner, Func<bool> confirm, bool closing) =>
+    internal static bool Cancel(Control owner, Func<bool> confirm) =>
         confirm?.Invoke() ?? MessageBox.Show(owner,
-            (closing ? "Cancel all unfinished transfers in this window and close it?" : "Cancel all unfinished transfers in this window?") +
+            "Cancel all unfinished transfers in this window?" +
             "\n\nCompleted files will be kept. Temporary files on an offline PC can be cleaned up when it reconnects.",
             "Mouse Without Borders", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
             MessageBoxDefaultButton.Button2) == DialogResult.Yes;

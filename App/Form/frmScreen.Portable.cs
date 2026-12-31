@@ -31,7 +31,7 @@ internal partial class FrmScreen
         MainMenu.Opening += (_, _) =>
         {
             int paused = DurableTransfers.PausedCount;
-            transfers.Text = TransferCenter.HasTransferWarning ? "File Transfers (needs attention)" :
+            transfers.Text = TransferCenter.NeedsAttention ? "File Transfers (needs attention)" :
                 paused > 0 ? $"File Transfers ({paused} paused)" : "File Transfers";
         };
         var received = new ToolStripMenuItem("Open last received folder") { Visible = false };

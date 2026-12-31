@@ -1,19 +1,20 @@
 {
-  "tag": "mwb-v1.5.1",
-  "title": "Mouse Without Borders Portable 1.5.1",
+  "tag": "mwb-v1.5.2",
+  "title": "Mouse Without Borders Portable 1.5.2",
   "prerelease": false,
-  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.1/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.1/MouseWithoutBorders.exe.sha256)\n\nSet up screen edges once for your group. The glow stays visible while the mouse rests without redrawing the same frame.",
+  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.2/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.2/MouseWithoutBorders.exe.sha256)\n\nClose File Transfers while your files continue in the background. Check progress anytime from the tray or Settings.",
   "changes": [
+    "**X** and **Alt+F4** now close the transfer window without cancelling work or asking for confirmation. **Cancel all** still asks first.",
+    "The receiving folder still opens when enabled. Late updates for the same drop stay in the background. A new drop opens the window again.",
+    "The tray marks transfer problems that need attention. Mini Log includes edge glow status and MWB recovers missed glow wake-ups.",
     "**Screen Edges** now syncs switching mode, wrap and corner blocking along with resistance, glow and color. **General** and shortcut assignments remain local.",
-    "Choose **Always**, **Hold Ctrl** or **Hold Shift**. The previous Off setting becomes Always. The old toggle shortcut and PowerToys toggle command no longer disable switching. Use **Exit** on the tray menu to stop MWB.",
-    "Both pages show matching default guides and explain where settings are saved. New installations still start with no resistance and no glow.",
-    "The Mist glow holds its last frame when the pointer rests and resumes when you move."
+    "Choose **Always**, **Hold Ctrl** or **Hold Shift**. The previous Off setting becomes Always. The old toggle shortcut and PowerToys toggle command no longer disable switching. Use **Exit** on the tray menu to stop MWB."
   ],
   "testing": [
     "Finish transfers, exit MWB and replace the EXE on each PC. Keep each PC’s own MouseWithoutBorders.prefs.json beside its EXE."
   ],
   "known_limitations": [
-    "Update all PCs to 1.5.1 to sync Screen Edges. Keep Windows clocks accurate so offline edits are ordered correctly.",
+    "Update all PCs to 1.5.2 to sync Screen Edges. Keep Windows clocks accurate so offline edits are ordered correctly.",
     "Windows x64 only. The portable executable is unsigned."
   ]
 }

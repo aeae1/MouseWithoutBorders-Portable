@@ -29,7 +29,7 @@ public sealed class TransferWindowTests
 
     // These sessions complete with test paths. Never launch real Explorer
     // or overwrite the user's preference to exercise the receiving UI.
-    private static Task OnStaWithoutExplorer(Action test) => OnSta(() =>
+    internal static Task OnStaWithoutExplorer(Action test) => OnSta(() =>
     {
         var original = Setting.Values;
         var last = TransferExplorer.LastFolder;
@@ -407,7 +407,7 @@ public sealed class TransferWindowTests
     }
 
     [TestMethod]
-    public async Task DismissFailureKeepsTheOriginalVisibleRow()
+    public async Task JournalFailureDoesNotPreventClosingOrLoseTheOriginalRow()
     {
         await OnSta(() =>
         {
@@ -421,9 +421,12 @@ public sealed class TransferWindowTests
                 window.Show(); Pump();
                 using var locked = File.Open(path + ".tmp", FileMode.Create, FileAccess.ReadWrite, FileShare.None);
                 window.Close(); Pump();
-                Assert.IsFalse(job.Hidden);
-                Assert.IsTrue(window.Visible && AllControls(window).Any(c => c.Visible && c.Text == "Part.step"));
+                Assert.IsFalse(window.Visible || window.IsDisposed || job.Hidden);
                 Assert.IsTrue(DurableTransfers.RecoveryError.Length > 0);
+                Assert.IsTrue(TransferCenter.NeedsAttention);
+                Assert.AreSame(window, TransferCenter.Review());
+                Assert.IsTrue(window.Visible && AllControls(window).Any(c => c.Visible && c.Text == "Part.step"));
+                Assert.IsTrue(AllControls(window).Any(c => c.Visible && c.Text == DurableTransfers.RecoveryError));
                 Assert.IsFalse(AllControls(window).OfType<TransferCountdown>().Single().Visible);
             }
             finally { DurableTransfers.ResetAfterTests(); dir.Delete(true); }
@@ -878,11 +881,15 @@ public sealed class TransferWindowTests
                 ActionButton(small, "Cancel all").PerformClick();
                 Assert.AreEqual(3, prompts); Assert.IsFalse(session.Token.IsCancellationRequested);
                 small.Close();
-                Assert.AreEqual(4, prompts); Assert.IsFalse(session.Token.IsCancellationRequested);
+                Assert.AreEqual(3, prompts); Assert.IsFalse(session.Token.IsCancellationRequested);
+                Assert.IsFalse(small.Visible || small.IsDisposed);
+                session.Report(256);
+                Assert.AreSame(small, TransferCenter.Review());
                 Assert.IsTrue(small.Visible);
+                Assert.AreEqual(500, FileRow(small, "Report.txt").Controls.OfType<ProgressBar>().Single().Value);
                 accept = true;
                 ActionButton(small, "Cancel all").PerformClick();
-                Assert.AreEqual(5, prompts); Assert.IsTrue(session.Token.IsCancellationRequested);
+                Assert.AreEqual(4, prompts); Assert.IsTrue(session.Token.IsCancellationRequested);
                 session.Dispose(); Pump(); small.Close();
                 Assert.AreSame(main, TransferCenter.Review());
                 Assert.AreEqual("Report.txt", AllControls(main).Single(c => c.Name == "transferName").Text);
@@ -987,6 +994,43 @@ public sealed class TransferWindowTests
             finally { DurableTransfers.ResetAfterTests(); dir.Delete(true); }
         });
     }
+
+    [TestMethod]
+    public Task HiddenLegacyDropFinishesOnlyAfterCleanupAndDoesNotNotifyAgainOnReview() => OnStaWithoutExplorer(() =>
+    {
+        var dir = Directory.CreateTempSubdirectory("MWB-legacy-close-");
+        try
+        {
+            TransferExplorer.ForgetLastFolder();
+            DurableTransfers.ConfigureForTests(Path.Combine(dir.FullName, "jobs.json"));
+            int prompts = 0;
+            using var window = new TransferCenter(() => { prompts++; return true; }, () => true);
+            window.Show();
+            using var session = new FileTransferSession("Note.txt", 56, false);
+            session.SetReceivingFolder(dir.FullName);
+            Assert.AreSame(window, TransferCenter.ShowClipboard(new[] { session }));
+            window.Close();
+            Assert.AreEqual(0, prompts);
+            Assert.IsFalse(window.Visible || session.Token.IsCancellationRequested);
+
+            session.Report(56);
+            session.Complete(savedPath: Path.Combine(dir.FullName, session.Name));
+            Pump();
+            Assert.IsNull(TransferExplorer.LastFolder, "Saving a file is not the end of socket cleanup.");
+            session.Dispose();
+            TransferDialogTests.PumpUntil(() => TransferExplorer.LastFolder == dir.FullName);
+            Assert.IsFalse(window.Visible);
+            TransferExplorer.ForgetLastFolder();
+            Assert.AreSame(window, TransferCenter.Review());
+            Pump();
+            Assert.IsNull(TransferExplorer.LastFolder, "Review must not open the receiving folder twice.");
+            var row = FileRow(window, session.Name);
+            Assert.AreEqual(1000, row.Controls.OfType<ProgressBar>().Single().Value);
+            Assert.IsFalse(ActionButton(window, "Cancel all").Visible);
+            Assert.IsFalse(AllControls(window).OfType<TransferCountdown>().Single().Visible);
+        }
+        finally { DurableTransfers.ResetAfterTests(); dir.Delete(true); }
+    });
 
     [TestMethod]
     public async Task HiddenWindowRearmsCountdownAndClearsOnlyFinishedLegacyDrops()

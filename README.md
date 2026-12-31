@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest/download/MouseWithoutBorders.exe"><strong>Download MouseWithoutBorders.exe for Windows x64</strong></a><br>
-  Version 1.5.1 · One EXE · .NET 10 included<br>
+  Version 1.5.2 · One EXE · .NET 10 included<br>
   <a href="#getting-started">Setup</a> ·
   <a href="#everyday-use">Everyday use</a> ·
   <a href="#screen-edges">Screen Edges</a> ·
@@ -129,7 +129,9 @@ Choose **Open** to view a finished file or **Open folder** to find it in Explore
 
 **Clear** removes a finished file or folder from the list. **Clear finished** tidies up the whole list after you confirm. Click **Undo clear** once for each action you want to reverse, even if you cleared the whole list. Your files stay on disk.
 
-Click anywhere during the countdown to keep the window open, or choose **File Transfers** in Settings to bring it back. If you restart MWB with unfinished transfers, open that same window and choose **Resume** when you’re ready.
+Close **File Transfers** with **X** or **Alt+F4** to keep working. Transfers continue in the background. Open **File Transfers** from the tray menu or Settings to see progress, pause or cancel. A new drop opens the window again. If **Open folder after receiving files** is enabled, File Explorer still opens the destination after a successful transfer.
+
+Click anywhere during the countdown to keep the window open. **Exit** in the tray menu stops MWB. If you restart with unfinished transfers, open **File Transfers** and choose **Resume** for paused items.
 
 MWB can send the next part of a file while the other PC checks and saves the previous one. It adjusts the speed while you use the remote mouse or keyboard. [How file transfers work](docs/RELEASE_1.3.0.md#transfer-speed)
 
@@ -179,7 +181,7 @@ Waiting alone won’t switch PCs. When the pointer rests, the glow holds its las
 
 ### Sharing settings
 
-Install 1.5.1 on each PC. New members adopt the group’s settings. The switching mode, wrap, corner blocking, resistance, glow and color sync automatically. The newest edit to each setting wins, including offline changes. Keep the PCs’ clocks accurate. **General** settings and keyboard shortcuts stay local.
+Install 1.5.2 on each PC. New members adopt the group’s settings. The switching mode, wrap, corner blocking, resistance, glow and color sync automatically. The newest edit to each setting wins, including offline changes. Keep the PCs’ clocks accurate. **General** settings and keyboard shortcuts stay local.
 
 The former **Off** switching mode becomes **Always** on upgrade. The old toggle shortcut no longer disables switching. When upgrading from 1.4.9, Light push becomes Light and Firm push becomes Strong.
 

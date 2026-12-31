@@ -23,7 +23,7 @@ public sealed class TransferDialogTests
         await done.Task.WaitAsync(TimeSpan.FromSeconds(15));
     }
 
-    private static void PumpUntil(Func<bool> predicate)
+    internal static void PumpUntil(Func<bool> predicate)
     {
         var clock = Stopwatch.StartNew();
         while (!predicate() && clock.ElapsedMilliseconds < 4000)
@@ -95,6 +95,47 @@ public sealed class TransferDialogTests
     });
 
     [TestMethod]
+    public Task ClosingDuringPreparationIgnoresItsManifestButAllowsTheNextDrop() => OnSta(() =>
+    {
+        var folder = Directory.CreateTempSubdirectory("MWB-stages-");
+        try
+        {
+            string path = Path.Combine(folder.FullName, "journal.json");
+            DurableTransfers.ConfigureForTests(path);
+            int prompts = 0;
+            using var preparation = DurableTransfers.BeginPreparation(72, "OTHER", true);
+            using var window = new TransferCenter(() => { prompts++; return true; }, () => false);
+            window.Show();
+            window.Close();
+            Assert.IsFalse(window.Visible || preparation.Hidden || preparation.Token.IsCancellationRequested);
+            Assert.AreEqual(0, prompts);
+            TransferCenter.ShowQueue();
+            Assert.IsFalse(window.Visible);
+
+            var first = new TransferJob { Name = "First.txt", Offer = 72, Sending = true, Peer = "OTHER" };
+            DurableTransfers.ConfigureForTests(path, first);
+            preparation.Dispose();
+            TransferCenter.ShowQueue();
+            Application.DoEvents();
+            Assert.IsFalse(window.Visible, "The manifest belongs to the transfer that was just hidden.");
+            first.State = "Error";
+            first.Error = "The source is unavailable.";
+            Assert.IsTrue(TransferCenter.NeedsAttention);
+            Assert.AreSame(window, TransferCenter.Review());
+            Assert.IsTrue(window.Controls.Find("transferName", true).Any(c => c.Visible && c.Text == first.Name));
+            window.Close();
+            Assert.AreEqual(0, prompts);
+            Assert.IsFalse(window.Visible || first.Hidden);
+            Assert.AreEqual("Error", first.State);
+            Assert.IsTrue(TransferCenter.NeedsAttention);
+            using var second = DurableTransfers.BeginPreparation(73, "OTHER", true);
+            TransferCenter.ShowQueue();
+            Assert.IsTrue(window.Visible);
+        }
+        finally { DurableTransfers.ResetAfterTests(); folder.Delete(true); }
+    });
+
+    [TestMethod]
     public Task FailureWithoutARowWaitsForReviewAndDismissOnlyClearsWhatWasShown() => OnSta(() =>
     {
         var folder = Directory.CreateTempSubdirectory("MWB-notice-");
@@ -108,6 +149,7 @@ public sealed class TransferDialogTests
             Application.DoEvents();
             Assert.IsFalse(window.Visible);
             Assert.IsTrue(TransferCenter.HasTransferWarning);
+            Assert.IsTrue(TransferCenter.NeedsAttention);
             Assert.AreSame(window, TransferCenter.Review());
             var label = window.Controls.Find("transferFailure", true).Single();
             var dismiss = (Button)window.Controls.Find("dismissTransferFailure", true).Single();
@@ -118,6 +160,7 @@ public sealed class TransferDialogTests
             Assert.AreEqual("Second issue", label.Text);
             dismiss.PerformClick();
             Assert.IsFalse(TransferCenter.HasTransferWarning || label.Visible);
+            Assert.IsFalse(TransferCenter.NeedsAttention);
             window.TopMost = false;
             window.OpenReceivedFolder(new TransferLocation(Path.Combine(folder.FullName, "Missing")));
             PumpUntil(() => label.Visible);
