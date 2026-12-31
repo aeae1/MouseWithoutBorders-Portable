@@ -1,6 +1,7 @@
 // Licensed under the MIT license.
 using System;
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using MouseWithoutBorders.Core;
 using MouseWithoutBorders.Class;
@@ -12,6 +13,65 @@ namespace MouseWithoutBorders;
 internal sealed class EdgeOverlay : System.Windows.Forms.Form
 {
     private EdgeSurface surface;
+    private long nextCheck;
+    private Rectangle presented;
+    private IntPtr above;
+    internal long OrderRepairs { get; private set; }
+    internal long OrderFailures { get; private set; }
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern int GetWindowLongW(IntPtr hwnd, int index);
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr hwnd, uint command);
+
+    private const uint PreviousWindow = 3; // GW_HWNDPREV
+    private const int ExtendedStyle = -20, TopmostStyle = 8;
+
+    // A layered window can accept every pixel update while behind a
+    // maximized app. Change only our own Z order, without taking focus,
+    // moving the pointer or changing the drop target under it.
+    private void RaiseGlow(bool repair)
+    {
+        const uint noActivate = 0x10, noOwnerOrder = 0x200;
+        if (!NativeMethods.SetWindowPos(Handle, NativeMethods.HWND_TOPMOST, 0, 0, 0, 0,
+            NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | noActivate | noOwnerOrder))
+            OrderFailures++;
+        else if (repair) OrderRepairs++;
+        // Some shell windows always sit higher. Remember the result so
+        // a stationary glow does not repeatedly fight the same window.
+        above = GetWindow(Handle, PreviousWindow);
+    }
+
+    private void CheckWindow(long now)
+    {
+        if (!IsHandleCreated || (Visible && now < nextCheck)) return;
+        nextCheck = now + 160;
+        if (IsIconic(Handle))
+        {
+            Hide();
+            WindowState = FormWindowState.Normal;
+            RecreateHandle();
+            return;
+        }
+        if (!Visible) return;
+        if (!IsWindowVisible(Handle))
+        {
+            Hide(); // Resynchronize WinForms before the nonactivating Show.
+            return;
+        }
+        var previous = GetWindow(Handle, PreviousWindow);
+        if ((GetWindowLongW(Handle, ExtendedStyle) & TopmostStyle) == 0 ||
+            (previous != IntPtr.Zero && previous != above))
+            RaiseGlow(repair: true);
+        else above = previous;
+        if (NativeMethods.GetWindowRect(Handle, out var rect) &&
+            presented != Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom))
+            displayed = null;
+    }
 
     // Only a settled approach or contact can be reused. The bounds object
     // is replaced on display changes, including rearrangements that leave
@@ -95,6 +155,9 @@ internal sealed class EdgeOverlay : System.Windows.Forms.Form
         float opacity = cue.Alpha(look, now);
         if (opacity <= 0) { Hide(); return false; }
 
+        // This runs only on the existing UI tick, even for a cached frame.
+        CheckWindow(now);
+
         // Renewals are still validated by EdgeHover. Ignore their timestamps
         // only here, after pressure, arrival and fade have fully settled.
         RestImage? image = resting && opacity == 1 && cue.Kind == CueKind.Push && cue.Percent == 0 && cue.Energy == 0
@@ -138,7 +201,13 @@ internal sealed class EdgeOverlay : System.Windows.Forms.Form
             EdgeEffectArt.Draw(g, center, cue.Side, look, fill, energy, Phase, opacity);
         if (!Visible) Bounds = box;
         surface.Present(Handle, box);
-        if (!Visible) Show();
+        presented = box;
+        if (!Visible)
+        {
+            Show();
+            RaiseGlow(repair: false);
+            nextCheck = now + 160;
+        }
         displayed = image;
         return true;
     }
@@ -160,7 +229,8 @@ internal sealed class EdgeDisplay : IDisposable
 
     internal string Status => $"enabled={EdgeLook.Current.Enabled}, pending={mailbox.WakePending}, " +
         $"timer={clock.Enabled}, visible={overlay?.Visible == true}, wakes={wakes}, " +
-        $"frames={frames}, recovered={recovered}, errors={failures}, last error={lastFailure}";
+        $"frames={frames}, recovered={recovered}, errors={failures}, last error={lastFailure}, " +
+        $"z-order repairs={overlay?.OrderRepairs ?? 0}, z-order failures={overlay?.OrderFailures ?? 0}";
 
     internal EdgeDisplay(System.Windows.Forms.Form form)
     {
@@ -242,8 +312,8 @@ internal sealed class EdgeDisplay : IDisposable
         painting = true;
         try
         {
-            long now = EdgeLab.Now;
             int count = mailbox.Drain(batch, out var motion);
+            long now = EdgeLab.Now; // Never date a freshly drained cue in the future.
             for (int i = 0; i < count; i++)
             {
                 var item = batch[i];
