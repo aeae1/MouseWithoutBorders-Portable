@@ -33,6 +33,7 @@ public sealed class TrayDesktopProbe
         using var notify = new NotifyIcon { Icon=icon, Text="" };
         using var hover = new TrayHover();
         int moves=0;
+        notify.MouseDown+=(_,_)=>notes.Add("real mouse down");
         notify.MouseMove += (_,_) => { moves++; hover.Move(); };
         static void Pump(int ms)
         {
@@ -55,7 +56,14 @@ public sealed class TrayDesktopProbe
                 notes.Add($"shell returned {hr} at {b}");
                 if(hr!=0)return;
                 var xy=new Point((b.X+b.Width)/2,(b.Y+b.Height)/2);
-                if(screen.Bounds.Contains(xy)) { Cursor.Position=xy; Pump(350); }
+                if(screen.Bounds.Contains(xy))
+                {
+                    Cursor.Position=xy;
+                    Pump(180);
+                    notes.Add($"cursor after warp={Cursor.Position}, moves={moves}");
+                    for(int n=0;n<6;n++) { mouse_event(1,n%2==0?2u:unchecked((uint)-2),0,0,IntPtr.Zero);Pump(70); }
+                    notes.Add($"cursor after relative movement={Cursor.Position}, moves={moves}");
+                }
             }
             Target();
             var screenArea=screen.Bounds;
@@ -94,6 +102,14 @@ public sealed class TrayDesktopProbe
                         mouse_event(4,0,0,0,IntPtr.Zero);
                         Pump(600);
                         Target();
+                        notes.Add($"after target, armed={hover.Armed}, foreground={NativeMethods.GetForegroundWindow()}");
+                        if (moves==0)
+                        {
+                            notify.Text="Windows tray diagnostic";
+                            Pump(350);
+                            Target();
+                            notes.Add($"named tray, armed={hover.Armed} events={moves}");
+                        }
                         for(int j=1;j<=6&&moves==0;j++)
                         for(int i=-7;i<=7&&moves==0;i++)
                         {
@@ -105,6 +121,7 @@ public sealed class TrayDesktopProbe
             }
             Pump(550);
             notes.Add($"moves={moves} pos={Cursor.Position} armed={hover.Armed}");
+            notes.Add("native text: "+notify.Text);
             Assert.IsTrue(moves>0,"No Explorer hover events after attempting to expose the icon.");
             Assert.IsTrue(hover.Poll(false),"Expected a hover from Explorer");
             var foreground=NativeMethods.GetForegroundWindow();

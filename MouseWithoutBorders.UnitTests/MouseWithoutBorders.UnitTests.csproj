@@ -7,7 +7,7 @@
     <SelfContained>true</SelfContained>
 
     <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
+    <Nullable>enable</Nullable><EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <OutputType>Exe</OutputType>
 
     <BaseOutputPath>$(MSBuildThisFileDirectory)..\artifacts\tests\</BaseOutputPath>
@@ -15,7 +15,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="MSTest" />
+    <PackageReference Include="MSTest" /><Compile Include="Core/TrayDesktopProbe.cs" />
   </ItemGroup>
 
   <ItemGroup>
