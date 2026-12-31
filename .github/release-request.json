@@ -1,20 +1,18 @@
 {
-  "tag": "mwb-v1.5.2",
-  "title": "Mouse Without Borders Portable 1.5.2",
+  "tag": "mwb-v1.5.3",
+  "title": "Mouse Without Borders Portable 1.5.3",
   "prerelease": false,
-  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.2/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.2/MouseWithoutBorders.exe.sha256)\n\nClose File Transfers while your files continue in the background. Check progress anytime from the tray or Settings.",
+  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.3/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.3/MouseWithoutBorders.exe.sha256)\n\nHover over the MWB tray icon to see your PC layout and file transfer progress together, even when the File Transfers window is closed.",
   "changes": [
-    "**X** and **Alt+F4** now close the transfer window without cancelling work or asking for confirmation. **Cancel all** still asks first.",
-    "The receiving folder still opens when enabled. Late updates for the same drop stay in the background. A new drop opens the window again.",
-    "The tray marks transfer problems that need attention. Mini Log includes edge glow status and MWB recovers missed glow wake-ups.",
-    "**Screen Edges** now syncs switching mode, wrap and corner blocking along with resistance, glow and color. **General** and shortcut assignments remain local.",
-    "Choose **Always**, **Hold Ctrl** or **Hold Shift**. The previous Off setting becomes Always. The old toggle shortcut and PowerToys toggle command no longer disable switching. Use **Exit** on the tray menu to stop MWB."
+    "**Tray tooltip** shows progress, direction, data remaining, speed and estimated time above the PC names. This PC stays highlighted in your layout.",
+    "**File Transfers** in Settings pulses blue while active and shows speed and ETA under the label when available. The button stays in place as transfers start and finish.",
+    "A blue tray badge marks activity. A red exclamation mark flags a failure without a new notification. Hover to check other transfers or open File Transfers for details."
   ],
   "testing": [
     "Finish transfers, exit MWB and replace the EXE on each PC. Keep each PC’s own MouseWithoutBorders.prefs.json beside its EXE."
   ],
   "known_limitations": [
-    "Update all PCs to 1.5.2 to sync Screen Edges. Keep Windows clocks accurate so offline edits are ordered correctly.",
+    "Speed and ETA are estimates for active files. Queued files are listed separately.",
     "Windows x64 only. The portable executable is unsigned."
   ]
 }
