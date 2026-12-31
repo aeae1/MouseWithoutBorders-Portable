@@ -4,6 +4,7 @@ using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
+using MouseWithoutBorders.Class;
 using MouseWithoutBorders.Core;
 
 namespace MouseWithoutBorders;
@@ -22,6 +23,17 @@ internal partial class FrmMatrix
     {
         internal int Rgb;
         internal bool Chosen;
+        internal Action<Keys> Navigate;
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (Enabled && keyData is Keys.Left or Keys.Right or Keys.Up or Keys.Down or Keys.Home or Keys.End)
+            {
+                Navigate(keyData);
+                return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
 
         internal EdgeColorButton()
         {
@@ -62,10 +74,31 @@ internal partial class FrmMatrix
 
     private void AddScreenEdgesTab()
     {
-        var tab = new TabPage { Name = "screenEdgesTab", Text = "Screen Edges", BackColor = tabPageOther.BackColor };
+        var tab = new TabPage { Name = "screenEdgesTab", Text = "Screen Edges", Padding = Padding.Empty, BackColor = tabPageOther.BackColor };
         var page = new OptionSheet(this, "screenEdges");
         tab.Controls.Add(page);
         tabControlSetting.TabPages.Insert(tabControlSetting.TabPages.IndexOf(tabPageOther) + 1, tab);
+
+        // Reuse the native controls, but disconnect the old local-only writers
+        // before either loading a group snapshot or polling for remote changes.
+        comboBoxEasyMouseOption.TextChanged -= ComboBoxEasyMouseOption_TextChanged;
+        checkBoxCircle.CheckedChanged -= CheckBoxCircle_CheckedChanged;
+        checkBoxBlockMouseAtCorners.CheckedChanged -= CheckBoxBlockMouseAtCorners_CheckedChanged;
+        var switching = page.Caption("Switch at edges", true);
+        var mode = page.Add(comboBoxEasyMouseOption);
+        mode.AccessibleName = switching.Text;
+        ListChoices(mode, "Always", "Always", "Hold Ctrl", "Hold Shift");
+        SetOptionTip(mode, "Always", "Choose whether to hold Ctrl or Shift when crossing an edge.");
+        mode.AccessibleDescription = toolTip.GetToolTip(mode);
+        toolTip.SetToolTip(switching, mode.AccessibleDescription);
+        var wrap = page.Check(checkBoxCircle, "Wrap around the layout", false,
+            "Move past the last PC to reach the first PC at the opposite edge.");
+        var corners = page.Check(checkBoxBlockMouseAtCorners, "Block switching near corners", false,
+            "Keep the corners available for window buttons and scroll bars.");
+        var firstDivider = page.Add(new Panel { BackColor = SystemColors.ControlLight });
+
+        const string instant = "No extra push is needed. Choose a higher setting to help prevent accidental switches.";
+        const string push = "To prevent accidental switches, the pointer stops at the edge. Keep moving the mouse toward the next PC to cross.";
         var heading = page.Caption("Edge resistance", true);
         var level = page.Add(new ComboBox { Name = "edgeResistance", AccessibleName = heading.Text });
         ListChoices(level, "None", EdgeLab.PresetNames);
@@ -99,47 +132,33 @@ internal partial class FrmMatrix
         selected.Name = "edgeColorName";
         foreach (var control in new Control[] { label, custom, chip, selected })
             SetOptionTip(control, "Jade", "Choose one of the presets or click Custom to pick a different glow color.");
-        var bottom = page.Add(new Panel { BackColor = SystemColors.ControlLight });
-        var status = page.Caption("");
-        status.Name = "edgeStatus";
-        var general = page.Add(new LinkLabel { Name = "edgeGeneralLink", TextAlign = ContentAlignment.MiddleRight,
-            LinkBehavior = LinkBehavior.HoverUnderline, Text = "Switching settings in General" });
-        if (!SystemInformation.HighContrast) general.LinkColor = Color.FromArgb(8, 107, 149);
-        general.LinkClicked += (_, _) =>
-        {
-            tabControlSetting.SelectedTab = tabPageOther;
-            if (shortcutsPage.Visible) ShowShortcutPage(false);
-            comboBoxEasyMouseOption.Focus();
-        };
-        SetOptionTip(general, "Always", "Choose when this PC can switch at screen edges.");
-
+        var layoutFooter = page.Footer();
         bool loading = false, customSample = false;
-        (int Level, bool Glow, int Rgb, string Activation, bool Grouped)? displayed = null;
+        EdgeOptions displayed = null;
         void RefreshChoices()
         {
-            if (loading || level.DroppedDown || page.IsDisposed) return;
+            if (loading || page.IsDisposed || mode.DroppedDown || level.DroppedDown) return;
             var current = EdgePreferences.Current;
-            string activation = ActivationText;
-            bool off = activation == "Off", grouped = SetupController.Current?.Book.Grouped == true;
-            var next = (current.Level, current.Glow, current.Rgb, activation, grouped);
-            if (displayed == next) return;
+            if (displayed == current) return;
             loading = true;
             try
             {
+                mode.SelectedIndex = current.Activation - (int)EasyMouseOption.Enable;
+                wrap.Checked = current.Wrap;
+                corners.Checked = current.Corners;
                 level.SelectedIndex = current.Level;
-                hint.Text = current.Level switch { 0 => "Instant crossing", 1 => "Short push", 2 => "Longer push", _ => "Longest push" };
-                heading.Enabled = level.Enabled = hint.Enabled = effects.Enabled = glow.Enabled = detail.Enabled = !off;
                 bool resistance = current.Level != 0;
+                hint.Text = resistance ? push : instant;
                 glow.Checked = current.Glow;
                 page.SetDefault(glow, resistance);
-                detail.Text = resistance ? "It grows as you push toward the next PC." : "You can use the glow with instant crossing.";
+                detail.Text = resistance ? "The glow expands as you push toward the next PC." : "You can show the glow even with instant crossing.";
                 SetOptionTip(glow, resistance ? "On" : "Off",
                     "The glow defaults to off with None and on when you enable resistance. Changing strength keeps your choice.");
                 glow.AccessibleDescription = toolTip.GetToolTip(glow);
                 toolTip.SetToolTip(detail, glow.AccessibleDescription);
                 toolTip.SetToolTip(effects, glow.AccessibleDescription);
 
-                bool active = current.Glow && !off;
+                bool active = current.Glow;
                 label.Enabled = custom.Enabled = selected.Enabled = active;
                 string name = "Custom";
                 for (int i = 0; i < colors.Length; i++)
@@ -147,22 +166,17 @@ internal partial class FrmMatrix
                     var button = colors[i];
                     button.Enabled = active;
                     button.Chosen = button.Rgb == current.Rgb;
+                    button.TabStop = button.Chosen;
                     if (button.Chosen) name = EdgeColors[i].Name;
                     button.AccessibleName = EdgeColors[i].Name + (button.Chosen ? ", selected" : "");
                     button.Invalidate();
                 }
                 selected.Text = $"{name}  ·  #{current.Rgb:X6}";
-                customSample = name == "Custom" && active;
+                customSample = name == "Custom";
+                if (customSample) colors[0].TabStop = true;
                 chip.Visible = customSample;
                 chip.BackColor = EdgeTint(current.Rgb);
-                string hold = activation is "Hold Shift" or "Hold Ctrl" ? activation + " to switch. " : "";
-                status.Text = off ? "Edge switching is off on this PC." : hold + (grouped
-                    ? "Changes save and sync with your group." : "Changes are saved on this PC.");
-                general.Text = off ? "Enable switching in General" : "Switching settings in General";
-                toolTip.SetToolTip(status, grouped
-                    ? "Resistance, glow and color sync with the group. When PCs reconnect, the newest edit to each setting wins."
-                    : "These settings are saved in this PC’s preferences.");
-                displayed = next;
+                displayed = current;
                 page.PerformLayout();
             }
             finally { loading = false; }
@@ -171,26 +185,47 @@ internal partial class FrmMatrix
         void Save(Action change)
         {
             if (loading) return;
-            try
-            {
-                if (ActivationText != "Off") change();
-            }
+            try { change(); }
             catch (Exception error) { SettingsError(error); }
             finally { displayed = null; RefreshChoices(); }
         }
 
-        void SaveLevel()
-        {
-            int index = level.SelectedIndex;
-            if (index >= 0 && index != displayed?.Level) Save(() => EdgePreferences.SetLevel(index));
-        }
         // Arrowing through an open list is provisional. Only broadcast a
         // committed choice, or a keyboard change made with the list closed.
-        level.SelectionChangeCommitted += (_, _) => SaveLevel();
-        level.SelectedIndexChanged += (_, _) => { if (!level.DroppedDown) SaveLevel(); };
-        level.DropDownClosed += (_, _) => RefreshChoices();
+        void BindChoice(ComboBox choice, Func<int> displayedIndex, Action<int> edit)
+        {
+            void Commit()
+            {
+                int index = choice.SelectedIndex;
+                if (!loading && index >= 0 && index != displayedIndex()) Save(() => edit(index));
+            }
+            choice.SelectionChangeCommitted += (_, _) => Commit();
+            choice.SelectedIndexChanged += (_, _) => { if (!choice.DroppedDown) Commit(); };
+            choice.DropDownClosed += (_, _) => RefreshChoices();
+        }
+        BindChoice(mode, () => (displayed?.Activation ?? 0) - (int)EasyMouseOption.Enable,
+            index => EdgePreferences.SetActivation(index + (int)EasyMouseOption.Enable));
+        BindChoice(level, () => displayed?.Level ?? -1, EdgePreferences.SetLevel);
+        wrap.CheckedChanged += (_, _) => Save(() => EdgePreferences.SetWrap(wrap.Checked));
+        corners.CheckedChanged += (_, _) => Save(() => EdgePreferences.SetCorners(corners.Checked));
         glow.CheckedChanged += (_, _) => Save(() => EdgePreferences.SetGlow(glow.Checked));
-        foreach (var color in colors) color.Click += (_, _) => Save(() => EdgePreferences.SetColor(color.Rgb));
+        foreach (var color in colors)
+        {
+            color.Click += (_, _) => Save(() => EdgePreferences.SetColor(color.Rgb));
+            color.Navigate = key =>
+            {
+                int index = Array.IndexOf(colors, color);
+                int next = key switch
+                {
+                    Keys.Home => 0,
+                    Keys.End => colors.Length - 1,
+                    Keys.Left or Keys.Up => (index + colors.Length - 1) % colors.Length,
+                    _ => (index + 1) % colors.Length,
+                };
+                colors[next].PerformClick();
+                colors[next].Focus();
+            };
+        }
         custom.Click += (_, _) =>
         {
             int original = EdgePreferences.Current.Rgb;
@@ -213,41 +248,55 @@ internal partial class FrmMatrix
         RegisterDisabledOptionTips(page);
         page.Arrange = () =>
         {
-            int f = page.Font.Height, gap = Math.Max(4, f / 2), x = f;
-            int width = page.ClientSize.Width - 2 * x;
+            int f = page.Font.Height, x = f * 2 / 3, width = page.ClientSize.Width - 2 * x;
             if (width < 1) return;
-            int column = width / 4, field = width * 3 / 10, right = x + column;
-            int row = Math.Max(f + 2 * gap, level.PreferredHeight + 2);
-            int line = Math.Max(1, f / 14), y = f;
-            heading.SetBounds(x, y, column, row);
-            level.SetBounds(right, y + (row - level.PreferredHeight) / 2, field, level.PreferredHeight);
-            hint.SetBounds(right + field + gap, y, width - column - field - gap, row);
-            y += row + f;
-            divider.SetBounds(x, y, width, line);
-            y += f;
-            effects.SetBounds(x, y, column - f, row);
-            glow.SetBounds(right, y, width - column, row);
-            int indent = right + 2 * f, space = width - column - 2 * f;
-            detail.SetBounds(indent, y + row, space, row);
-            y += 2 * row + gap;
-            label.SetBounds(indent, y, space, row);
-            y += row;
-            int button = Math.Min(space / 3, TextRenderer.MeasureText(custom.Text, page.Font).Width + 2 * gap);
-            int pitch = Math.Max(1, Math.Min(f * 5 / 2, (space - button - gap) / colors.Length));
+            int bottom = layoutFooter(), column = width / 4, right = x + column;
+            int field = width * 26 / 100, room = width - column;
+            int indent = right + LogicalToDeviceUnits(18), space = x + width - indent;
+            int button = Math.Min(space / 3, TextRenderer.MeasureText(custom.Text, page.Font).Width + f);
+            int pitch = Math.Max(1, Math.Min(f * 5 / 2, (space - button - x) / colors.Length));
             int size = Math.Max(1, Math.Min(f * 2, pitch - 1));
+            // Reserve both descriptions so changing a strength never moves the glow controls.
+            int Required(string text) => TextRenderer.MeasureText(text, page.Font, new Size(room, int.MaxValue),
+                TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height;
+            int help = Math.Max(Required(instant), Required(push)) + 2;
+            int row = Math.Max(bottom / 13, Math.Max(mode.PreferredHeight, level.PreferredHeight) + 1);
+            int note = f + f / 4, line = Math.Max(1, f / 14);
+            int gap = Math.Max(1, (bottom - 5 * row - help - 3 * note - size - 2 * line) / 8);
+            int y = gap;
+            void Choice(Label title, ComboBox control)
+            {
+                title.SetBounds(x, y, column - f, row);
+                control.SetBounds(right, y + (row - control.PreferredHeight) / 2, field, control.PreferredHeight);
+                y += row + gap / 2;
+            }
+            void Divide(Panel divider)
+            {
+                divider.SetBounds(x, y + gap, width, line);
+                y += 2 * gap + line;
+            }
+            Choice(switching, mode);
+            wrap.SetBounds(right, y, room, row);
+            corners.SetBounds(right, y + row, room, row);
+            y += row * 2;
+            Divide(firstDivider);
+            Choice(heading, level);
+            hint.SetBounds(right, y, room, help);
+            y += help;
+            Divide(divider);
+            effects.SetBounds(x, y, column - f, row);
+            glow.SetBounds(right, y, room, row);
+            y += row;
+            detail.SetBounds(indent, y, space, note);
+            label.SetBounds(indent, y + note, space, note);
+            y += 2 * note;
             for (int i = 0; i < colors.Length; i++)
                 colors[i].SetBounds(indent + i * pitch, y, size, size);
-            custom.SetBounds(indent + colors.Length * pitch + gap, y, button, size);
-            y += Math.Max(row, size) + gap;
-            chip.SetBounds(indent, y + gap / 2, f, f);
-            int sample = customSample ? f + gap : 0;
-            selected.SetBounds(indent + sample, y, space - sample, f + gap);
-
-            int footer = page.ClientSize.Height - row - gap;
-            bottom.SetBounds(x, footer - gap, width, line);
-            int link = Math.Min(width / 2, TextRenderer.MeasureText(general.Text, page.Font).Width + gap);
-            status.SetBounds(x, footer, width - link - gap, row);
-            general.SetBounds(x + width - link, footer, link, row);
+            custom.SetBounds(indent + colors.Length * pitch + x, y + (size - row) / 2, button, row);
+            y += size;
+            chip.SetBounds(indent, y + (note - f) / 2, f, f);
+            int sample = customSample ? f + f / 2 : 0;
+            selected.SetBounds(indent + sample, y, space - sample, note);
         };
         page.PerformLayout();
         RefreshChoices();

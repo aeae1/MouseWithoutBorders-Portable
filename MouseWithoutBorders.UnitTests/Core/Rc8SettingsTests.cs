@@ -384,51 +384,54 @@ public sealed class Rc8SettingsTests
                 reset.PerformClick();
                 Assert.AreEqual("", PortableSettingsStore.Read(path).Properties.DefaultReceivingFolder);
 
-                var mode = Find<ComboBox>("comboBoxEasyMouseOption");
-                Assert.IsFalse(Descendants(page).Any(c => c.Name == "edgeResistance"));
+                Assert.IsFalse(Descendants(page).Any(c => c.Name is "edgeResistance" or "comboBoxEasyMouseOption"
+                    or "checkBoxCircle" or "checkBoxBlockMouseAtCorners"));
                 var edge = tabs.TabPages["screenEdgesTab"]!;
-                var push = Descendants(edge).OfType<ComboBox>().Single(c => c.Name == "edgeResistance");
+                T Edge<T>(string name) where T : Control => Descendants(edge).OfType<T>().Single(c => c.Name == name);
+                var mode = Edge<ComboBox>("comboBoxEasyMouseOption");
+                var wrap = Edge<CheckBox>("checkBoxCircle");
+                var corners = Edge<CheckBox>("checkBoxBlockMouseAtCorners");
+                var push = Edge<ComboBox>("edgeResistance");
                 var full = Find<CheckBox>("stayFullscreen");
                 var home = Find<CheckBox>("emergencyReturn");
-                Assert.AreEqual("Always", mode.Text);
                 tabs.SelectedTab = edge;
                 Application.DoEvents();
+                CollectionAssert.AreEqual(new[] { "Always", "Hold Ctrl", "Hold Shift" }, mode.Items.Cast<string>().ToArray());
                 CollectionAssert.AreEqual(new[] { "None", "Light", "Medium", "Strong" }, push.Items.Cast<string>().ToArray());
+                Assert.AreEqual("Always", mode.Text);
                 Assert.AreEqual("None", push.Text);
-                int legacyResistance = Setting.Values.EdgeResistance;
-                push.SelectedIndex = 3;
-                Assert.AreEqual(3, EdgePreferences.Current.Level);
-                Assert.AreEqual(legacyResistance, Setting.Values.EdgeResistance);
+                Assert.IsFalse(wrap.Checked || corners.Checked);
+                StringAssert.Contains(tips.GetToolTip(mode) ?? "", "Default: Always");
                 StringAssert.Contains(tips.GetToolTip(push) ?? "", "Default: None");
-                tabs.SelectedTab = page;
-                Application.DoEvents();
-                full.Checked = false;
-                Assert.IsFalse(Setting.Values.DisableEasyMouseWhenForegroundWindowIsFullscreen);
-                mode.SelectedItem = "Off";
-                Assert.AreEqual((int)EasyMouseOption.Disable, Setting.Values.EasyMouse);
-                Assert.IsFalse(full.Enabled || Find<CheckBox>("checkBoxCircle").Enabled
-                    || Find<CheckBox>("checkBoxBlockMouseAtCorners").Enabled);
-                tabs.SelectedTab = edge;
-                Application.DoEvents();
-                Assert.IsFalse(push.Enabled || Descendants(edge).Single(c => c.Name == "edgeGlow").Enabled);
-                var general = Descendants(edge).OfType<LinkLabel>().Single(c => c.Name == "edgeGeneralLink");
-                Assert.IsTrue(general.Enabled);
-                Assert.AreEqual("Enable switching in General", general.Text);
-                ((IButtonControl)general).PerformClick();
-                Application.DoEvents();
-                Assert.AreSame(page, tabs.SelectedTab);
-                Assert.IsTrue(home.Enabled);
-                home.Checked = true;
+                foreach (var box in new[] { wrap, corners }) StringAssert.Contains(tips.GetToolTip(box) ?? "", "Default: Off");
+                int legacyResistance = Setting.Values.EdgeResistance;
+                mode.SelectedItem = "Hold Ctrl";
+                Assert.AreEqual((int)EasyMouseOption.Ctrl, EdgePreferences.Current.Activation);
+                wrap.Checked = true;
+                Assert.IsTrue(EdgePreferences.Current.Wrap && !EdgePreferences.Current.Corners);
+                corners.Checked = true;
+                push.SelectedIndex = 3;
                 mode.SelectedItem = "Hold Shift";
-                Assert.AreEqual((int)EasyMouseOption.Shift, Setting.Values.EasyMouse);
-                Assert.IsTrue(full.Enabled && !full.Checked);
-                tabs.SelectedTab = edge;
-                Application.DoEvents();
-                Assert.IsTrue(push.Enabled);
+                var snapshot = EdgePreferences.Current;
+                Assert.AreEqual((int)EasyMouseOption.Shift, snapshot.Activation);
+                Assert.AreEqual(3, snapshot.Level);
+                Assert.IsTrue(snapshot.Corners && snapshot.Wrap && snapshot.Glow);
+                Assert.AreEqual(legacyResistance, Setting.Values.EdgeResistance);
+
+                // A legacy settings reload must not overwrite shared choices
+                // or feed refreshes back to peers as brand new local edits.
+                typeof(FrmMatrix).GetMethod("LoadSettingsToUI", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, null);
+                Assert.IsTrue(wrap.Checked && corners.Checked && push.Enabled);
+                Assert.AreEqual("Hold Shift", mode.Text);
                 Assert.AreEqual("Strong", push.Text);
-                StringAssert.Contains(Descendants(edge).Single(c => c.Name == "edgeStatus").Text, "Hold Shift");
+                Assert.AreEqual(snapshot, EdgePreferences.Current);
                 tabs.SelectedTab = page;
                 Application.DoEvents();
+                Assert.IsTrue(home.Enabled && full.Enabled && full.Visible);
+                full.Checked = false;
+                home.Checked = true;
+                Assert.IsFalse(Setting.Values.DisableEasyMouseWhenForegroundWindowIsFullscreen);
+                Assert.AreEqual(snapshot, EdgePreferences.Current);
 
                 var launch = Find<Button>("keyboardShortcutsButton");
                 launch.PerformClick();
@@ -436,7 +439,7 @@ public sealed class Rc8SettingsTests
                 CheckDefaults();
                 var enabled = Find<CheckBox>("checkBoxEnableKeyboardShortcuts");
                 var direct = Find<ComboBox>("directSwitch");
-                var toggle = Find<ComboBox>("comboBoxEasyMouse");
+                Assert.IsFalse(Descendants(page).Any(c => c.Name == "comboBoxEasyMouse" || c.Text == "Toggle edge switching"));
                 var reconnect = Find<ComboBox>("comboBoxReconnect");
                 var broadcast = Find<ComboBox>("comboBoxSwitchToAllPC");
                 var hint = Find<Control>("shortcutHint");
@@ -446,7 +449,6 @@ public sealed class Rc8SettingsTests
                 Assert.IsFalse((tips.GetToolTip(broadcast) ?? "").Contains("three times", StringComparison.OrdinalIgnoreCase));
                 enabled.Checked = true;
                 Assert.IsTrue(reconnect.Enabled && broadcast.Enabled && direct.Enabled);
-                Assert.IsFalse(toggle.Enabled, "The edge toggle has no effect in Hold Shift mode.");
                 direct.SelectedItem = "F1 to F4";
                 Assert.AreEqual((int)VK.F1, Setting.Values.HotKeySwitchMachine);
                 direct.SelectedItem = "1, 2, 3, 4";
@@ -463,14 +465,12 @@ public sealed class Rc8SettingsTests
                 back.PerformClick();
                 Application.DoEvents();
                 Assert.IsTrue(home.Visible && home.Checked && home.Enabled);
-                mode.SelectedItem = "Always";
+                Assert.AreEqual(snapshot, EdgePreferences.Current);
                 launch.PerformClick();
                 Application.DoEvents();
                 enabled.Checked = true;
-                Assert.IsTrue(toggle.Enabled);
                 Assert.AreEqual("A", reconnect.Text);
                 Assert.AreEqual("B", broadcast.Text);
-                toggle.SelectedItem = "C";
                 back.PerformClick();
                 Application.DoEvents();
                 Assert.IsFalse(form.Setup.Draft.Dirty, "Local options must not stage a group edit.");
@@ -483,7 +483,7 @@ public sealed class Rc8SettingsTests
                     "Autosave did not finish before the window closed.");
                 Assert.IsFalse(Setting.Values.SaveFailed);
                 var data = PortableSettingsStore.Read(path).Properties;
-                Assert.AreEqual((int)'C', (int)data.ToggleEasyMouseShortcut.Code);
+                Assert.IsTrue(data.ToggleEasyMouseShortcut.IsEmpty());
                 Assert.AreEqual((int)'A', (int)data.ReconnectShortcut.Code);
                 Assert.AreEqual((int)'B', (int)data.Switch2AllPCShortcut.Code);
                 Assert.IsTrue(data.KeyboardShortcutsEnabled);
@@ -588,7 +588,11 @@ public sealed class Rc8SettingsTests
         Assert.AreSame(tabs.TabPages[2], page);
         Assert.AreEqual("General", tabs.TabPages[1].Text);
         T Find<T>(string name) where T : Control => Descendants(page).OfType<T>().Single(c => c.Name == name);
+        var mode = Find<ComboBox>("comboBoxEasyMouseOption");
+        var wrap = Find<CheckBox>("checkBoxCircle");
+        var corners = Find<CheckBox>("checkBoxBlockMouseAtCorners");
         var level = Find<ComboBox>("edgeResistance");
+        var hint = Find<Label>("edgeResistanceHint");
         var glow = Find<CheckBox>("edgeGlow");
         var selected = Find<Label>("edgeColorName");
         var chip = Find<Panel>("edgeCustomSample");
@@ -599,8 +603,35 @@ public sealed class Rc8SettingsTests
         try
         {
             EdgePreferences.ResetForTests();
-            inspect(page, level, "screen-edges");
+            var general = tabs.TabPages[1];
+            tabs.SelectedTab = general;
+            Application.DoEvents();
+            var local = Descendants(general).Single(c => c.Name == "generalStatus");
+            var legend = Descendants(general).Single(c => c.Name == "defaultLegend");
+            var rule = Descendants(general).Single(c => c.Name == "optionsDivider");
+            Assert.AreEqual("These settings are saved on this PC only.", local.Text);
+            inspect(page, mode, "screen-edges");
+            var group = Find<Label>("edgeStatus");
+            Assert.AreEqual("These settings sync with your group.", group.Text);
+            Assert.AreEqual(local.Bounds, group.Bounds, "Save messages shifted between tabs.");
+            Assert.AreEqual(legend.Bounds, Find<Label>("edgeLegend").Bounds);
+            Assert.AreEqual(rule.Bounds, Find<Panel>("edgeDivider").Bounds);
+            Assert.IsFalse(Descendants(page).Any(c => c is LinkLabel));
+            Assert.AreEqual(mode.Left, level.Left);
+            Assert.AreEqual(mode.Width, level.Width);
+            Assert.AreEqual(mode.Left, wrap.Left);
+            Assert.AreEqual(wrap.Left, corners.Left);
+            Assert.AreEqual(corners.Left, glow.Left);
+            Assert.AreEqual(level.Left, hint.Left);
+            Assert.IsTrue(mode.Bottom <= wrap.Top && wrap.Bottom <= corners.Top && corners.Bottom <= level.Top);
+            Assert.IsTrue(level.Bottom <= hint.Top && hint.Bottom <= glow.Top);
+            Assert.IsTrue(selected.Bottom <= rule.Top, $"Color readout overlaps footer at {scale}%.");
+            Assert.IsTrue(mode.TabIndex < wrap.TabIndex && wrap.TabIndex < corners.TabIndex
+                && corners.TabIndex < level.TabIndex && level.TabIndex < glow.TabIndex);
+            Assert.AreEqual("Always", mode.Text);
             Assert.AreEqual("None", level.Text);
+            StringAssert.Contains(hint.Text, "No extra push is needed.");
+            var before = glow.Bounds;
             Assert.IsFalse(glow.Checked || custom.Enabled || colors.Any(c => c.Enabled));
             Assert.IsTrue(glow.Enabled, "A glow can also be used without resistance.");
             StringAssert.Contains(glow.AccessibleDescription ?? "", "Default: Off");
@@ -614,6 +645,27 @@ public sealed class Rc8SettingsTests
             StringAssert.Contains(glow.AccessibleDescription ?? "", "Default: On");
             CheckOptionsPage(page, "edgeCustomColor");
             inspect(page, glow, "screen-edges-light");
+            Assert.AreEqual(before, glow.Bounds);
+            StringAssert.Contains(hint.Text, "Keep moving the mouse toward the next PC to cross.");
+            Assert.IsTrue(TextRenderer.MeasureText(hint.Text, hint.Font, new Size(hint.Width, int.MaxValue),
+                TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height <= hint.Height);
+            void Navigate(int from, Keys key, int expected)
+            {
+                var button = colors[from];
+                Assert.AreSame(button, colors.Single(c => c.TabStop));
+                var command = button.GetType().GetMethod("ProcessCmdKey",
+                    BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)!;
+                object[] args = [new Message(), key];
+                Assert.IsTrue(command.Invoke(button, args) is true);
+                Assert.AreSame(colors[expected], colors.Single(c => c.TabStop));
+                Assert.AreEqual(rgb[expected], EdgePreferences.Current.Rgb);
+            }
+            Navigate(0, Keys.Left, 6);
+            Navigate(6, Keys.Right, 0);
+            Navigate(0, Keys.Down, 1);
+            Navigate(1, Keys.Up, 0);
+            Navigate(0, Keys.End, 6);
+            Navigate(6, Keys.Home, 0);
             for (int i = 0; i < colors.Length; i++)
             {
                 colors[i].PerformClick();
@@ -637,8 +689,12 @@ public sealed class Rc8SettingsTests
 
             // Simulate an update made outside the form. The open page should
             // reflect the new snapshot without writing any of it back.
+            EdgePreferences.SetActivation((int)EasyMouseOption.Ctrl);
+            EdgePreferences.SetWrap(true);
+            EdgePreferences.SetCorners(true);
             EdgePreferences.SetLevel(2);
             EdgePreferences.SetColor(0x123456);
+            var remote = EdgePreferences.Current;
             var wait = Stopwatch.StartNew();
             while (!chip.Visible && wait.ElapsedMilliseconds < 2000)
             {
@@ -647,11 +703,26 @@ public sealed class Rc8SettingsTests
             }
             Assert.IsTrue(chip.Visible && glow.Checked, $"No live refresh at {scale}%.");
             Assert.AreEqual("Medium", level.Text);
+            Assert.AreEqual("Hold Ctrl", mode.Text);
+            Assert.IsTrue(wrap.Checked && corners.Checked);
+            Assert.AreEqual(remote, EdgePreferences.Current);
+            Assert.AreSame(colors[0], colors.Single(c => c.TabStop));
             Assert.AreEqual(0x123456, chip.BackColor.ToArgb() & 0xFFFFFF);
             StringAssert.Contains(selected.Text, "Custom");
             StringAssert.Contains(selected.Text, "#123456");
             Assert.IsFalse(colors.Any(c => c.AccessibleName!.EndsWith(", selected", StringComparison.Ordinal)));
             inspect(page, custom, "screen-edges-custom");
+            tabs.SelectedTab = general;
+            Application.DoEvents();
+            EdgePreferences.SetActivation((int)EasyMouseOption.Shift);
+            EdgePreferences.SetWrap(false);
+            var hidden = EdgePreferences.Current;
+            tabs.SelectedTab = page;
+            Application.DoEvents();
+            Assert.AreEqual("Hold Shift", mode.Text);
+            Assert.IsFalse(wrap.Checked);
+            Assert.IsTrue(corners.Checked);
+            Assert.AreEqual(hidden, EdgePreferences.Current);
             Assert.AreEqual(size, tabs.ClientSize);
         }
         finally { EdgePreferences.ResetForTests(); }
@@ -1139,6 +1210,7 @@ public sealed class Rc8SettingsTests
 
     [TestMethod]
     [DataRow(100)]
+    [DataRow(125)]
     [DataRow(150)]
     [DataRow(200)]
     public async Task OptionsMarkersTrackDefaultsAndPageFitsAfterResizing(int scalePercent)
@@ -1192,7 +1264,7 @@ public sealed class Rc8SettingsTests
                 }
                 Trace("rendering default markers");
                 var boxes = content.Controls.OfType<CheckBox>().Where(c => c.Visible).ToArray();
-                Assert.AreEqual(14, boxes.Length);
+                Assert.AreEqual(12, boxes.Length);
                 var defaults = boxes.ToDictionary(c => c.Name, c => c.Checked);
                 Assert.AreEqual(9, defaults.Values.Count(value => value));
                 Assert.IsTrue(defaults["stayFullscreen"]);

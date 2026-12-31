@@ -17,6 +17,7 @@ namespace MouseWithoutBorders.Core
     {
         // Keep these values identical to PowerToys' CommonSharedConstants so a standalone
         // MWB build remains compatible with the PowerToys Settings UI / Command Palette.
+        // Retired. Keep the original identifier reserved. No listener can disable edge switching.
         private const string ToggleEasyMouseEventName = "Local\\PowerToysMWB-ToggleEasyMouseEvent-a9c8d7b6-e5f4-3c2a-1b0d-9e8f7a6b5c4d";
         private const string ReconnectEventName = "Local\\PowerToysMWB-ReconnectEvent-b8d7c6a5-f4e3-2b1c-0a9d-8e7f6a5b4c3d";
 
@@ -29,9 +30,6 @@ namespace MouseWithoutBorders.Core
         {
             _cancellationTokenSource = new CancellationTokenSource();
             CancellationToken exitToken = _cancellationTokenSource.Token;
-
-            // Start listener for Toggle Easy Mouse event
-            StartEventListener(ToggleEasyMouseEventName, ToggleEasyMouse, exitToken);
 
             // Start listener for Reconnect event
             StartEventListener(ReconnectEventName, Reconnect, exitToken);
@@ -77,29 +75,6 @@ namespace MouseWithoutBorders.Core
                 }
             })
             { IsBackground = true, Name = $"MWB-{eventName}-Listener" }.Start();
-        }
-
-        /// <summary>
-        /// Toggles Easy Mouse between Enabled and Disabled states.
-        /// This is the same logic used by the hotkey handler.
-        /// </summary>
-        public static void ToggleEasyMouse()
-        {
-            if (Common.RunOnLogonDesktop || Common.RunOnScrSaverDesktop)
-            {
-                return;
-            }
-
-            EasyMouseOption easyMouseOption = (EasyMouseOption)Setting.Values.EasyMouse;
-
-            if (easyMouseOption is EasyMouseOption.Disable or EasyMouseOption.Enable)
-            {
-                Setting.Values.EasyMouse = (int)(easyMouseOption == EasyMouseOption.Disable ? EasyMouseOption.Enable : EasyMouseOption.Disable);
-
-                Common.ShowToolTip($"Easy Mouse has been toggled to [{(EasyMouseOption)Setting.Values.EasyMouse}].", 3000);
-
-                Logger.Log($"Easy Mouse toggled to {(EasyMouseOption)Setting.Values.EasyMouse} via command event.");
-            }
         }
 
         /// <summary>

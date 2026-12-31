@@ -521,22 +521,7 @@ namespace MouseWithoutBorders.Class
                 return false;
             }
 
-            if (Common.HotkeyMatched(vkCode, winDown, CtrlDown, altDown, shiftDown, Setting.Values.HotKeyToggleEasyMouse))
-            {
-                if (!Common.RunOnLogonDesktop && !Common.RunOnScrSaverDesktop)
-                {
-                    EasyMouseOption easyMouseOption = (EasyMouseOption)Setting.Values.EasyMouse;
-
-                    if (easyMouseOption is EasyMouseOption.Disable or EasyMouseOption.Enable)
-                    {
-                        Setting.Values.EasyMouse = (int)(easyMouseOption == EasyMouseOption.Disable ? EasyMouseOption.Enable : EasyMouseOption.Disable);
-
-                        Common.ShowToolTip($"Easy Mouse has been toggled to [{(EasyMouseOption)Setting.Values.EasyMouse}] by a hotkey. You can change the hotkey in the Settings form.", 5000);
-                        return false;
-                    }
-                }
-            }
-            else if (Common.HotkeyMatched(vkCode, winDown, CtrlDown, altDown, shiftDown, Setting.Values.HotKeyLockMachine))
+            if (Common.HotkeyMatched(vkCode, winDown, CtrlDown, altDown, shiftDown, Setting.Values.HotKeyLockMachine))
             {
                 if (!Common.RunOnLogonDesktop
                     && !Common.RunOnScrSaverDesktop)

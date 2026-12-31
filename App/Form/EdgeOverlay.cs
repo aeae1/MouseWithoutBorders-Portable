@@ -12,6 +12,16 @@ namespace MouseWithoutBorders;
 internal sealed class EdgeOverlay : System.Windows.Forms.Form
 {
     private EdgeSurface surface;
+
+    // Only a settled approach or contact can be reused. The bounds object
+    // is replaced on display changes, including rearrangements that leave
+    // the overall virtual desktop the same size.
+    private readonly record struct RestImage(string Side, int Along, int ApproachPx, EdgeLook Look,
+        MyRectangle Layout, Rectangle? Desktop);
+    private RestImage? displayed;
+    private long? previousDraw;
+    internal float Phase { get; private set; }
+
     internal EdgeOverlay()
     {
         FormBorderStyle = FormBorderStyle.None;
@@ -33,6 +43,28 @@ internal sealed class EdgeOverlay : System.Windows.Forms.Form
     }
 
     protected override void OnPaintBackground(PaintEventArgs e) { }
+    protected override void OnHandleDestroyed(EventArgs e)
+    {
+        displayed = null;
+        base.OnHandleDestroyed(e);
+    }
+
+    protected override void OnDpiChanged(DpiChangedEventArgs e)
+    {
+        displayed = null;
+        base.OnDpiChanged(e);
+    }
+
+    protected override void OnVisibleChanged(EventArgs e)
+    {
+        if (!Visible)
+        {
+            displayed = null;
+            previousDraw = null;
+        }
+        base.OnVisibleChanged(e);
+    }
+
     protected override void Dispose(bool disposing)
     {
         if (disposing) surface?.Dispose();
@@ -56,15 +88,30 @@ internal sealed class EdgeOverlay : System.Windows.Forms.Form
         return Rectangle.Intersect(monitor, new Rectangle(origin, size));
     }
 
-    internal void Render(EdgeCue cue, EdgeLook look, long now, Rectangle desktop)
+    // A true result means a new frame reached UpdateLayeredWindow.
+    internal bool Render(EdgeCue cue, EdgeLook look, long now, Rectangle? desktop = null,
+        bool resting = false, MyRectangle layout = null)
     {
         float opacity = cue.Alpha(look, now);
-        if (opacity <= 0 || desktop.IsEmpty) { Hide(); return; }
-        Point anchor = cue.Anchor(desktop);
+        if (opacity <= 0) { Hide(); return false; }
+
+        // Renewals are still validated by EdgeHover. Ignore their timestamps
+        // only here, after pressure, arrival and fade have fully settled.
+        RestImage? image = resting && opacity == 1 && cue.Kind == CueKind.Push && cue.Percent == 0 && cue.Energy == 0
+            ? new RestImage(cue.Side, cue.Along, cue.ApproachPx, look, layout, desktop) : null;
+        if (image.HasValue && displayed == image && Visible && IsHandleCreated)
+        {
+            previousDraw = null;
+            return false;
+        }
+        displayed = null;
+        var bounds = desktop ?? SystemInformation.VirtualScreen;
+        if (bounds.IsEmpty) { Hide(); return false; }
+        Point anchor = cue.Anchor(bounds);
         var monitor = Screen.FromPoint(anchor).Bounds;
         // If the virtual desktop has a gap, never light a different monitor.
         var box = RegionFor(monitor, anchor, cue.Side, look);
-        if (!monitor.Contains(anchor) || box.Width <= 0 || box.Height <= 0) { Hide(); return; }
+        if (!monitor.Contains(anchor) || box.Width <= 0 || box.Height <= 0) { Hide(); return false; }
         // Keep the full allocation even at corners. Draw relative to the
         // clipped origin and present just the visible part from (0, 0).
         var size = SurfaceSize(cue.Side, look);
@@ -75,19 +122,25 @@ internal sealed class EdgeOverlay : System.Windows.Forms.Form
         }
         long age = Math.Max(0, now - cue.At);
         float energy = cue.Energy * .01f * Math.Clamp(1 - age / 105f, 0, 1);
-        float phase = (now % 100000) * look.Speed / 100000f;
+        // Pause only the cosmetic shimmer. Pressure and fades above always
+        // use real elapsed time. Resume from the exact brightness held at rest.
+        if (previousDraw is long previous)
+            Phase = (Phase + Math.Clamp(now - previous, 0L, 50L) * look.Speed / 100000f) % 1f;
+        previousDraw = now;
         var g = surface.Graphics;
         g.Clear(Color.Transparent);
         var center = new PointF(anchor.X - box.Left, anchor.Y - box.Top);
         // A completed switch recedes from full pressure on the new side.
         float fill = cue.Kind == CueKind.Arrival ? opacity : cue.Percent * .01f;
         if (cue.ApproachPx > 0)
-            EdgeEffectArt.DrawApproach(g, center, cue.Side, look, 1f - cue.ApproachPx / (look.Approach + 1f), phase, opacity);
+            EdgeEffectArt.DrawApproach(g, center, cue.Side, look, 1f - cue.ApproachPx / (look.Approach + 1f), Phase, opacity);
         else
-            EdgeEffectArt.Draw(g, center, cue.Side, look, fill, energy, phase, opacity);
+            EdgeEffectArt.Draw(g, center, cue.Side, look, fill, energy, Phase, opacity);
         if (!Visible) Bounds = box;
         surface.Present(Handle, box);
         if (!Visible) Show();
+        displayed = image;
+        return true;
     }
 }
 
@@ -99,8 +152,7 @@ internal sealed class EdgeDisplay : IDisposable
     private readonly EdgeMailbox.Entry[] batch = new EdgeMailbox.Entry[4];
     private EdgeOverlay overlay;
     private readonly EdgeHover hover = new();
-    private EdgeCue? latest, displayedRest;
-    private EdgeLook displayedLook;
+    private EdgeCue? latest;
     private IntPtr host;
     private bool painting;
     private long retry;
@@ -182,18 +234,14 @@ internal sealed class EdgeDisplay : IDisposable
                 var rest = hover.Update(motion, look, now);
                 if (EdgeHover.Frame(latest, rest, look, now) is { } cue)
                 {
-                    // Keep full-rate response to movement, but only redraw
-                    // a stationary hint when renewed or its appearance changes.
-                    if (latest == null && displayedRest == cue && look == displayedLook &&
-                        overlay is { Visible: true }) return;
+                    // Keep the timer and mailbox responsive even on a frozen
+                    // frame. A push may start while the cursor stays clipped.
                     overlay ??= new EdgeOverlay();
-                    overlay.Render(cue, look, now, SystemInformation.VirtualScreen);
-                    displayedRest = latest == null ? rest : null;
-                    displayedLook = look;
+                    overlay.Render(cue, look, now, resting: latest == null, layout: MachineStuff.DesktopBounds);
                     return;
                 }
             }
-            latest = displayedRest = null;
+            latest = null;
             hover.Clear();
             if (overlay is { Visible: true }) overlay.Hide();
             // Keep one timer interval after forwarding too. Otherwise a
@@ -203,7 +251,7 @@ internal sealed class EdgeDisplay : IDisposable
         catch (Exception)
         {
             // Losing the display or the graphics device must not break input.
-            latest = displayedRest = null;
+            latest = null;
             hover.Clear();
             retry = EdgeLab.Now + 1500;
             overlay?.Dispose();

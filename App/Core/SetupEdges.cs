@@ -26,15 +26,22 @@ internal sealed partial class SetupController
 
     private void PublishEdges(EdgeOptions next)
     {
+        var previous = edges;
         edges = next;
-        if (Current == this) EdgeLab.ApplySettings(next.Level, next.Glow, next.Rgb);
+        if (Current != this) return;
+        // A push started under different routing rules must not carry
+        // across the edit. ApplySettings already resets a changed level.
+        if (previous.Level == next.Level && (previous.Activation != next.Activation ||
+            previous.Wrap != next.Wrap || previous.Corners != next.Corners)) EdgeLab.Clear();
+        EdgeLab.ApplySettings(next.Level, next.Glow, next.Rgb);
     }
 
-    internal void EditEdges(int? level = null, bool? glow = null, int? rgb = null, long? now = null)
+    internal void EditEdges(int? level = null, bool? glow = null, int? rgb = null, long? now = null,
+        int? activation = null, bool? wrap = null, bool? corners = null)
     {
         lock (gate)
         {
-            var next = edges.Edit(book.Device, now ?? DateTime.UtcNow.Ticks, level, glow, rgb);
+            var next = edges.Edit(book.Device, now ?? DateTime.UtcNow.Ticks, level, glow, rgb, activation, wrap, corners);
             if (next == edges) return;
             saveEdges(next);
             PublishEdges(next);
@@ -77,7 +84,7 @@ internal sealed partial class SetupController
     {
         var merged = ReceiveEdges(opened, request.From, request.Change, request.Edges);
         if (merged == null) return;
-        await Send(channel, new("edges1", Edges: merged), ct);
+        await Send(channel, new("edges2", Edges: merged), ct);
         if (merged == request.Edges) return;
         // The caller had an older value. Complete this exchange on the same
         // socket, without a second dial to discover whether the save worked.
@@ -121,8 +128,8 @@ internal sealed partial class SetupController
         if (!await exchanging.WaitAsync(force ? -1 : 0, stopping.Token)) return;
         try
         {
-            // 1.4.x and lab builds do not speak edges1. Do not keep
-            // attempting control connections to them while idle.
+            // Only v2 links can acknowledge all six fields. A 1.5.0 peer
+            // would silently drop three fields and never confirm them.
             var connected = Current == this
                 ? Common.Sk?.Hub.Active.Where(link => link.Alive && link.EdgeSyncCapable)
                     .Select(link => link.ConnectedName).ToArray() ?? []
@@ -158,10 +165,10 @@ internal sealed partial class SetupController
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stopping.Token);
             deadline.CancelAfter(TimeSpan.FromSeconds(4));
-            var query = new Request("edges1", state.Device, peer.Device, state.Desk.Generation, Edges: outgoing);
+            var query = new Request("edges2", state.Device, peer.Device, state.Desk.Generation, Edges: outgoing);
             await using var channel = await ContactAsync(peer, state.Desk.Secret, query, deadline.Token);
             var reply = await ReplyFrom(channel, deadline.Token);
-            if (reply.Status == "edges1" && reply.Edges?.Acceptable() == true)
+            if (reply.Status == "edges2" && reply.Edges?.Acceptable() == true)
             {
                 var saved = ReceiveEdges(state, peer.Device, state.Desk.Generation, reply.Edges);
                 if (saved != null && reply.Edges != outgoing)

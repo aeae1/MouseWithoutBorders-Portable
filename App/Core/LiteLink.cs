@@ -184,7 +184,8 @@ internal sealed class LiteLink
             if (data.X == -1 && data.Y == 1)
             {
                 EdgeCapable = true;
-                EdgeSyncCapable = data.WheelDelta == 1;
+                // Feedback is still v1. Sync v2 peers can acknowledge all six preferences.
+                EdgeSyncCapable = data.WheelDelta == 2;
             }
             else if (EdgeCapable && EdgeLook.Current.Enabled &&
                 EdgeCue.TryDecode(data.X, data.Y, EdgeLab.Now, out var cue))
@@ -435,7 +436,7 @@ internal sealed class LiteLink
             // One optional announcement per connection. Only a peer that
             // also advertises EFX1 will be sent animation updates.
             owner.TcpSend(tcp, new DATA { Type = PackageType.Hi, Des = Peer,
-                Md = new MOUSEDATA { dwFlags = EdgeCue.Tag, X = -1, Y = 1, WheelDelta = 1 } });
+                Md = new MOUSEDATA { dwFlags = EdgeCue.Tag, X = -1, Y = 1, WheelDelta = 2 } });
             advertisedOrder = true;
         }
     }

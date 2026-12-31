@@ -100,6 +100,8 @@ namespace MouseWithoutBorders.Class
                 var previous = _properties;
                 _settings = settings;
                 _properties = settings.Properties;
+                // Older releases allowed Off (0). A saved Off must not disable switching.
+                if (_properties.EasyMouse.Value is not (2 or 3)) _properties.EasyMouse.Value = (int)EasyMouseOption.Enable;
                 // A settings watcher cannot impersonate a committed group change.
                 // While running, only the setup controller owns these fields.
                 if (previous != null && SetupController.Current != null)
@@ -109,6 +111,9 @@ namespace MouseWithoutBorders.Class
                     _properties.MatrixOneRow = previous.MatrixOneRow;
                     _properties.PortableSetup = previous.PortableSetup;
                     _properties.ScreenEdges = previous.ScreenEdges;
+                    _properties.EasyMouse.Value = previous.EasyMouse.Value;
+                    _properties.WrapMouse = previous.WrapMouse;
+                    _properties.BlockMouseAtScreenCorners = previous.BlockMouseAtScreenCorners;
                 }
                 PublishInputFlags();
                 _lastDocument = document;
@@ -142,20 +147,44 @@ namespace MouseWithoutBorders.Class
             get { lock (_loadingSettingsLock) return _properties.PortableSetup; }
         }
 
+        // The input hook consumes a single lock-free snapshot. Keep the original
+        // three settings in step with the versioned document, including rollback.
+        private (string Json, int Activation, bool Wrap, bool Corners) EdgeFields
+        {
+            get => (_properties.ScreenEdges, _properties.EasyMouse.Value, _properties.WrapMouse, _properties.BlockMouseAtScreenCorners);
+            set => (_properties.ScreenEdges, _properties.EasyMouse.Value, _properties.WrapMouse, _properties.BlockMouseAtScreenCorners) = value;
+        }
+
         internal EdgeOptions ReadEdges(Guid device)
         {
             lock (_loadingSettingsLock)
-                return EdgeOptions.Load(_properties.ScreenEdges, _properties.EdgeResistance, device);
+            {
+                var fields = EdgeFields;
+                var edges = EdgeOptions.Load(fields.Json, _properties.EdgeResistance, device, fields.Activation, fields.Wrap, fields.Corners);
+                EdgeFields = (fields.Json, edges.Activation, edges.Wrap, edges.Corners);
+                PublishInputFlags();
+                return edges;
+            }
+        }
+
+        private void StageEdges(EdgeOptions edges)
+        {
+            if (!edges.Valid()) throw new ArgumentException("Invalid screen edge preferences.", nameof(edges));
+            EdgeFields = (JsonSerializer.Serialize(edges), edges.Activation, edges.Wrap, edges.Corners);
         }
 
         internal void SaveEdges(EdgeOptions edges)
         {
             lock (_loadingSettingsLock)
             {
-                string previous = _properties.ScreenEdges;
-                _properties.ScreenEdges = JsonSerializer.Serialize(edges);
-                try { SaveSettingsSynchronously(); }
-                catch { _properties.ScreenEdges = previous; throw; }
+                var previous = EdgeFields;
+                try
+                {
+                    StageEdges(edges);
+                    SaveSettingsSynchronously();
+                }
+                catch { EdgeFields = previous; throw; }
+                PublishInputFlags();
             }
         }
 
@@ -167,17 +196,20 @@ namespace MouseWithoutBorders.Class
             lock (_loadingSettingsLock)
             {
                 var before = (_properties.SecurityKey.Value, _properties.MachineMatrixString,
-                    _properties.MatrixOneRow, _properties.PortableSetup, _properties.ScreenEdges);
+                    _properties.MatrixOneRow, _properties.PortableSetup, EdgeFields);
                 _properties.SecurityKey.Value = book.Key;
                 _properties.MachineMatrixString = book.Desk.Slots().ToList();
                 _properties.MatrixOneRow = !book.Desk.TwoRows;
                 _properties.PortableSetup = metadata;
-                if (edges != null) _properties.ScreenEdges = JsonSerializer.Serialize(edges);
-                try { SaveSettingsSynchronously(); }
+                try
+                {
+                    if (edges != null) StageEdges(edges);
+                    SaveSettingsSynchronously();
+                }
                 catch
                 {
                     (_properties.SecurityKey.Value, _properties.MachineMatrixString,
-                        _properties.MatrixOneRow, _properties.PortableSetup, _properties.ScreenEdges) = before;
+                        _properties.MatrixOneRow, _properties.PortableSetup, EdgeFields) = before;
                     throw;
                 }
                 PublishInputFlags();
@@ -489,11 +521,10 @@ namespace MouseWithoutBorders.Class
             {
                 lock (_loadingSettingsLock)
                 {
-                    _properties.EasyMouse.Value = value;
+                    _properties.EasyMouse.Value = value is 2 or 3 ? value : (int)EasyMouseOption.Enable;
                     PublishInputFlags();
                     if (!PauseInstantSaving)
                     {
-                        // Easy Mouse can be enabled or disabled through a shortcut, so a save is required.
                         SaveSettings();
                     }
                 }

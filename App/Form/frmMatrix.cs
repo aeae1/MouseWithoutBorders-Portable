@@ -348,9 +348,7 @@ namespace MouseWithoutBorders
                 bool unsavedChanges = Setting.Values.SaveFailed;
                 if (unsavedChanges != Text.EndsWith(unsaved, StringComparison.Ordinal))
                     Text = unsavedChanges ? Text + unsaved : Text[..^unsaved.Length];
-#if PORTABLE_SINGLE_FILE
-                RefreshPortableEasyMouseControls();
-#else
+#if !PORTABLE_SINGLE_FILE
                 comboBoxEasyMouseOption.Text = ((EasyMouseOption)Setting.Values.EasyMouse).ToString();
 #endif
 
@@ -639,10 +637,11 @@ namespace MouseWithoutBorders
         {
 #if PORTABLE_SINGLE_FILE
             if (Setup == null) matrixSurface?.FinishDrag(false);
-#endif
+#else
             checkBoxCircle.Checked = Setting.Values.MatrixCircle;
-            if (Setup == null) checkBoxTwoRow.Checked = !matrixOneRow;
             checkBoxBlockMouseAtCorners.Checked = Setting.Values.BlockMouseAtCorners;
+#endif
+            if (Setup == null) checkBoxTwoRow.Checked = !matrixOneRow;
             checkBoxDrawMouse.Checked = Setting.Values.DrawMouse;
             checkBoxReverseLookup.Checked = Setting.Values.ReverseLookup;
             checkBoxSameSubNet.Checked = Setting.Values.SameSubNetOnly;
@@ -988,15 +987,7 @@ namespace MouseWithoutBorders
 
         private void ComboBoxEasyMouse_TextChanged(object sender, EventArgs e)
         {
-#if PORTABLE_SINGLE_FILE
-            if (!formShown)
-            {
-                return;
-            }
-
-            Setting.Values.HotKeyToggleEasyMouse = PortableCtrlAltHotkey(comboBoxEasyMouse.Text);
-            ShowUpdateMessage();
-#endif
+            // Kept for the inherited designer. The edge toggle has been retired.
         }
 
         private void CheckBoxMouseMoveRelatively_CheckedChanged(object sender, EventArgs e)

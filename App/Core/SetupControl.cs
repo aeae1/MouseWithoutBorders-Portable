@@ -141,7 +141,7 @@ internal sealed partial class SetupController
                 original.Desk.Secret != book.Desk.Secret) return;
             switch (request.Op)
             {
-                case "edges1":
+                case "edges2":
                     await AnswerEdgesAsync(channel, original, request, ct);
                     return;
                 case "status":

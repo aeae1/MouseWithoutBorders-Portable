@@ -15,7 +15,7 @@ namespace MouseWithoutBorders;
 internal partial class FrmMatrix
 {
     private OptionSheet optionsPage, shortcutsPage;
-    private CheckBox stayFullscreen, automaticUdp, openReceived, automaticTransferClose;
+    private CheckBox automaticUdp, openReceived, automaticTransferClose;
     private Button shortcutButton, resetReceivingFolder;
     private Label shortcutHint;
     private ComboBox[] shortcutChoices;
@@ -120,6 +120,37 @@ internal partial class FrmMatrix
             return legend;
         }
 
+        // Both pages reserve the shortcut column, even though only General
+        // has a button. The legend and scope stay put when switching tabs.
+        internal Func<int> Footer(Button shortcuts = null)
+        {
+            const string local = "These settings are saved on this PC only.";
+            bool shared = shortcuts == null;
+            var rule = Add(new Panel { Name = shared ? "edgeDivider" : "optionsDivider", BackColor = SystemColors.ControlLight });
+            var legend = Legend(shared ? "edgeLegend" : "defaultLegend");
+            var scope = Caption(shared ? "These settings sync with your group." : local);
+            scope.Name = shared ? "edgeStatus" : "generalStatus";
+            owner.toolTip.SetToolTip(scope, shared
+                ? "All six settings sync with your group. Offline changes are saved on this PC. When PCs reconnect, the latest edit to each setting wins."
+                : "Each PC keeps its own General settings.");
+            return () =>
+            {
+                int f = Font.Height, inset = f * 2 / 3, width = ClientSize.Width - 2 * inset;
+                int height = Math.Max(f + inset, (ClientSize.Height - 4 * inset) / 13);
+                int y = ClientSize.Height - height - inset;
+                int legendWidth = Math.Min(f * 15 / 2, width / 3);
+                int messageWidth = TextRenderer.MeasureText(local, Font).Width + f / 3;
+                int keys = Math.Min(width / 3, Math.Clamp(width - legendWidth - messageWidth, 8 * f, 9 * f));
+                int room = width - keys;
+                int offset = Math.Max(legendWidth, Math.Min(width * 31 / 100, room - messageWidth));
+                rule.SetBounds(inset, y - inset, width, Math.Max(1, f / 14));
+                legend.SetBounds(inset, y, offset, height);
+                scope.SetBounds(inset + offset, y, room - offset, height);
+                shortcuts?.SetBounds(inset + room, y, keys, height);
+                return rule.Top;
+            };
+        }
+
         private void Dot(Graphics g, int x, int y, bool on)
         {
             float r = Math.Max(3, Font.Height * 0.24f);
@@ -191,24 +222,8 @@ internal partial class FrmMatrix
         combo.SelectedItem = value;
     }
 
-    private static string ActivationText => (EasyMouseOption)Setting.Values.EasyMouse switch
-    {
-        EasyMouseOption.Ctrl => "Hold Ctrl",
-        EasyMouseOption.Shift => "Hold Shift",
-        EasyMouseOption.Disable => "Off",
-        _ => "Always",
-    };
-
-    private void RefreshPortableEasyMouseControls()
-    {
-        if (optionsPage == null || comboBoxEasyMouseOption.DroppedDown) return;
-        if (comboBoxEasyMouseOption.Text != ActivationText) comboBoxEasyMouseOption.SelectedItem = ActivationText;
-    }
-
     private void UpdateOptionDependencies()
     {
-        bool edges = comboBoxEasyMouseOption.Text != "Off";
-        checkBoxCircle.Enabled = checkBoxBlockMouseAtCorners.Enabled = stayFullscreen.Enabled = edges;
         automaticUdp.Enabled = !checkBoxMouseMoveRelatively.Checked;
         bool files = checkBoxShareClipboard.Checked && checkBoxTransferFile.Checked;
         receivingFolderPath.Enabled = resetReceivingFolder.Enabled = openReceived.Enabled = automaticTransferClose.Enabled = files;
@@ -231,15 +246,7 @@ internal partial class FrmMatrix
     private void ConfigureOptions(OptionSheet page)
     {
         var mouse = page.Caption("Mouse and keyboard", true);
-        comboBoxEasyMouseOption.TextChanged -= ComboBoxEasyMouseOption_TextChanged;
-        ListChoices(comboBoxEasyMouseOption, ActivationText, "Always", "Hold Ctrl", "Hold Shift", "Off");
-        var activation = page.Choice(comboBoxEasyMouseOption, "Switch at edges", "Always",
-            "Move across an edge to switch PCs. You can require Ctrl or Shift, or turn edge switching off and use a keyboard shortcut.");
-        var wrap = page.Check(checkBoxCircle, "Wrap around the layout", false,
-            "Move past the last PC in a row to continue on the first PC at the opposite edge.");
-        var corners = page.Check(checkBoxBlockMouseAtCorners, "Block switching near corners", false,
-            "Keep the pointer on this PC near the corners so you can reach window buttons without switching screens.");
-        stayFullscreen = Preference(page, "stayFullscreen", "Stay on this PC in full-screen apps", true,
+        var stayFullscreen = Preference(page, "stayFullscreen", "Stay on this PC in full-screen apps", true,
             "Pause edge switching when Windows detects a full-screen app or presentation on this PC. You can still use a shortcut to switch.",
             () => Setting.Values.DisableEasyMouseWhenForegroundWindowIsFullscreen,
             value => { Setting.Values.DisableEasyMouseWhenForegroundWindowIsFullscreen = value; Setting.Values.SaveSettings(); });
@@ -283,33 +290,16 @@ internal partial class FrmMatrix
         backgroundNotifications = Preference(page, "backgroundNotifications", "Show background notifications", false,
             "Show occasional Windows notifications for connections, clipboard activity and shortcuts. You can always check connection history on the Network tab.",
             () => Setting.Values.ShowClipNetStatus, value => Setting.Values.SetBackgroundNotifications(value));
-        var footer = page.Add(new Panel { Name = "optionsDivider", BackColor = SystemColors.ControlLight });
-        var legend = page.Legend("defaultLegend");
-        var saves = page.Caption("Changes are saved on this PC only.");
-        saves.TextAlign = ContentAlignment.MiddleCenter;
-        toolTip.SetToolTip(saves, "General preferences apply to this PC. Screen Edges settings are shared with your group.");
         shortcutButton = page.Add(new Button { Name = "keyboardShortcutsButton", Text = "Keyboard shortcuts…" });
         shortcutButton.Click += (_, _) => ShowShortcutPage(true);
         SetOptionTip(shortcutButton, "Shortcuts off", "Assign keys for switching, reconnecting or controlling several PCs. Return to this PC works independently.");
 
-        comboBoxEasyMouseOption.SelectedIndexChanged += (_, _) =>
-        {
-            if (comboBoxEasyMouseOption.SelectedIndex < 0) return;
-            if (comboBoxEasyMouseOption.Text != ActivationText)
-                Setting.Values.EasyMouse = (int)(comboBoxEasyMouseOption.Text switch
-                {
-                    "Hold Ctrl" => EasyMouseOption.Ctrl,
-                    "Hold Shift" => EasyMouseOption.Shift,
-                    "Off" => EasyMouseOption.Disable,
-                    _ => EasyMouseOption.Enable,
-                });
-            UpdateOptionDependencies();
-        };
+        var layoutFooter = page.Footer(shortcutButton);
         relative.CheckedChanged += (_, _) => UpdateOptionDependencies();
         clipboard.CheckedChanged += (_, _) => UpdateOptionDependencies();
         files.CheckedChanged += (_, _) => UpdateOptionDependencies();
 
-        CheckBox[] pointer = [wrap, corners, stayFullscreen, home, hide, fallback, relative, automaticUdp];
+        CheckBox[] pointer = [stayFullscreen, home, hide, fallback, relative, automaticUdp];
         page.Arrange = () =>
         {
             int f = page.Font.Height, gap = f * 2 / 3, inset = gap, width = page.ClientSize.Width;
@@ -319,12 +309,6 @@ internal partial class FrmMatrix
             int top = gap, y = top + row;
             mouse.SetBounds(inset, top, col, row);
             sharing.SetBounds(right, top, col, row);
-            int field = Math.Max(row, comboBoxEasyMouseOption.PreferredHeight + 2);
-            int choice = Math.Min(col / 2, 7 * f);
-            activation.SetBounds(inset, y, col - choice, field);
-            comboBoxEasyMouseOption.SetBounds(inset + col - choice, y + (field - comboBoxEasyMouseOption.PreferredHeight) / 2,
-                choice, comboBoxEasyMouseOption.PreferredHeight);
-            y += field;
             foreach (var box in pointer)
             {
                 box.SetBounds(inset + gutter, y, col - gutter, row);
@@ -350,14 +334,7 @@ internal partial class FrmMatrix
             background.SetBounds(right, y, col, row);
             saver.SetBounds(x, y + row, w, row);
             backgroundNotifications.SetBounds(x, y + 2 * row, w, row);
-            int buttons = Math.Max(row, f + gap);
-            y = page.ClientSize.Height - buttons - gap;
-            footer.SetBounds(inset, y - gap, width - 2 * inset, line);
-            int legendWidth = Math.Min(8 * f, width / 3);
-            int keyboardWidth = Math.Min(9 * f, width / 3);
-            legend.SetBounds(inset, y, legendWidth, buttons);
-            saves.SetBounds(inset + legendWidth, y, width - 2 * inset - legendWidth - keyboardWidth, buttons);
-            shortcutButton.SetBounds(width - inset - keyboardWidth, y, keyboardWidth, buttons);
+            layoutFooter();
         };
         page.PerformLayout();
     }
@@ -412,17 +389,19 @@ internal partial class FrmMatrix
             if (direct.SelectedIndex >= 0)
                 Setting.Values.HotKeySwitchMachine = direct.SelectedIndex switch { 1 => '1', 2 => (int)VK.F1, _ => 0 };
         };
-        shortcutChoices = [direct, comboBoxReconnect, comboBoxEasyMouse, comboBoxSwitchToAllPC, comboBoxLockMachine];
+        // The inherited designer still creates an edge toggle for the old
+        // shortcut group. There is no Off mode in the portable build.
+        comboBoxEasyMouse.TextChanged -= ComboBoxEasyMouse_TextChanged;
+        comboBoxEasyMouse.Dispose();
+        shortcutChoices = [direct, comboBoxReconnect, comboBoxSwitchToAllPC, comboBoxLockMachine];
         string[] keys = ["None", .. Enumerable.Range('A', 26).Select(c => ((char)c).ToString())];
         ListChoices(comboBoxReconnect, PortableHotkeyText(Setting.Values.HotKeyReconnect), keys);
-        ListChoices(comboBoxEasyMouse, PortableHotkeyText(Setting.Values.HotKeyToggleEasyMouse), keys);
         ListChoices(comboBoxSwitchToAllPC, PortableHotkeyText(Setting.Values.HotKeySwitch2AllPC), keys);
         ListChoices(comboBoxLockMachine, PortableHotkeyText(Setting.Values.HotKeyLockMachine), keys);
         Label[] captions =
         [
             page.Choice(direct, "Switch directly to a PC", "None", "Press Ctrl+Alt and the corresponding number or function key to jump to a PC in layout order."),
             page.Choice(comboBoxReconnect, "Reconnect", "None", "Reconnect to the PCs in your existing layout."),
-            page.Choice(comboBoxEasyMouse, "Toggle edge switching", "None", "Switch between Always and Off. Unavailable while Hold Ctrl or Hold Shift is selected."),
             page.Choice(comboBoxSwitchToAllPC, "Control all PCs at once", "None", "Send mouse and keyboard input to all connected PCs. Press the shortcut again to stop."),
             page.Choice(comboBoxLockMachine, "Send lock shortcut", "None", "Press once for the current remote PC. Press twice quickly to include this PC and the others. Each receiving PC needs the same shortcut enabled."),
         ];
@@ -474,16 +453,14 @@ internal partial class FrmMatrix
     {
         if (shortcutHint == null) return;
         bool enabled = checkBoxEnableKeyboardShortcuts.Checked;
-        bool hold = comboBoxEasyMouseOption.Text is "Hold Ctrl" or "Hold Shift";
         foreach (var choice in shortcutChoices)
-            choice.Enabled = enabled && (choice != comboBoxEasyMouse || !hold);
+            choice.Enabled = enabled;
         var conflict = shortcutChoices.Where(c => c.Enabled && c.SelectedIndex > 0 && c.Text.Length == 1)
             .GroupBy(c => c.Text).FirstOrDefault(g => g.Count() > 1);
         shortcutHint.BackColor = SystemInformation.HighContrast ? SystemColors.Control :
             conflict != null ? Color.FromArgb(255, 240, 218) : Color.FromArgb(227, 241, 236);
         shortcutHint.Text = !enabled ? "Shortcuts are off. Your assignments are remembered." :
             conflict != null ? $"Ctrl+Alt+{conflict.Key} is assigned twice. Choose a different letter for one action." :
-            hold ? "Toggle edge switching only works with Always or Off." :
             comboBoxLockMachine.SelectedIndex > 0 ? "Other PCs need the same lock shortcut enabled. Double-tap to include this PC." :
             "Choose None to leave an action unassigned.";
     }

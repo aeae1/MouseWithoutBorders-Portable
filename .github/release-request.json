@@ -1,20 +1,19 @@
 {
-  "tag": "mwb-v1.5.0",
-  "title": "Mouse Without Borders Portable 1.5.0",
+  "tag": "mwb-v1.5.1",
+  "title": "Mouse Without Borders Portable 1.5.1",
   "prerelease": false,
-  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.0/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.0/MouseWithoutBorders.exe.sha256)\n\nChoose how hard to push through a screen edge and see a soft glow as you approach. Your paired PCs share these choices automatically.",
+  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.1/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.1/MouseWithoutBorders.exe.sha256)\n\nSet up screen edges once for your group. The glow stays visible while the mouse rests without redrawing the same frame.",
   "changes": [
-    "**Settings → Screen Edges** brings together None, Light, Medium and Strong. Fresh installations start with None and the glow off. Existing Light push and Firm push preferences carry over as Light and Strong.",
-    "Selecting a strength from None turns on the Mist glow. Pick a preset or custom color, hide the glow without changing resistance, or enable it on its own. Jade is the default.",
-    "The glow stays near the pointer while you rest by a connected edge. Only outward motion at the edge builds pressure.",
-    "Paired PCs share resistance, glow and color. A new member adopts the group’s choices. After reconnecting, the most recent edit to each setting wins. General preferences remain local.",
-    "Machine Setup now says **Make this PC discoverable**. The two-minute discovery window is unchanged."
+    "**Screen Edges** now syncs switching mode, wrap and corner blocking along with resistance, glow and color. **General** and shortcut assignments remain local.",
+    "Choose **Always**, **Hold Ctrl** or **Hold Shift**. The previous Off setting becomes Always. The old toggle shortcut and PowerToys toggle command no longer disable switching. Use **Exit** on the tray menu to stop MWB.",
+    "Both pages show matching default guides and explain where settings are saved. New installations still start with no resistance and no glow.",
+    "The Mist glow holds its last frame when the pointer rests and resumes when you move."
   ],
   "testing": [
     "Finish transfers, exit MWB and replace the EXE on each PC. Keep each PC’s own MouseWithoutBorders.prefs.json beside its EXE."
   ],
   "known_limitations": [
-    "Update all PCs to 1.5.0 to sync Screen Edges. Keep Windows clocks accurate so offline edits are ordered correctly.",
+    "Update all PCs to 1.5.1 to sync Screen Edges. Keep Windows clocks accurate so offline edits are ordered correctly.",
     "Windows x64 only. The portable executable is unsigned."
   ]
 }

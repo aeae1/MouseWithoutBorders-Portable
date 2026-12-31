@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest/download/MouseWithoutBorders.exe"><strong>Download MouseWithoutBorders.exe for Windows x64</strong></a><br>
-  Version 1.5.0 · One EXE · .NET 10 included<br>
+  Version 1.5.1 · One EXE · .NET 10 included<br>
   <a href="#getting-started">Setup</a> ·
   <a href="#everyday-use">Everyday use</a> ·
   <a href="#updating">Updating</a> ·
@@ -83,10 +83,11 @@ If MWB can’t find a PC by name, you can [enter its local IP address](docs/RELE
 
 ### Adjusting screen edges and shortcuts
 
-Open **Settings → General** on the PC you want to adjust. A filled gray circle means the option is on by default. A hollow circle means off. Hover over a setting for its default and a short explanation. The checkbox shows your current choice.
+Open **Settings → Screen Edges** for the group or **Settings → General** for this PC. A filled gray circle means the option is on by default. A hollow circle means off. Hover over a setting for its default and a short explanation. The checkbox shows your current choice.
 
-- **Switch at edges** lets you switch freely, require Ctrl or Shift, or turn edge switching off.
-- Open **Settings → Screen Edges** to adjust resistance and glow for your group.
+- **Switch at edges** offers **Always**, **Hold Ctrl** and **Hold Shift**. Choose a modifier to keep sharing the clipboard and files while preventing accidental crossings.
+- **Wrap around the layout** connects opposite ends. **Block switching near corners** keeps window buttons and scroll bars easier to reach.
+- To stop sharing completely, finish any file transfers, then right-click the MWB tray icon and choose **Exit**.
 - **Stay on this PC in full-screen apps** is on by default. Clear it to allow an edge switch during a full-screen app or presentation.
 - **Keyboard shortcuts** opens the assignments. **Return to this PC** works independently, even when the other shortcuts are disabled.
 
@@ -155,9 +156,11 @@ To [test clipboard sharing](docs/RELEASE_1.2.8.md#clipboard-tests), open **Mini 
 
 Fresh installs start with **None** and the glow off. Choose **Light**, **Medium** or **Strong** to require a deliberate push across the edge. Each uses the same 10 ms minimum push and resets after 50 ms of inactivity. The distance increases from 700 to 1,300 to 2,000 input pixels. The feel depends on your mouse and pointer settings. Waiting at the edge never completes a push.
 
-Choosing a strength from **None** enables the soft jade glow. Pick a color or turn off the glow if you prefer. Changing between strengths keeps that choice. Returning to **None** turns the glow off. You can then enable just the glow. It stays visible near a connected edge, even when you pause. Approaching the edge adds no pressure.
+Choosing a strength from **None** enables the soft jade glow. Pick a color or turn off the glow if you prefer. Changing between strengths keeps that choice. Returning to **None** turns the glow off. You can then enable just the glow. When you pause near a connected edge the glow stays visible. Once settled, it holds the last frame until something changes. Approaching the edge adds no pressure.
 
-Install 1.5.0 on each PC. A joining PC adopts the group’s settings. Resistance, glow and color sync automatically. Each setting keeps its own most recent edit, including offline changes. Keep the PCs’ clocks accurate. **General** settings stay local. When upgrading from 1.4.9, Light push becomes Light and Firm push becomes Strong.
+Install 1.5.1 on each PC. New members adopt the group’s settings. The switching mode, wrap, corner blocking, resistance, glow and color sync automatically. The newest edit to each setting wins, including offline changes. Keep the PCs’ clocks accurate. **General** settings and keyboard shortcuts stay local.
+
+The former **Off** switching mode becomes **Always** on upgrade. The old toggle shortcut no longer disables switching. When upgrading from 1.4.9, Light push becomes Light and Firm push becomes Strong.
 
 ## Updating
 
