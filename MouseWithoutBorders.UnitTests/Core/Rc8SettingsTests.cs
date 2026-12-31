@@ -919,6 +919,8 @@ public sealed class Rc8SettingsTests
                 Assert.IsTrue(log.Visible && !log.Modal && form.Enabled);
                 var report = log.Controls.OfType<TextBox>().Single();
                 StringAssert.Contains(report.Text, "(0) " + home.Text);
+                StringAssert.Contains(report.Text, "Screen Edges: ");
+                StringAssert.Contains(report.Text, $"color=#{EdgePreferences.Current.Rgb:X6}");
                 tabs.SelectedTab = other;
                 Application.DoEvents();
                 Assert.IsTrue(log.Visible && home.Enabled);

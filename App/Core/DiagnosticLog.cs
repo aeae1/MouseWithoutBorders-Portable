@@ -51,6 +51,16 @@ internal static class DiagnosticLog
         report.AppendLine();
         report.AppendLine("CURRENT CONFIGURATION AND CONNECTIONS");
         report.AppendLine(new string('-', 64));
+        // A hidden tab may not have refreshed after a peer edited the group.
+        var edges = EdgePreferences.Current;
+        string mode = (EasyMouseOption)edges.Activation switch
+        {
+            EasyMouseOption.Ctrl => "Hold Ctrl",
+            EasyMouseOption.Shift => "Hold Shift",
+            _ => "Always",
+        };
+        report.AppendLine($"Screen Edges: {mode}, wrap={edges.Wrap}, block corners={edges.Corners}, " +
+            $"resistance={EdgeLab.PresetNames[edges.Level]}, glow={edges.Glow}, color=#{edges.Rgb:X6}");
         report.AppendLine(Helper.GetMiniLog(optionControls));
         report.AppendLine();
         AppendNetwork(report, Common.Sk?.Hub.Active ?? Array.Empty<LiteLink>(), ConnectionActivity.Current.Snapshot(),
