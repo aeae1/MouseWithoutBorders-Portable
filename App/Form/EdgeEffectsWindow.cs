@@ -35,7 +35,8 @@ internal sealed class EdgeEffectsWindow : System.Windows.Forms.Form
     private static Color Ink => SystemInformation.HighContrast ? SystemColors.ControlText : Color.FromArgb(22, 43, 39);
     private readonly Panel body = new() { Name = "effectsBody" };
     private readonly ToolTip tips = new() { AutoPopDelay = 11000 };
-    private readonly Timer timer = new() { Interval = 33 };
+    private readonly Timer timer = new() { Interval = 15 };
+    private int nextGroup;
     private readonly Sample preview;
     private readonly Swatch[] styles = new Swatch[Enum.GetValues<EdgeStyle>().Length];
     private readonly Swatch[] palette = new Swatch[Colors.Length];
@@ -50,7 +51,7 @@ internal sealed class EdgeEffectsWindow : System.Windows.Forms.Form
     private readonly Button custom, reset, copy, close;
     private Font heading, display;
     private bool syncing, arranging, ticking;
-    private long start = Environment.TickCount64, messageUntil;
+    private long start = EdgeLab.Now, messageUntil;
     private float phase, sampleAlpha = 1;
     private bool arriving;
     private const string Session = "Applies on this PC until MWB exits.";
@@ -128,7 +129,7 @@ internal sealed class EdgeEffectsWindow : System.Windows.Forms.Form
         };
         auto = Check("Auto", "Auto", "Loop a slow approach and push so you can see each stage of a crossing.", () =>
         {
-            start = Environment.TickCount64;
+            start = EdgeLab.Now;
             arriving = false;
             sampleAlpha = 1;
             RefreshArt();
@@ -326,7 +327,7 @@ internal sealed class EdgeEffectsWindow : System.Windows.Forms.Form
             footer.Text = "Animation settings copied.";
         }
         catch (System.Runtime.InteropServices.ExternalException) { footer.Text = "Clipboard busy. Try again."; }
-        messageUntil = Environment.TickCount64 + 3000;
+        messageUntil = EdgeLab.Now + 3000;
         UpdateClock();
     }
 
@@ -339,7 +340,7 @@ internal sealed class EdgeEffectsWindow : System.Windows.Forms.Form
 
     private void Advance()
     {
-        long now = Environment.TickCount64;
+        long now = EdgeLab.Now;
         if (messageUntil != 0 && now >= messageUntil)
         {
             messageUntil = 0;
@@ -354,13 +355,21 @@ internal sealed class EdgeEffectsWindow : System.Windows.Forms.Form
         {
             // A slowed-down demonstration, independent of the live input path.
             var frame = PreviewAt(l, elapsed);
+            bool restart = frame.Value < pressure.Value || (frame.Value >= 0 && pressure.Value < 0);
             arriving = frame.Arriving;
             sampleAlpha = frame.Alpha;
             ticking = true;
             try { pressure.Value = frame.Value; }
             finally { ticking = false; }
+            if (restart) { RefreshArt(); return; }
         }
-        RefreshArt();
+        // Keep the main preview at full cadence. Stagger secondary
+        // swatches so they do not compete with each other and the live edge.
+        // An explicit edit still repaints the entire gallery immediately.
+        preview.Invalidate();
+        const int groups = 4;
+        for (int i = nextGroup; i < styles.Length; i += groups) styles[i].Invalidate();
+        nextGroup = (nextGroup + 1) % groups;
     }
 
     internal static (int Value, bool Arriving, float Alpha) PreviewAt(EdgeLook look, long elapsed)

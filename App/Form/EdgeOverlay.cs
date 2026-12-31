@@ -1,7 +1,6 @@
 // Licensed under the MIT license.
 using System;
 using System.Drawing;
-using System.Drawing.Imaging;
 using System.Windows.Forms;
 using MouseWithoutBorders.Core;
 using MouseWithoutBorders.Class;
@@ -12,7 +11,7 @@ namespace MouseWithoutBorders;
 // the file-drag ghost it must never take focus, capture or receive a drop.
 internal sealed class EdgeOverlay : System.Windows.Forms.Form
 {
-    private Bitmap pixels;
+    private EdgeSurface surface;
     internal EdgeOverlay()
     {
         FormBorderStyle = FormBorderStyle.None;
@@ -36,21 +35,25 @@ internal sealed class EdgeOverlay : System.Windows.Forms.Form
     protected override void OnPaintBackground(PaintEventArgs e) { }
     protected override void Dispose(bool disposing)
     {
-        if (disposing) pixels?.Dispose();
+        if (disposing) surface?.Dispose();
         base.Dispose(disposing);
     }
 
+    private static Size SurfaceSize(string side, EdgeLook look) => side is "Left" or "Right"
+        ? new Size(look.Depth + 2, look.Length + 4)
+        : new Size(look.Length + 4, look.Depth + 2);
+
     internal static Rectangle RegionFor(Rectangle monitor, Point anchor, string side, EdgeLook look)
     {
-        int depth = look.Depth + 2, length = look.Length + 4;
-        var box = side switch
+        var size = SurfaceSize(side, look);
+        var origin = side switch
         {
-            "Left" => new Rectangle(anchor.X, anchor.Y - length / 2, depth, length),
-            "Right" => new Rectangle(anchor.X - depth + 1, anchor.Y - length / 2, depth, length),
-            "Top" => new Rectangle(anchor.X - length / 2, anchor.Y, length, depth),
-            _ => new Rectangle(anchor.X - length / 2, anchor.Y - depth + 1, length, depth),
+            "Left" => new Point(anchor.X, anchor.Y - size.Height / 2),
+            "Right" => new Point(anchor.X - size.Width + 1, anchor.Y - size.Height / 2),
+            "Top" => new Point(anchor.X - size.Width / 2, anchor.Y),
+            _ => new Point(anchor.X - size.Width / 2, anchor.Y - size.Height + 1),
         };
-        return Rectangle.Intersect(monitor, box);
+        return Rectangle.Intersect(monitor, new Rectangle(origin, size));
     }
 
     internal void Render(EdgeCue cue, EdgeLook look, long now, Rectangle desktop)
@@ -62,27 +65,28 @@ internal sealed class EdgeOverlay : System.Windows.Forms.Form
         // If the virtual desktop has a gap, never light a different monitor.
         var box = RegionFor(monitor, anchor, cue.Side, look);
         if (!monitor.Contains(anchor) || box.Width <= 0 || box.Height <= 0) { Hide(); return; }
-        if (pixels == null || pixels.Size != box.Size)
+        // Keep the full allocation even at corners. Draw relative to the
+        // clipped origin and present just the visible part from (0, 0).
+        var size = SurfaceSize(cue.Side, look);
+        if (surface == null || surface.Size != size)
         {
-            pixels?.Dispose();
-            pixels = new Bitmap(box.Width, box.Height, PixelFormat.Format32bppPArgb);
+            surface?.Dispose();
+            surface = new EdgeSurface(size);
         }
         long age = Math.Max(0, now - cue.At);
         float energy = cue.Energy * .01f * Math.Clamp(1 - age / 105f, 0, 1);
         float phase = (now % 100000) * look.Speed / 100000f;
-        using (var g = Graphics.FromImage(pixels))
-        {
-            g.Clear(Color.Transparent);
-            var center = new PointF(anchor.X - box.Left, anchor.Y - box.Top);
-            // A completed switch recedes from full pressure on the new side.
-            float fill = cue.Kind == CueKind.Arrival ? opacity : cue.Percent * .01f;
-            if (cue.ApproachPx > 0)
-                EdgeEffectArt.DrawApproach(g, center, cue.Side, look, 1f - cue.ApproachPx / (look.Approach + 1f), phase, opacity);
-            else
-                EdgeEffectArt.Draw(g, center, cue.Side, look, fill, energy, phase, opacity);
-        }
+        var g = surface.Graphics;
+        g.Clear(Color.Transparent);
+        var center = new PointF(anchor.X - box.Left, anchor.Y - box.Top);
+        // A completed switch recedes from full pressure on the new side.
+        float fill = cue.Kind == CueKind.Arrival ? opacity : cue.Percent * .01f;
+        if (cue.ApproachPx > 0)
+            EdgeEffectArt.DrawApproach(g, center, cue.Side, look, 1f - cue.ApproachPx / (look.Approach + 1f), phase, opacity);
+        else
+            EdgeEffectArt.Draw(g, center, cue.Side, look, fill, energy, phase, opacity);
         if (!Visible) Bounds = box;
-        LayeredDragWindow.Update(Handle, box.Location, pixels);
+        surface.Present(Handle, box);
         if (!Visible) Show();
     }
 }
