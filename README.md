@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest/download/MouseWithoutBorders.exe"><strong>Download MouseWithoutBorders.exe for Windows x64</strong></a><br>
-  Version 1.5.2 · One EXE · .NET 10 included<br>
+  Version 1.5.3 · One EXE · .NET 10 included<br>
   <a href="#getting-started">Setup</a> ·
   <a href="#everyday-use">Everyday use</a> ·
   <a href="#screen-edges">Screen Edges</a> ·
@@ -101,12 +101,14 @@ MWB shares up to 8 million text characters, with room for formatting. If the cop
 
 ### Check which PCs are connected
 
-Look for the two arrows by the Windows clock. Hover to see which PCs are online.
+Hover over the two arrows by the Windows clock. The tooltip shows the same layout as **Machine Setup**. **This PC** is highlighted, and the other tiles show which PCs are online.
 
 | Tray icon | Connection |
 | :---: | --- |
 | <img src="docs/images/tray-idle.png" width="24" alt="Solid green arrows"> | **Solid green** means no other PC is connected. |
 | <img src="docs/images/tray-live.png" width="24" alt="Lime arrows with green edges"> | **Lime** means at least one other PC is connected. |
+
+During a transfer, a blue badge appears on the arrows. Hover to see progress above the PC tiles, including the direction, data left, speed and estimated time. A red exclamation mark means a transfer failed. Open **File Transfers** to review it.
 
 When the last connection drops, the icon waits three seconds before changing color. A quick reconnect won’t make it flicker, and you can use your local mouse and keyboard right away.
 
@@ -128,6 +130,8 @@ Files you copy in Explorer stay on that PC, even when you move the pointer to an
 Choose **Open** to view a finished file or **Open folder** to find it in Explorer. For programs, scripts, shortcuts and unfamiliar file types, **Open** selects the file in Explorer.
 
 **Clear** removes a finished file or folder from the list. **Clear finished** tidies up the whole list after you confirm. Click **Undo clear** once for each action you want to reverse, even if you cleared the whole list. Your files stay on disk.
+
+In Settings, the **File Transfers** button pulses blue during transfers. The line below the label shows the combined speed and the estimated time until the last active file finishes. It excludes queued files. Paused transfers stay visible in the tooltip. If you’ve turned off animations in Windows or use high contrast, the button stays still.
 
 Close **File Transfers** with **X** or **Alt+F4** to keep working. Transfers continue in the background. Open **File Transfers** from the tray menu or Settings to see progress, pause or cancel. A new drop opens the window again. If **Open folder after receiving files** is enabled, File Explorer still opens the destination after a successful transfer.
 
@@ -181,7 +185,7 @@ Waiting alone won’t switch PCs. When the pointer rests, the glow holds its las
 
 ### Sharing settings
 
-Install 1.5.2 on each PC. New members adopt the group’s settings. The switching mode, wrap, corner blocking, resistance, glow and color sync automatically. The newest edit to each setting wins, including offline changes. Keep the PCs’ clocks accurate. **General** settings and keyboard shortcuts stay local.
+Install 1.5.3 on each PC. New members adopt the group’s settings. The switching mode, wrap, corner blocking, resistance, glow and color sync automatically. The newest edit to each setting wins, including offline changes. Keep the PCs’ clocks accurate. **General** settings and keyboard shortcuts stay local.
 
 The former **Off** switching mode becomes **Always** on upgrade. The old toggle shortcut no longer disables switching. When upgrading from 1.4.9, Light push becomes Light and Firm push becomes Strong.
 
