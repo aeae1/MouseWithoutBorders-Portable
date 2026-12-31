@@ -1,15 +1,15 @@
 {
-  "tag": "mwb-v1.5.0-rc.2",
-  "title": "Mouse Without Borders Portable 1.5.0-rc.2 · Edge Lab",
+  "tag": "mwb-v1.5.0-rc.3",
+  "title": "Mouse Without Borders Portable 1.5.0-rc.3 · Edge Lab",
   "prerelease": true,
-  "summary": "[Download the experimental Windows x64 EXE](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.0-rc.2/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.0-rc.2/MouseWithoutBorders.exe.sha256)\n\nThis test build adds a full **Settings → Edge Lab** tab. It starts on **E · Gradual strong**. The regular stable release is still 1.4.9.",
+  "summary": "[Download the experimental Windows x64 EXE](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.0-rc.3/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.0-rc.3/MouseWithoutBorders.exe.sha256)\n\nThis test build adds a full **Settings → Edge Lab** tab. It starts on **E · Gradual strong**. The regular stable release is still 1.4.9.",
   "changes": [
-    "E starts at 1,250 px with a 63 ms minimum push and 58 ms idle reset. Reset on E restores those values.",
-    "Open Edge effects in Edge Lab for eight pressure animations, color swatches, live controls and preview. Settings last until MWB exits.",
+    "E starts at 1,510 px with a 10 ms minimum push and 58 ms idle reset. Reset on E restores those values.",
+    "Open Edge effects in Edge Lab for 12 pressure animations including four soft glows without bars. The approach glow starts 120 px from connected edges. Set Approach to 0 to turn it off. Settings last until MWB exits.",
     "Push distance now reaches 4,000 px. Idle reset can be as short as 1 ms. A longer gap between outward movements resets the push.",
     "Machine Setup uses **Make this PC discoverable** for the existing two-minute discovery window.",
     "**Original** follows the 1.4.9 setting in Options. **A** uses distance alone. **B** combines distance and a minimum push time.",
-    "**C, D and E** build pressure gradually over 60, 120 and 63 ms. Long gaps contribute little. **H** uses a SkyGlide-style time cap with an 80 px target, 180 ms push and 300 ms reset.",
+    "**C, D and E** build pressure gradually over 60, 120 and 10 ms. Long gaps contribute little. **H** uses a SkyGlide-style time cap with an 80 px target, 180 ms push and 300 ms reset.",
     "**F** requires a retreat and a second hit. **G** starts at one second of pushing, a deliberately obvious test.",
     "Adjust sliders or type exact values. Reset restores the chosen preset. Lab edits last until you exit MWB. They do not replace your normal resistance choice.",
     "Inspect the live meter and up to 32 attempts. Freeze pauses the display only. Copy results puts plain text on the clipboard, which can sync to paired PCs."

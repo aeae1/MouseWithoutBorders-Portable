@@ -161,12 +161,13 @@ public sealed class EdgeLabTests
     [DataRow(32, 120)]
     [DataRow(48, 180)]
     [DataRow(1250, 63)]
+    [DataRow(1510, 10)]
     [DataRow(80, 1000)]
     public void GradualPresetsStayDistinctEvenAtHighSpeed(int pixels, int duration)
     {
-        EdgeMode mode = duration switch { 60 => EdgeMode.Light, 120 => EdgeMode.Firm, 63 or 180 => EdgeMode.Heavy, _ => EdgeMode.Wall };
+        EdgeMode mode = duration switch { 60 => EdgeMode.Light, 120 => EdgeMode.Firm, 10 or 63 or 180 => EdgeMode.Heavy, _ => EdgeMode.Wall };
         // Keep the previous strong configuration in the timing sweep too.
-        EdgeLab.Current = duration == 180 ? new EdgeProfile(mode, 48, 180, 90) : EdgeProfile.Default(mode);
+        EdgeLab.Current = duration is 180 or 63 ? new EdgeProfile(mode, pixels, duration, duration == 180 ? 90 : 58) : EdgeProfile.Default(mode);
         Assert.AreEqual(pixels, EdgeLab.Current.Pixels);
         Assert.AreEqual(duration, EdgeLab.Current.DurationMs);
         foreach (string path in Paths)

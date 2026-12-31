@@ -6,13 +6,13 @@ namespace MouseWithoutBorders.Core;
 
 // These are local, in-memory preferences. Neither editing nor previewing
 // a look touches the pressure engine, the key, or the portable settings file.
-internal enum EdgeStyle { Glow, Chevron, Ripple, Rail, Halo, Sparks, Gate, Gauge }
+internal enum EdgeStyle { Glow, Chevron, Ripple, Rail, Halo, Sparks, Gate, Gauge, Mist, Bloom, Beam, Aura }
 
 internal sealed record EdgeLook(EdgeStyle Style, Color Color, int Length, int Depth, int Opacity, int Speed,
-    int Fade, bool Enabled, bool Pulse, bool ShowArrival, bool ShowExit)
+    int Fade, bool Enabled, bool Pulse, bool ShowArrival, bool ShowExit, int Approach)
 {
-    internal static readonly EdgeLook Default = new(EdgeStyle.Glow, System.Drawing.Color.FromArgb(0, 205, 185),
-        220, 52, 90, 100, 280, true, true, true, true);
+    internal static readonly EdgeLook Default = new(EdgeStyle.Glow, System.Drawing.Color.FromArgb(153, 222, 36),
+        148, 120, 100, 100, 139, true, true, true, false, 120);
     private static volatile EdgeLook current = Default;
     internal static EdgeLook Current
     {
@@ -28,6 +28,9 @@ internal enum CueKind { Push, Exit, Arrival, Cancel }
 internal readonly record struct EdgeCue(CueKind Kind, string Side, int Along, int Percent, int Energy,
     long At, int Hold)
 {
+    // Positive only for projections created locally after draining all peers.
+    // This field is never serialized or counted as a push.
+    internal int ApproachPx { get; init; }
     internal const int Tag = 0x45465831; // EFX1. Optional Hi subtype, ignored by older builds.
     internal static int Fraction(bool vertical, MyRectangle bounds, int x, int y)
     {
@@ -79,6 +82,7 @@ internal readonly record struct EdgeCue(CueKind Kind, string Side, int Along, in
     internal float Alpha(EdgeLook look, long now)
     {
         if (!look.Enabled || Kind == CueKind.Cancel || now < At ||
+            (ApproachPx > 0 && ApproachPx > look.Approach) ||
             (Kind == CueKind.Arrival && !look.ShowArrival) || (Kind == CueKind.Exit && !look.ShowExit)) return 0;
         long age = Math.Max(0, now - At - Hold);
         // On retreat or timeout, never animate the meter toward completion.
@@ -114,6 +118,19 @@ internal sealed class EdgeMailbox
     private readonly Entry[] pending = new Entry[4];
     private int count;
     private bool awake;
+    private EdgeMotion? motion;
+
+    // Approach never replaces a real push or crossing in a desktop's slot.
+    internal bool Observe(EdgeMotion sample)
+    {
+        lock (pending)
+        {
+            motion = sample;
+            if (awake) return false;
+            awake = true;
+            return true;
+        }
+    }
 
     internal bool Offer(ID desktop, EdgeCue cue)
     {
@@ -131,10 +148,14 @@ internal sealed class EdgeMailbox
         }
     }
 
-    internal int Drain(Span<Entry> buffer)
+    internal int Drain(Span<Entry> buffer) => Drain(buffer, out _);
+
+    internal int Drain(Span<Entry> buffer, out EdgeMotion? sample)
     {
         lock (pending)
         {
+            sample = motion;
+            motion = null;
             int n = count;
             pending.AsSpan(0, n).CopyTo(buffer);
             count = 0;
@@ -146,7 +167,7 @@ internal sealed class EdgeMailbox
     {
         lock (pending)
         {
-            if (count > 0) return false;
+            if (count > 0 || motion.HasValue) return false;
             awake = false;
             return true;
         }
@@ -154,7 +175,7 @@ internal sealed class EdgeMailbox
 
     internal void Reset()
     {
-        lock (pending) { count = 0; awake = false; }
+        lock (pending) { count = 0; motion = null; awake = false; }
     }
 }
 

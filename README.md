@@ -26,13 +26,15 @@
 
 Copy a link on your desktop, slide the pointer over to your laptop, and paste it. Drag a folder back the same way. Each PC keeps its own screen and apps.
 
-## Experimental Edge Lab · 1.5.0-rc.2
+## Experimental Edge Lab · 1.5.0-rc.3
 
-The links above point to stable 1.4.9. The experimental build is available for testing through the [Windows build workflow](https://github.com/aeae1/MouseWithoutBorders-Portable/actions/workflows/build.yml?query=branch%3Arelease%2F1.5.0-rc.2). Exit MWB before switching versions. Keep the experimental EXE in another folder with a copy of that PC’s own preferences.
+The links above point to stable 1.4.9. The experimental build is available for testing through the [Windows build workflow](https://github.com/aeae1/MouseWithoutBorders-Portable/actions/workflows/build.yml?query=branch%3Arelease%2F1.5.0-rc.3). Exit MWB before switching versions. Keep the experimental EXE in another folder with a copy of that PC’s own preferences.
 
-Open **Settings → Edge Lab**. Each launch starts on **E · Gradual strong** with a 1,250 px target, 63 ms minimum push and 58 ms idle reset. Sliders and number fields take effect immediately and keep separate values per preset for this session. Reset restores only the selected preset.
+Open **Settings → Edge Lab**. Each launch starts on **E · Gradual strong** with a 1,510 px target, 10 ms minimum push and 58 ms idle reset. Sliders and number fields take effect immediately and keep separate values per preset for this session. Reset restores only the selected preset.
 
-Choose **Edge effects…** to try eight live swatches. The fill follows your actual progress toward the crossing threshold. Push accent brightens the effect with movement speed. A hard flick can brighten it without filling it. Try either the automatic preview or scrub the pressure slider on any of the four sides. The preview never switches PCs.
+Choose **Edge effects…** to try 12 live swatches. **Mist**, **Bloom**, **Beam** and **Aura** grow with pressure without a bar or markers. By default, the lime Glow starts to appear 120 px before you reach a connected edge. Set **Approach** to 0 to turn off the early glow or try up to 500 px. Approaching an edge contributes no push distance or time and creates no attempts.
+
+Glow starts at 148 px long and 120 px deep, with 100% opacity and speed, a 139 ms fade, push accent and arrival enabled, and exit flash off. The fill follows your actual progress toward the crossing threshold. Push accent brightens the effect with movement speed. A hard flick can brighten it without filling it. Try either the automatic preview or scrub the pressure slider on any of the four sides. The preview never switches PCs.
 
 Run this build on both PCs. Each screen uses its own style, color, speed, size and fade. A switch can light up both the exit and the arrival. When a different PC is processing the mouse, MWB sends optional visual updates over the existing connection. Slow links can drop visual frames. No changes to pairing, cursor parking, or the gesture thresholds you set.
 
@@ -43,7 +45,7 @@ Push distance ranges from 1 to 4,000 px. Above 400 px the slider moves in 10 px 
 | Original | Select None, Light or Firm in Options for the 1.4.9 behavior. |
 | A | Push 100 pixels beyond the edge. A fast movement can cross immediately after contact. |
 | B | Push for at least 150 ms and travel 120 pixels. Earlier movement counts in full. |
-| C, D, E | Keep pushing for at least 60, 120 or 63 ms respectively. E requires much more outward travel. A fast initial burst cannot supply all the pressure. |
+| C, D, E | Keep pushing for at least 60, 120 or 10 ms respectively. E requires much more outward travel. A fast initial burst cannot supply all the pressure. |
 | F | Touch the edge, retreat 12 pixels and hit the same edge again within 300 ms. |
 | G | Keep pushing for one second. Use this to check whether resistance is active. |
 | H | Compare a SkyGlide-style cap on progress based on total elapsed time, 80 px over 180 ms with a 300 ms reset. |

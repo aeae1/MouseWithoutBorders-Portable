@@ -5,6 +5,7 @@ using System.Windows.Forms;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using MouseWithoutBorders.Core;
 using MouseWithoutBorders.Class;
+using Side = MouseWithoutBorders.Core.EdgeMotion.Sides;
 
 namespace MouseWithoutBorders.UnitTests.Core;
 
@@ -18,7 +19,7 @@ public sealed class EdgeFeedbackTests
     [TestMethod]
     public void LaunchAndResetUseSelectedStrongValues()
     {
-        var expected = new EdgeProfile(EdgeMode.Heavy, 1250, 63, 58);
+        var expected = new EdgeProfile(EdgeMode.Heavy, 1510, 10, 58);
         Assert.AreEqual(expected, EdgeLab.Startup);
         Assert.AreEqual(expected, EdgeProfile.Default(EdgeMode.Heavy));
     }
@@ -37,15 +38,15 @@ public sealed class EdgeFeedbackTests
                 Desktop, 1199 + extra, y, null, now + dt);
             Assert.IsFalse(Move(0, 12000));
             Assert.AreEqual(0, events.Single().Cue.Percent);
-            Assert.IsFalse(Move(10, 4000));
-            Assert.AreEqual(15, events.Last().Cue.Percent);
+            Assert.IsFalse(Move(2, 4000));
+            Assert.AreEqual(20, events.Last().Cue.Percent);
             Assert.AreEqual(100, events.Last().Cue.Energy);
-            Assert.IsFalse(Move(12, 0, 100));
+            Assert.IsFalse(Move(3, 0, 100));
             Assert.AreNotEqual(events[1].Cue.Along, events.Last().Cue.Along);
-            Assert.AreEqual(15, events.Last().Cue.Percent);
-            Assert.IsFalse(Move(30, 4000));
-            Assert.IsFalse(Move(50, 4000));
-            Assert.IsTrue(Move(63, 4000));
+            Assert.AreEqual(20, events.Last().Cue.Percent);
+            Assert.IsFalse(Move(4, 4000));
+            Assert.IsFalse(Move(9, 4000));
+            Assert.IsTrue(Move(10, 4000));
             Assert.IsTrue(events.All(e => e.Desktop == Here && e.Cue.Kind == CueKind.Push && e.Cue.Percent < 100));
             EdgeFeedback.Cross(Here, There, new Point(80, 32768), push.ExitSide);
             Assert.AreEqual(Here, events[^2].Desktop);
@@ -166,7 +167,7 @@ public sealed class EdgeFeedbackTests
     [TestMethod]
     public void ExpiryAndIndividualSwitchesNeverCreatePhantomProgress()
     {
-        var look = EdgeLook.Default;
+        var look = EdgeLook.Default with { ShowExit = true, Fade = 280 };
         var cue = new EdgeCue(CueKind.Push, "Bottom", 100, 24, 90, 1000, 58);
         Assert.AreEqual(1f, cue.Alpha(look, 1058));
         Assert.IsTrue(cue.Alpha(look, 1080) is > 0 and < 1);
@@ -182,6 +183,89 @@ public sealed class EdgeFeedbackTests
         }
     }
 
+    [TestMethod]
+    public void GlowOnlyAppearsOnConnectedEdgesIncludingWrapAndGaps()
+    {
+        Assert.AreEqual(Side.None, EdgeMotion.Routes(-1, 15, true, true));
+        Assert.AreEqual(Side.None, EdgeMotion.Routes(4, 15, true, true));
+        for (int i = 0; i < 4; i++)
+        {
+            Assert.AreEqual(Side.None, EdgeMotion.Routes(i, 1 << i, true, true));
+            Assert.AreEqual(Side.None, EdgeMotion.Routes(i, 1 << (i ^ 3), false, true));
+            Assert.AreEqual(Side.Left | Side.Right | Side.Top | Side.Bottom, EdgeMotion.Routes(i, 15, false, true));
+            Assert.AreEqual((i % 2 == 0 ? Side.Right : Side.Left) | (i < 2 ? Side.Bottom : Side.Top),
+                EdgeMotion.Routes(i, 15, false, false));
+            Assert.AreEqual(Side.Left | Side.Right, EdgeMotion.Routes(i, 15, true, true));
+        }
+        Assert.AreEqual(Side.Left, EdgeMotion.Routes(3, 1, true, false));
+        Assert.AreEqual(Side.Right, EdgeMotion.Routes(0, 8, true, false));
+        Assert.AreEqual(Side.Top, EdgeMotion.Routes(3, 2, false, false));
+        Assert.AreEqual(Side.Left | Side.Right, EdgeMotion.Routes(1, 9, true, false));
+        Assert.IsTrue(EdgeMotion.Blocked(new Point(-1600, -201), new Point(-1600, -300)));
+        Assert.IsFalse(EdgeMotion.Blocked(new Point(-1600, -200), new Point(-1600, -300)));
+    }
+
+    [TestMethod]
+    public void ApproachHasNoPressureAndNeverCountsAsAnAttempt()
+    {
+        var before = EdgeLab.Read(long.MaxValue);
+        var look = EdgeLook.Default;
+        var all = Side.Left | Side.Right | Side.Top | Side.Bottom;
+        foreach (bool peer in new[] { false, true })
+        foreach (int distance in new[] { 1, 20, 119, 120, 121, 500, 501 })
+        foreach (var (side, x, y) in new[] {
+            ("Left", -1600 + distance, 300), ("Right", 1199 - distance, 300),
+            ("Top", 0, -300 + distance), ("Bottom", 0, 899 - distance) })
+        {
+            var sample = new EdgeMotion(new Point(x, y), peer, 100);
+            Assert.IsNull(sample.Project(Desktop, all, 0));
+            Assert.IsNull(sample.Project(Desktop, Side.None, 500));
+            Assert.AreEqual(distance <= 120, sample.Project(Desktop, all, look.Approach).HasValue);
+            var projection = sample.Project(Desktop, all, 500);
+            Assert.AreEqual(distance <= 500, projection.HasValue);
+            if (projection is not { } cue) continue;
+            Assert.AreEqual(side, cue.Side);
+            Assert.AreEqual(distance, cue.ApproachPx);
+            Assert.AreEqual(0, cue.Percent);
+            Assert.AreEqual(0f, cue.Alpha(look with { Approach = 0 }, 101));
+            Assert.AreEqual(0f, cue.Alpha(look, 600));
+        }
+        Assert.IsFalse(EdgeMotion.Near(Desktop, new Point(1199, 42), 120));
+        Assert.IsFalse(EdgeMotion.Near(Desktop, new Point(-1800, 899), 120));
+        var corner = new EdgeMotion(new Point(-1590, -290), true, 100);
+        Assert.AreEqual("Left", corner.Project(Desktop, all, 120)?.Side);
+        Assert.AreEqual("Top", corner.Project(Desktop, Side.Top, 120)?.Side);
+        CollectionAssert.AreEqual(before, EdgeLab.Read(long.MaxValue));
+    }
+
+    [TestMethod]
+    public void MotionCoalescesWithoutReplacingContactOrArrival()
+    {
+        var box = new EdgeMailbox();
+        var batch = new EdgeMailbox.Entry[4];
+        var sample = new EdgeMotion(new Point(1174, 80), false, 120);
+        Assert.IsTrue(box.Observe(sample));
+        for (int i = 0; i < 5000; i++)
+            Assert.IsFalse(box.Observe(sample with { At = i + 120 }));
+        var contact = new EdgeCue(CueKind.Push, "Right", 14000, 22, 18, 5119, 58);
+        Assert.IsFalse(box.Offer(Here, contact));
+        Assert.IsFalse(box.SleepIfEmpty());
+        Assert.AreEqual(1, box.Drain(batch, out var last));
+        Assert.AreEqual(5119L, last.Value.At);
+        Assert.AreEqual(contact, batch[0].Cue);
+        var look = EdgeLook.Default;
+        Assert.IsFalse(EdgeDisplay.MayPreview(contact, look, 5120));
+        Assert.IsFalse(EdgeDisplay.MayPreview(contact with { Kind = CueKind.Arrival }, look, 5120));
+        Assert.IsTrue(EdgeDisplay.MayPreview(contact with { Kind = CueKind.Cancel }, look, 5120));
+        Assert.IsTrue(EdgeDisplay.MayPreview(contact with { ApproachPx = 23 }, look, 5120));
+        Assert.IsTrue(EdgeDisplay.MayPreview(contact, look, 5600));
+        Assert.IsTrue(box.SleepIfEmpty());
+        Assert.IsTrue(box.Observe(default));
+        Assert.AreEqual(0, box.Drain(batch, out var cleared));
+        Assert.AreEqual(default(EdgeMotion), cleared.Value);
+        Assert.IsTrue(box.SleepIfEmpty());
+    }
+
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
     private static extern int WindowFlags(IntPtr handle, int index);
 
@@ -191,6 +275,8 @@ public sealed class EdgeFeedbackTests
         using var overlay = new EdgeOverlay();
         var desktop = SystemInformation.VirtualScreen;
         var cue = new EdgeCue(CueKind.Push, "Right", 32768, 74, 60, 0, 90);
+        overlay.Render(cue with { ApproachPx = 60, Percent = 0 }, EdgeLook.Default, 1, desktop);
+        Assert.IsTrue(overlay.Visible);
         overlay.Render(cue, EdgeLook.Default, 1, desktop);
         Assert.IsTrue(overlay.Visible);
         const int flags = 0x08000000 | 0x20 | 0x80 | 0x80000 | 8;

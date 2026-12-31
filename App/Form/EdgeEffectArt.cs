@@ -11,8 +11,23 @@ namespace MouseWithoutBorders;
 // threshold markers. Phase and the strength of the push decorate that reading.
 internal static class EdgeEffectArt
 {
+    // Grow towards the *start* of a push. Never fill a meter, even if
+    // the pointer spends a long time one pixel away from the edge.
+    internal static void DrawApproach(Graphics g, PointF anchor, string side, EdgeLook look, float proximity,
+        float phase, float alpha, float scale = 1f)
+    {
+        if (!float.IsFinite(proximity) || proximity <= 0) return;
+        float near = Math.Min(1f, proximity);
+        float ramp = near * near * (3f - 2f * near);
+        DrawCore(g, anchor, side, look, 0, 0, phase, alpha * ramp, scale * (.45f + .55f * ramp), true);
+    }
+
     internal static void Draw(Graphics g, PointF anchor, string side, EdgeLook look, float pressure,
-        float intensity, float phase, float alpha, float scale = 1f)
+        float intensity, float phase, float alpha, float scale = 1f) =>
+        DrawCore(g, anchor, side, look, pressure, intensity, phase, alpha, scale, false);
+
+    private static void DrawCore(Graphics g, PointF anchor, string side, EdgeLook look, float pressure,
+        float intensity, float phase, float alpha, float scale, bool approaching)
     {
         if (look == null || scale <= 0 || alpha <= 0 || look.Opacity <= 0 ||
             !float.IsFinite(pressure) || !float.IsFinite(intensity) || !float.IsFinite(phase) ||
@@ -48,11 +63,62 @@ internal static class EdgeEffectArt
             var tint = look.Color;
             var shine = Color.FromArgb(152 + tint.R * 103 / 255, 152 + tint.G * 103 / 255, 152 + tint.B * 103 / 255);
 
+            Color Ink(Color color, float amount) =>
+                Color.FromArgb((int)MathF.Round(255 * opacity * Math.Clamp(amount, 0f, 1f)), color);
+            void Mist(float x, float y, float rx, float ry, float amount, Color? highlight = null)
+            {
+                if (rx < .75f || ry < .75f) return;
+                var color = highlight ?? tint;
+                using var path = new GraphicsPath();
+                path.AddEllipse(x - rx, y - ry, rx * 2, ry * 2);
+                using var wash = new PathGradientBrush(path)
+                {
+                    CenterColor = Ink(color, amount),
+                    SurroundColors = [Color.FromArgb(0, color)],
+                };
+                g.FillPath(wash, path);
+            }
+
+            // Pure light. The envelope grows with earned pressure only.
+            // At contact, both paths draw the exact same zero-pressure frame.
+            float glowDepth = depth * (.34f + .66f * p), glowSpan = h * (.36f + .64f * p);
+            switch (look.Style)
+            {
+                case EdgeStyle.Mist:
+                    // Wide, diffuse wash in the chosen color.
+                    Mist(0, 0, glowDepth, glowSpan, light * .82f);
+                    Mist(0, 0, glowDepth * .72f, glowSpan * .84f, light * .32f);
+                    return;
+                case EdgeStyle.Bloom:
+                    // A bright, soft core just inside the screen.
+                    Mist(0, 0, glowDepth, glowSpan, light);
+                    Mist(glowDepth * .12f, 0, glowDepth * .66f, glowSpan * .88f, .88f);
+                    Mist(glowDepth * .12f, 0, glowDepth * .40f, glowSpan * .58f, light * .8f, shine);
+                    return;
+                case EdgeStyle.Beam:
+                    // A tapered plume reaching inward from the edge.
+                    Mist(0, 0, glowDepth * .32f, glowSpan, light * .78f);
+                    Mist(0, 0, glowDepth, glowSpan * .42f, light);
+                    Mist(0, 0, glowDepth * .82f, glowSpan * .24f, light * .62f, shine);
+                    return;
+                case EdgeStyle.Aura:
+                    // Two soft wings spreading along the edge.
+                    Mist(0, 0, glowDepth, glowSpan, light * .6f);
+                    Mist(0, -glowSpan * .46f, glowDepth * .64f, glowSpan * .54f, light);
+                    Mist(0, glowSpan * .46f, glowDepth * .64f, glowSpan * .54f, light);
+                    return;
+            }
+            if (approaching || look.Style == EdgeStyle.Glow)
+            {
+                // Share Glow's soft base with all non-glow approaches.
+                Mist(0, 0, glowDepth, glowSpan, light);
+                Mist(0, 0, depth * (.12f + .24f * p), h * (.14f + .86f * p), .48f + .35f * push);
+                if (approaching) return;
+            }
+
             // Reuse the two drawing tools even on particle and segment frames.
             using var pen = new Pen(shade) { StartCap = LineCap.Round, EndCap = LineCap.Round };
             using var brush = new SolidBrush(tint);
-            Color Ink(Color color, float amount) =>
-                Color.FromArgb((int)MathF.Round(255 * opacity * Math.Clamp(amount, 0f, 1f)), color);
             Pen Stroke(Color color, float amount, float size)
             {
                 pen.Color = Ink(color, amount);
@@ -63,18 +129,6 @@ internal static class EdgeEffectArt
             {
                 brush.Color = Ink(color, amount);
                 g.FillEllipse(brush, x - radius, y - radius, 2 * radius, 2 * radius);
-            }
-            void Mist(float x, float y, float rx, float ry, float amount)
-            {
-                if (rx < .75f || ry < .75f) return;
-                using var path = new GraphicsPath();
-                path.AddEllipse(x - rx, y - ry, rx * 2, ry * 2);
-                using var wash = new PathGradientBrush(path)
-                {
-                    CenterColor = Ink(tint, amount),
-                    SurroundColors = [Color.FromArgb(0, tint)],
-                };
-                g.FillPath(wash, path);
             }
             void Spine(float x, float reach, float size)
             {
@@ -88,9 +142,7 @@ internal static class EdgeEffectArt
             {
                 case EdgeStyle.Glow:
                 {
-                    // A broad bloom, a luminous seam, and two advancing tips.
-                    Mist(0, 0, depth * (.34f + .66f * p), h * (.36f + .64f * p), light);
-                    Mist(0, 0, depth * (.12f + .24f * p), h * (.14f + .86f * p), .48f + .35f * push);
+                    // A luminous seam and two advancing tips over the glow.
                     Spine(weight * .6f, extent, weight * 1.45f);
                     Dot(weight * .65f, extent, weight * .74f, Color.White, light);
                     Dot(weight * .65f, -extent, weight * .74f, Color.White, light);

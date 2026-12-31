@@ -76,7 +76,10 @@ internal sealed class EdgeOverlay : System.Windows.Forms.Form
             var center = new PointF(anchor.X - box.Left, anchor.Y - box.Top);
             // A completed switch recedes from full pressure on the new side.
             float fill = cue.Kind == CueKind.Arrival ? opacity : cue.Percent * .01f;
-            EdgeEffectArt.Draw(g, center, cue.Side, look, fill, energy, phase, opacity);
+            if (cue.ApproachPx > 0)
+                EdgeEffectArt.DrawApproach(g, center, cue.Side, look, 1f - cue.ApproachPx / (look.Approach + 1f), phase, opacity);
+            else
+                EdgeEffectArt.Draw(g, center, cue.Side, look, fill, energy, phase, opacity);
         }
         if (!Visible) Bounds = box;
         LayeredDragWindow.Update(Handle, box.Location, pixels);
@@ -103,13 +106,23 @@ internal sealed class EdgeDisplay : IDisposable
         form.Disposed += (_, _) => Dispose();
         clock.Tick += (_, _) => PaintNext();
         EdgeFeedback.Sink = Offer;
+        EdgeMotion.Observe = Observe;
     }
 
     // A single asynchronous wake-up per burst. No WinForms calls on the
     // hook or socket thread, and no periodic timer while the edge is idle.
     private void Offer(ID desktop, EdgeCue cue)
     {
-        if (!mailbox.Offer(desktop, cue)) return;
+        if (mailbox.Offer(desktop, cue)) Notify();
+    }
+
+    private void Observe(EdgeMotion sample)
+    {
+        if (mailbox.Observe(sample)) Notify();
+    }
+
+    private void Notify()
+    {
         var target = host;
         if (target == IntPtr.Zero || !MouseWithoutBorders.Class.NativeMethods.PostMessage(target, WakeMessage, IntPtr.Zero, IntPtr.Zero))
             mailbox.Reset();
@@ -137,6 +150,11 @@ internal sealed class EdgeDisplay : IDisposable
         }
     }
 
+    // A coalesced interior movement must not erase the start of a press,
+    // a double-tap retreat or a just-received arrival flash.
+    internal static bool MayPreview(EdgeCue? latest, EdgeLook look, long now) =>
+        latest is not { } active || active.ApproachPx != 0 || active.Alpha(look, now) == 0;
+
     private void PaintNext()
     {
         if (painting || host == IntPtr.Zero) return;
@@ -144,7 +162,7 @@ internal sealed class EdgeDisplay : IDisposable
         try
         {
             long now = EdgeLab.Now;
-            int count = mailbox.Drain(batch);
+            int count = mailbox.Drain(batch, out var motion);
             for (int i = 0; i < count; i++)
             {
                 var item = batch[i];
@@ -152,6 +170,8 @@ internal sealed class EdgeDisplay : IDisposable
                 else Forward(item, now);
             }
             var look = EdgeLook.Current;
+            if (motion is { } sample && MayPreview(latest, look, now))
+                latest = sample.Resolve(look, now);
             if (latest is { } cue && cue.Alpha(look, now) > 0 && now >= retry &&
                 !Common.RunOnLogonDesktop && !Common.RunOnScrSaverDesktop)
             {
@@ -163,7 +183,7 @@ internal sealed class EdgeDisplay : IDisposable
             if (overlay is { Visible: true }) overlay.Hide();
             // Keep one timer interval after forwarding too. Otherwise a
             // remote-only push could wake the window once per mouse report.
-            if (count == 0 && mailbox.SleepIfEmpty()) clock.Stop();
+            if (count == 0 && !motion.HasValue && mailbox.SleepIfEmpty()) clock.Stop();
         }
         catch (Exception)
         {
@@ -181,6 +201,7 @@ internal sealed class EdgeDisplay : IDisposable
     {
         host = IntPtr.Zero;
         if (EdgeFeedback.Sink == Offer) EdgeFeedback.Sink = null;
+        if (EdgeMotion.Observe == Observe) EdgeMotion.Observe = null;
         clock.Dispose();
         overlay?.Dispose();
         mailbox.Reset();

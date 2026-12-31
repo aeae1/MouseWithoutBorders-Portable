@@ -14,7 +14,7 @@ internal sealed class EdgeEffectsWindow : System.Windows.Forms.Form
 {
     private static readonly (string Name, Color Tint)[] Colors =
     [
-        ("Jade", EdgeLook.Default.Color), ("Sky", Color.FromArgb(43, 166, 255)),
+        ("Jade", Color.FromArgb(0, 205, 185)), ("Sky", Color.FromArgb(43, 166, 255)),
         ("Violet", Color.FromArgb(170, 119, 255)), ("Rose", Color.FromArgb(255, 82, 135)),
         ("Amber", Color.FromArgb(255, 169, 38)), ("Lime", Color.FromArgb(153, 222, 36)),
         ("White", Color.White),
@@ -26,6 +26,7 @@ internal sealed class EdgeEffectsWindow : System.Windows.Forms.Form
         ("Opacity", "%", 10, 100, "Higher values make the animation easier to see."),
         ("Speed", "%", 0, 200, "Animation speed. At zero, the effect still tracks your push."),
         ("Fade", "ms", 50, 1000, "How long the effect takes to fade away."),
+        ("Approach", "px", 0, 500, "Start glowing this far from an edge you can cross. Zero turns off the early glow. Only pushing at the edge counts toward a switch."),
     ];
 
     private static Color Accent => SystemInformation.HighContrast ? SystemColors.Highlight : Color.FromArgb(0, 118, 91);
@@ -52,6 +53,9 @@ internal sealed class EdgeEffectsWindow : System.Windows.Forms.Form
     private float phase, sampleAlpha = 1;
     private bool arriving;
     private const string Session = "Applies on this PC until MWB exits.";
+    // Reserve the first third of the scrubber for travel toward the edge.
+    // Contact is always zero and the rest still represents true pressure.
+    private const int Lead = 50;
 
     private sealed class Sample : Panel
     {
@@ -104,20 +108,20 @@ internal sealed class EdgeEffectsWindow : System.Windows.Forms.Form
         side.SelectedIndex = 0;
         side.SelectedIndexChanged += (_, _) => RefreshArt();
         light = Check("Light background", "Light", "Try the effect on a light desktop in the preview.", RefreshArt);
-        preview = Add(new Sample { AccessibleName = "Simulated edge pressure" }, "Preview",
-            "This is a sample push. On your desktop the percentage follows the actual progress toward a switch.");
+        preview = Add(new Sample { AccessibleName = "Simulated edge approach and pressure" }, "Preview",
+            "The preview shows distance until contact, then progress toward a switch. It never moves your pointer.");
         preview.Paint += DrawSample;
-        pressureLabel = Caption("Pressure");
+        pressureLabel = Caption("");
         pressure = Add(new TrackBar { Minimum = 0, Maximum = 100, Value = 65, AutoSize = false,
-            TickStyle = TickStyle.None, AccessibleName = "Preview pressure in percent" },
-            "Pressure", "Drag to simulate any push from first contact to 100%. This pauses Auto.");
+            TickStyle = TickStyle.None, AccessibleName = "Preview approach and push" },
+            "Pressure", "Drag from left to right to approach, touch the edge and push to 100%. Dragging pauses Auto.");
         pressure.ValueChanged += (_, _) =>
         {
-            if (ticking) return;
+            if (ticking || syncing) return;
             auto.Checked = false;
             RefreshArt();
         };
-        auto = Check("Auto", "Auto", "Loop a slow sample push so you can see each stage of a crossing.", () =>
+        auto = Check("Auto", "Auto", "Loop a slow approach and push so you can see each stage of a crossing.", () =>
         {
             start = Environment.TickCount64;
             arriving = false;
@@ -128,8 +132,14 @@ internal sealed class EdgeEffectsWindow : System.Windows.Forms.Form
         styleLabel = Caption("Animation", true);
         foreach (var style in Enum.GetValues<EdgeStyle>())
         {
+            string tip = style switch
+            {
+                EdgeStyle.Mist or EdgeStyle.Bloom or EdgeStyle.Beam or EdgeStyle.Aura =>
+                    $"{style} is a glow with no bar. It grows as you push.",
+                _ => $"Choose {style}. Drag the preview slider to compare how each style responds.",
+            };
             var tile = Add(new Swatch { Text = style.ToString(), AccessibleName = style.ToString() },
-                "Style" + style, "Choose " + style + ". Compare its progress by dragging the Pressure slider.");
+                "Style" + style, tip);
             styles[(int)style] = tile;
             tile.Draw = g => DrawTile(g, tile, style);
             tile.Click += (_, _) => Change(EdgeLook.Current with { Style = style });
@@ -175,11 +185,11 @@ internal sealed class EdgeEffectsWindow : System.Windows.Forms.Form
         pulse = Check("Accent stronger pushes", "Pulse",
             "Respond to how hard you push. Progress still follows your resistance setting. Default is on.",
             () => Change(EdgeLook.Current with { Pulse = pulse.Checked }));
-        exit = Check("Flash on exit", "Exit", "Finish the push with a brief effect when crossing. Default is on.",
+        exit = Check("Flash on exit", "Exit", "Finish the push with a brief effect when crossing. Default is off.",
             () => Change(EdgeLook.Current with { ShowExit = exit.Checked }));
         arrival = Check("Show on arrival", "Arrival", "Highlight the entry edge when the pointer reaches this PC. Default is on.",
             () => Change(EdgeLook.Current with { ShowArrival = arrival.Checked }));
-        info = Caption("At 100% the pointer can cross. Adjust resistance in Edge Lab.");
+        info = Caption("");
         info.ForeColor = Secondary;
         footer = Caption(Session);
         footer.ForeColor = Secondary;
@@ -192,7 +202,7 @@ internal sealed class EdgeEffectsWindow : System.Windows.Forms.Form
         VisibleChanged += (_, _) => UpdateClock();
         Resize += (_, _) => UpdateClock();
         UpdateFonts();
-        ClientSize = new Size(U(864), U(586));
+        ClientSize = new Size(U(864), U(610));
         MinimumSize = new Size(530, 384);
         Change(EdgeLook.Current);
         body.ResumeLayout(false);
@@ -233,7 +243,7 @@ internal sealed class EdgeEffectsWindow : System.Windows.Forms.Form
     }
 
     private static string Hex(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
-    private static int[] Values(EdgeLook look) => [look.Length, look.Depth, look.Opacity, look.Speed, look.Fade];
+    private static int[] Values(EdgeLook look) => [look.Length, look.Depth, look.Opacity, look.Speed, look.Fade, look.Approach];
 
     private void Tune(int slot, int value)
     {
@@ -245,7 +255,8 @@ internal sealed class EdgeEffectsWindow : System.Windows.Forms.Form
             1 => look with { Depth = value },
             2 => look with { Opacity = value },
             3 => look with { Speed = value },
-            _ => look with { Fade = value },
+            4 => look with { Fade = value },
+            _ => look with { Approach = value },
         });
     }
 
@@ -259,6 +270,10 @@ internal sealed class EdgeEffectsWindow : System.Windows.Forms.Form
             pulse.Checked = look.Pulse;
             exit.Checked = look.ShowExit;
             arrival.Checked = look.ShowArrival;
+            pressure.Minimum = look.Approach > 0 ? -Lead : 0;
+            pressureLabel.Text = look.Approach > 0 ? "Approach → Push" : "Pressure";
+            info.Text = look.Approach > 0 ? "The glow starts before contact. Push to 100% to cross." :
+                "Early glow is off. Raise Approach to see it before contact.";
             int[] values = Values(look);
             for (int i = 0; i < values.Length; i++)
             {
@@ -293,7 +308,7 @@ internal sealed class EdgeEffectsWindow : System.Windows.Forms.Form
         {
             System.Windows.Forms.Clipboard.SetText($"MWB Edge Lab · {l.Style} {Hex(l.Color)} · enabled {l.Enabled}\r\n" +
                 $"Length {l.Length} px · Depth {l.Depth} px · Opacity {l.Opacity}% · Speed {l.Speed}% · Fade {l.Fade} ms\r\n" +
-                $"Push accent {l.Pulse} · Exit {l.ShowExit} · Arrival {l.ShowArrival}");
+                $"Approach {l.Approach} px · Push accent {l.Pulse} · Exit {l.ShowExit} · Arrival {l.ShowArrival}");
             footer.Text = "Animation settings copied.";
         }
         catch (System.Runtime.InteropServices.ExternalException) { footer.Text = "Clipboard busy. Try again."; }
@@ -324,17 +339,26 @@ internal sealed class EdgeEffectsWindow : System.Windows.Forms.Form
         if (auto.Checked)
         {
             // A slowed-down demonstration, independent of the live input path.
-            const int push = 2400;
-            int duration = push + (l.ShowExit ? l.Fade : 0) + (l.ShowArrival ? l.Fade : 0);
-            int position = (int)((elapsed + push * 6 / 10) % duration);
-            int after = position - push;
-            arriving = l.ShowArrival && after >= (l.ShowExit ? l.Fade : 0);
-            sampleAlpha = after < 0 ? 1 : 1 - after % l.Fade / (float)l.Fade;
+            var frame = PreviewAt(l, elapsed);
+            arriving = frame.Arriving;
+            sampleAlpha = frame.Alpha;
             ticking = true;
-            try { pressure.Value = Math.Min(100, position * 100 / push); }
+            try { pressure.Value = frame.Value; }
             finally { ticking = false; }
         }
         RefreshArt();
+    }
+
+    internal static (int Value, bool Arriving, float Alpha) PreviewAt(EdgeLook look, long elapsed)
+    {
+        const int push = 2400, step = push / 100;
+        int approach = look.Approach > 0 ? Lead * step : 0;
+        int exit = look.ShowExit ? look.Fade : 0;
+        int duration = approach + push + exit + (look.ShowArrival ? look.Fade : 0);
+        int position = (int)(elapsed % duration);
+        int after = position - approach - push;
+        if (after < 0) return (position / step - approach / step, false, 1f);
+        return (100, after >= exit, 1f - after % look.Fade / (float)look.Fade);
     }
 
     private void RefreshArt()
@@ -367,7 +391,7 @@ internal sealed class EdgeEffectsWindow : System.Windows.Forms.Form
 
     private void DrawTile(Graphics g, Swatch tile, EdgeStyle style)
     {
-        int b = U(3), w = tile.Width, h = tile.Height, caption = Font.Height + U(9);
+        int b = U(3), w = tile.Width, h = tile.Height, caption = Font.Height + U(6);
         var area = new Rectangle(b, b, w - 2 * b, h - caption - b);
         if (area.Width < 5 || area.Height < 5) return;
         using var border = new SolidBrush(tile.Selected ? Accent : Rule);
@@ -380,8 +404,10 @@ internal sealed class EdgeEffectsWindow : System.Windows.Forms.Form
         float scale = Math.Min((area.Width - 2) / 180f, (area.Height - 2) / 68f);
         var state = g.Save();
         g.SetClip(area);
+        // During approach the main preview shows the early glow. Keep all
+        // styles recognizable in the gallery even before contact.
         EdgeEffectArt.Draw(g, new PointF(w / 2f, area.Bottom - 1), "Bottom", look,
-            pressure.Value * .01f, Intensity, phase, 1, scale);
+            pressure.Value < 0 ? .65f : pressure.Value * .01f, Intensity, phase, 1, scale);
         g.Restore(state);
         Center(g, tile.Text, tile.Selected ? heading : Font,
             tile.Selected ? SystemColors.HighlightText : Ink, new Rectangle(1, area.Bottom, w - 2, caption));
@@ -418,13 +444,26 @@ internal sealed class EdgeEffectsWindow : System.Windows.Forms.Form
         // Fit the longest effects without cutting off their progress markers.
         float scale = Math.Min(Font.Height / 16f, ((vertical ? h : w) - 4f) / look.Length);
         scale = Math.Min(scale, (vertical ? w : h) / 250f);
-        float fill = arriving ? sampleAlpha : pressure.Value * .01f;
-        EdgeEffectArt.Draw(g, anchor, edge, look, fill, Intensity, phase, sampleAlpha, scale);
+        bool approaching = pressure.Value < 0;
+        if (approaching)
+            EdgeEffectArt.DrawApproach(g, anchor, edge, look, 1f + pressure.Value / (float)Lead, phase, sampleAlpha, scale);
+        else
+        {
+            float fill = arriving ? sampleAlpha : pressure.Value * .01f;
+            EdgeEffectArt.Draw(g, anchor, edge, look, fill, fill == 0 ? 0 : Intensity, phase, sampleAlpha, scale);
+        }
 
         int center = h / 2;
         if (!vertical) center += (int)((edge == "Top" ? 1 : -1) * h * .14f);
         string stage = arriving ? "Arrival" : pressure.Value == 100 ? "Ready to cross" : "Push " + edge.ToLowerInvariant();
-        Center(g, $"{pressure.Value}%", display, ink, new Rectangle(0, center - display.Height / 2 - Font.Height / 2, w, display.Height));
+        string reading = $"{pressure.Value}%";
+        if (approaching)
+        {
+            int distance = Math.Max(1, (int)Math.Round(-pressure.Value * look.Approach / (float)Lead));
+            reading = $"{distance} px";
+            stage = $"To the {edge.ToLowerInvariant()} edge";
+        }
+        Center(g, reading, display, ink, new Rectangle(0, center - display.Height / 2 - Font.Height / 2, w, display.Height));
         Center(g, stage, heading, ink, new Rectangle(0, center + display.Height / 2 - Font.Height / 2, w, Font.Height + 2));
     }
 
@@ -496,16 +535,17 @@ internal sealed class EdgeEffectsWindow : System.Windows.Forms.Form
 
         y += row + gap;
         int available = bottom - y;
-        int hero = available * 45 / 100;
+        int hero = Math.Clamp(available - U(302), available * 33 / 100, available * 42 / 100);
         preview.SetBounds(left, y, first, hero);
         int next = y + hero + gap;
-        pressureLabel.SetBounds(left, next, U(70), row);
+        pressureLabel.SetBounds(left, next, U(119), row);
         auto.SetBounds(left + first - U(65), next, U(65), row);
         pressure.SetBounds(pressureLabel.Right, next, auto.Left - gap - pressureLabel.Right, row);
         styleLabel.SetBounds(left, next + row + gap, first, row);
 
         next = styleLabel.Bottom + U(3);
-        int tileH = (bottom - next - gap) / 2;
+        int rows = (styles.Length + 3) / 4;
+        int tileH = (bottom - next - (rows - 1) * gap) / rows;
         for (int i = 0; i < styles.Length; i++)
         {
             int a = left + (first + gap) * (i % 4) / 4, b = left + (first + gap) * (i % 4 + 1) / 4;
@@ -524,14 +564,16 @@ internal sealed class EdgeEffectsWindow : System.Windows.Forms.Form
         y += swatch + gap;
         tuningLabel.SetBounds(col2, y, second, row);
         y += row;
-        int last = bottom - U(42);
+        int last = bottom - U(38);
         int toggleH = Math.Max(U(23), Math.Min(U(31), available / 15));
         int eventY = last - toggleH * 3 - row;
         int step = (eventY - y) / Ranges.Length;
+        int label = Math.Max(U(73), TextRenderer.MeasureText("Approach", Font).Width + U(3));
+        int unit = Math.Max(U(33), TextRenderer.MeasureText("ms", Font).Width + U(5));
+        int num = U(66);
         for (int i = 0; i < Ranges.Length; i++)
         {
             int top = y + i * step;
-            int label = U(64), unit = U(25), num = U(66);
             int nh = numbers[i].PreferredHeight;
             int rh = Math.Min(step, row);
             captions[i].SetBounds(col2, top, label, step);

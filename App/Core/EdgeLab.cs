@@ -16,7 +16,7 @@ internal sealed record EdgeProfile(EdgeMode Mode, int Pixels, int DurationMs, in
         EdgeMode.Twin => new(mode, 120, 150, 300),
         EdgeMode.Light => new(mode, 16, 60, 90),
         EdgeMode.Firm => new(mode, 32, 120, 90),
-        EdgeMode.Heavy => new(mode, 1250, 63, 58),
+        EdgeMode.Heavy => new(mode, 1510, 10, 58),
         EdgeMode.DoubleTap => new(mode, 12, 300, 0),
         EdgeMode.Wall => new(mode, 80, 1000, 150),
         EdgeMode.Sky => new(mode, 80, 180, 300),
