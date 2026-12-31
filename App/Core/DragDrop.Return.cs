@@ -36,6 +36,30 @@ internal static partial class DragDrop
         }
     }
 
+    internal static void SourceDisconnected(LiteHub owner, ID peer)
+    {
+        lock (cancelSync)
+        {
+            // A reconnect or hub replacement can win the race with Detach.
+            // During shutdown the old hub drains after Common.Sk is cleared.
+            if (peer is ID.NONE or ID.ALL ||
+                (Common.Sk?.Hub is { } current && !ReferenceEquals(current, owner)) ||
+                owner.Connected(peer)) return;
+
+            if (pendingReturn?.Source == peer) pendingReturn = null;
+            if (!IsDropping || incomingFileSource != peer) return;
+
+            // Retire this preview only. A late release must not fetch the old
+            // offer, and a network event must never synthesize a local click.
+            RememberCancelledDrag(peer, incomingFiles);
+            incomingFiles = 0;
+            incomingFileSource = ID.NONE;
+            returningHere = IsDropping = false;
+            if (!IsDragging && MachineStuff.dropMachineID == Common.MachineID) MachineStuff.dropMachineID = ID.NONE;
+            if (Clipboard.LastIDWithClipboardData == peer) Clipboard.LastIDWithClipboardData = ID.NONE;
+        }
+    }
+
     // Serialize both orders of the race. Either the offer arms the preview
     // and the physical release finishes it, or the offer consumes the saved
     // release directly. Never redraw, move the cursor or synthesize a click.
@@ -69,6 +93,7 @@ internal static partial class DragDrop
             }
             dragCancelledUntilPress = false;
             returningHere = tagged;
+            PreviewStartedAt = System.Diagnostics.Stopwatch.GetTimestamp();
             incomingFiles = offer;
             incomingFileSource = packet.Src;
             MachineStuff.dropMachineID = Common.MachineID;

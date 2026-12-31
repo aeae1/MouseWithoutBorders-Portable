@@ -63,6 +63,8 @@ internal static class DiagnosticLog
             $"resistance={EdgeLab.PresetNames[edges.Level]}, glow={edges.Glow}, color=#{edges.Rgb:X6}");
         if (Common.MainForm is { IsDisposed: false } main)
             report.AppendLine($"Edge glow: {main.GlowStatus}");
+        if (DragDrop.LastCaptureMs >= 0) report.AppendLine($"Last Explorer drag probe: {DragDrop.LastCaptureMs} ms");
+        report.AppendLine($"Drag preview: {TransferDragVisual.Diagnostics}");
         report.AppendLine(Helper.GetMiniLog(optionControls));
         report.AppendLine();
         AppendNetwork(report, Common.Sk?.Hub.Active ?? Array.Empty<LiteLink>(), ConnectionActivity.Current.Snapshot(),
@@ -110,7 +112,7 @@ internal static class DiagnosticLog
                 : "UDP probe loss unavailable";
             report.AppendLine($"  {loss}    UDP moves {link.UdpSent:N0} sent, {link.UdpReceived:N0} received");
             var peer = link.Received;
-            report.AppendLine($"  TCP drag receive    {Interlocked.Read(ref peer.DragCombined):N0} moves combined    Peak delivery {peer.DragDelivery.Read(tick)} ms (60 s)");
+            report.AppendLine($"  TCP drag receive    {Interlocked.Read(ref peer.DragCombined):N0} moves combined    Peak delivery (TCP/UDP) {peer.DragDelivery.Read(tick)} ms (60 s)");
             string sent = FrmMatrix.LastMovement(Interlocked.Read(ref peer.LastMotionSent), tick);
             string received = FrmMatrix.LastMovement(Interlocked.Read(ref peer.LastMotionReceived), tick);
             report.AppendLine($"  Last move sent {sent}    Received {received}    TCP fallbacks {link.Fallbacks:N0}");

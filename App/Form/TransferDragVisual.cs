@@ -17,67 +17,166 @@ internal sealed class TransferDragVisual : System.Windows.Forms.Form
     private static TransferDragVisual current;
     private readonly TransferIconCache icons = new(highResolution: true);
     private TransferPreviewItem[] items = Array.Empty<TransferPreviewItem>();
+    private (ID Source, int Offer)? identity;
+    private int count;
     private string caption = "files";
-    private bool drawing;
-    private bool renderFailed;
+    private bool drawing, renderFailed, dirty = true;
+    private int refreshPending;
+    private Rectangle monitor;
+    private int dpi = 96;
+    private Point lastCursor, origin;
+    private long started, firstMs, metadataMs = -1, slowestMove, slowestRender;
+    private int frames, moves;
+    private static long Now => System.Diagnostics.Stopwatch.GetTimestamp();
+    private static double Ms(long ticks) => ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+
+    internal static string Diagnostics => current is { } view
+        ? $"visible={view.Visible}, dpi={view.dpi}, first UI callback={view.firstMs} ms, metadata ms={view.metadataMs}, " +
+          $"moves={view.moves}, slowest move={Ms(view.slowestMove):0.0} ms, " +
+          $"renders={view.frames}, slowest render={Ms(view.slowestRender):0.0} ms"
+        : "No incoming drag yet";
+
     internal TransferDragVisual()
     {
         FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
-        // WinForms forces FocusActiveControl when its TopMost property is true,
-        // even with ShowWithoutActivation. Use the native topmost style instead.
+        // Never set Form.TopMost, which may activate the drop target.
         AutoScaleMode = AutoScaleMode.None;
-        // Do not set Opacity or TransparencyKey: they conflict with per-pixel alpha.
-        ClientSize = new Size(180, 122);
+        ClientSize = DragPreviewRendering.SizeAt(96);
         icons.Changed += IconLoaded;
-        DpiChanged += (_, _) => PaintLayer();
+        DpiChanged += (_, _) => { monitor = Rectangle.Empty; dirty = true; };
     }
     protected override bool ShowWithoutActivation => true;
     protected override CreateParams CreateParams
     { get { var p = base.CreateParams; p.ExStyle |= 0x08000000 | 0x20 | 0x80 | 0x80000 | 0x8; return p; } }
+
+    private static TransferDragVisual ForOffer((ID Source, int Offer) key)
+    {
+        current ??= new TransferDragVisual();
+        if (current.identity != key)
+        {
+            current.ClearSelection();
+            current.identity = key;
+            current.started = MouseWithoutBorders.Core.DragDrop.PreviewStartedAt;
+            if (current.started == 0) current.started = Now;
+            current.firstMs = (long)Ms(Now - current.started);
+            current.metadataMs = -1;
+            current.frames = current.moves = 0;
+            current.slowestRender = current.slowestMove = 0;
+        }
+        return current;
+    }
+
     internal static void MoveImage()
     {
-        if (!MouseWithoutBorders.Core.DragDrop.IsDropping) { HideImage(); return; }
-        current ??= new TransferDragVisual();
-        current.ShowAt(Cursor.Position);
+        if (MouseWithoutBorders.Core.DragDrop.CurrentPreview is not { } key) { HideImage(); return; }
+        ForOffer(key).ShowAt(Cursor.Position);
     }
+
+    // Keep the frame inside the active monitor. Flip on a constrained axis
+    // before clamping. Even over a taskbar the pointer still owns the drop.
+    internal static Point Place(Rectangle bounds, Point cursor, Size size, int dpi)
+    {
+        int Axis(int position, int start, int length, int extent, int offset)
+        {
+            int gap = (int)Math.Ceiling(offset * dpi / 96.0);
+            int far = start + length - extent;
+            int value = position + gap <= far ? position + gap : position - gap - extent;
+            return Math.Clamp(value, start, Math.Max(start, far));
+        }
+        return new(Axis(cursor.X, bounds.X, bounds.Width, size.Width, 14),
+                   Axis(cursor.Y, bounds.Y, bounds.Height, size.Height, 18));
+    }
+
     internal void ShowAt(Point cursor)
     {
-        if (renderFailed) return;
-        float scale = DeviceDpi / 96f;
-        Location = new Point(cursor.X + (int)(14 * scale), cursor.Y + (int)(18 * scale));
-        if (!Visible) { PaintLayer(); if (!renderFailed) Show(); }
+        if (renderFailed || IsDisposed) return;
+        if (Visible && !dirty && lastCursor == cursor && monitor.Contains(cursor)) return;
+        long before = Now;
+        lastCursor = cursor;
+        if (!monitor.Contains(cursor))
+        {
+            monitor = Screen.FromPoint(cursor).Bounds;
+            int next = PreviewMonitor.Dpi(cursor, DeviceDpi);
+            dirty |= dpi != next;
+            dpi = next;
+        }
+        var destination = Place(monitor, cursor, DragPreviewRendering.SizeAt(dpi), dpi);
+        if (origin != destination || !Visible)
+        {
+            origin = destination;
+            Location = origin;
+            moves++;
+            slowestMove = Math.Max(slowestMove, Now - before);
+        }
+        if (dirty || !Visible) PaintLayer();
+        if (!Visible && !renderFailed) Show();
     }
+
+    private void ClearSelection()
+    {
+        items = Array.Empty<TransferPreviewItem>();
+        caption = "files"; count = 0; identity = null;
+        renderFailed = false; dirty = true; monitor = Rectangle.Empty;
+    }
+
     internal static void HideImage()
     {
-        if (current == null) return;
-        current.Hide(); current.items = Array.Empty<TransferPreviewItem>(); current.caption = "files";
-        current.renderFailed = false;
+        if (current == null || MouseWithoutBorders.Core.DragDrop.IsDropping) return;
+        if (current.Visible) current.Hide();
+        if (current.identity != null) current.ClearSelection();
     }
-    internal static void SetFiles(TransferPreviewItem[] selection)
+
+    internal static void Shutdown()
     {
-        if (!MouseWithoutBorders.Core.DragDrop.IsDropping || selection == null || selection.Length == 0) return;
-        if (selection.Length > QueuedFileTransfer.MaxFiles || selection.Any(p => p == null || !TransferJournal.ValidName(p.Name))) return;
-        current ??= new TransferDragVisual();
-        current.items = DragPreviewSelection.Representatives(selection);
-        current.caption = selection.Length == 1 ? selection[0].Name : selection.Length + " items";
-        current.PaintLayer();
+        current?.Dispose();
+        current = null;
     }
+
+    internal static void SetFiles(ID source, int offer, TransferPreviewItem[] selection)
+    {
+        if (MouseWithoutBorders.Core.DragDrop.CurrentPreview != (source, offer) || selection == null || selection.Length == 0) return;
+        if (selection.Length > QueuedFileTransfer.MaxFiles || selection.Any(p => p == null || !TransferJournal.ValidName(p.Name))) return;
+        var view = ForOffer((source, offer));
+        view.metadataMs = (long)Ms(Now - view.started);
+        view.items = DragPreviewSelection.Representatives(selection);
+        view.count = selection.Length;
+        view.caption = view.count == 1 ? selection[0].Name : view.count + " items";
+        view.dirty = true;
+        if (view.Visible) view.PaintLayer();
+    }
+
     private void IconLoaded()
     {
-        if (IsDisposed || !IsHandleCreated) return;
-        try { BeginInvoke(new Action(() => { if (!IsDisposed && Visible) PaintLayer(); })); }
-        catch (InvalidOperationException) { }
+        // Several Windows associations may finish together. Redraw once
+        // with the current selection, never the one from the old request.
+        if (IsDisposed || !IsHandleCreated || System.Threading.Interlocked.Exchange(ref refreshPending, 1) != 0) return;
+        try
+        {
+            BeginInvoke(new Action(() =>
+            {
+                System.Threading.Volatile.Write(ref refreshPending, 0);
+                if (!IsDisposed && Visible && identity != null && identity == MouseWithoutBorders.Core.DragDrop.CurrentPreview)
+                    PaintLayer();
+            }));
+        }
+        catch (InvalidOperationException) { System.Threading.Volatile.Write(ref refreshPending, 0); }
     }
+
     private void PaintLayer()
     {
         if (drawing || IsDisposed || renderFailed) return;
         drawing = true;
+        long before = Now;
         try
         {
+            dirty = false;
+            var handle = Handle; // Subscribe to shell completions before the first request.
             var artwork = items.Length == 0 ? new[] { icons.Get("", false) } : items.Select(p => icons.Get(p.Name, p.IsDirectory)).ToArray();
-            using var bitmap = DragPreviewRendering.Draw(artwork, caption, DeviceDpi);
-            LayeredDragWindow.Update(Handle, Location, bitmap);
+            using var bitmap = DragPreviewRendering.Draw(artwork, caption, count, dpi);
+            LayeredDragWindow.Update(handle, origin, bitmap);
+            frames++;
+            slowestRender = Math.Max(slowestRender, Now - before);
         }
         catch (Exception error)
         {

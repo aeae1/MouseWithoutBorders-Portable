@@ -977,14 +977,16 @@ internal static partial class DurableTransfers
             || (sending && Common.RunWithNoAdminRight && Setting.Values.OneWayClipboardMode)) throw new OperationCanceledException("File sharing is disabled.");
     }
 
-    internal static void Preview(string peer, int offer)
+    internal static void Preview(string peer, ID source, int offer)
     {
         _ = Task.Run(() =>
         {
             try
             {
                 var reply = Request(peer, new TransferMessage { Op = "Preview", Offer = offer });
-                Common.DoSomethingInUIThread(() => { if (DragDrop.IsIncomingOffer(offer)) TransferDragVisual.SetFiles(reply.PreviewItems ?? (reply.Names ?? Array.Empty<string>()).Select(name => new TransferPreviewItem { Name = name }).ToArray()); });
+                var items = reply.PreviewItems ?? (reply.Names ?? Array.Empty<string>())
+                    .Select(name => new TransferPreviewItem { Name = name }).ToArray();
+                Common.DoSomethingInUIThread(() => TransferDragVisual.SetFiles(source, offer, items));
             }
             catch (Exception error) { Logger.LogDebug("Drag preview unavailable: " + error.Message); }
         });

@@ -308,9 +308,10 @@ internal sealed class LiteLink
         if (InputQueue.Move(packet)) Interlocked.Exchange(ref Received.LastMotionReceived, -now);
         bool drag = Received.Held.LeftOnly && TcpDragReader.AbsoluteMove(packet);
         if (drag) Received.LastDragPosition = packet.Md;
-        double start = drag ? ProbeHistory.Clock : 0;
+        bool measure = drag || (DragDrop.IsDropping && TcpDragReader.AbsoluteMove(packet));
+        double start = measure ? ProbeHistory.Clock : 0;
         deliver(packet, tcp);
-        if (drag)
+        if (measure)
             Received.DragDelivery.Record(Environment.TickCount64, (int)Math.Round(ProbeHistory.Clock - start));
         if (followed && Alive) DeliverMotion(position);
     }
@@ -332,7 +333,11 @@ internal sealed class LiteLink
         Interlocked.Increment(ref Received.UdpReceived);
         Interlocked.Exchange(ref Received.LastMotionReceived, Environment.TickCount64);
         LinkMetrics.Input(PackageType.Mouse);
+        bool measure = DragDrop.IsDropping;
+        double start = measure ? ProbeHistory.Clock : 0;
         Receiver.Deliver(new DATA { Type = PackageType.Mouse, Des = Common.MachineID, Src = Peer, Md = point }, tcp);
+        if (measure)
+            Received.DragDelivery.Record(Environment.TickCount64, (int)Math.Round(ProbeHistory.Clock - start));
     }
 
     private void Run()

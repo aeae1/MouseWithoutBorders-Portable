@@ -10,6 +10,23 @@ namespace MouseWithoutBorders.UnitTests.Core;
 public sealed class TrayHoverTests
 {
     [TestMethod]
+    public void StartupAndLateExplorerEventsCannotArmOverTheDesktop()
+    {
+        foreach (string host in new[] { "Progman", "WorkerW", "CabinetWClass", "", "Other" })
+            Assert.IsFalse(TrayHover.IsTrayHost(host));
+        foreach (string host in new[] { "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "NotifyIconOverflowWindow", "TopLevelWindowForOverflowXamlIsland" })
+            Assert.IsTrue(TrayHover.IsTrayHost(host));
+        var p = new Point(-100, -800);
+        uint pos = unchecked((uint)((p.Y << 16) | (p.X & 0xffff)));
+        Assert.IsTrue(TrayHover.FreshMove(p, pos, int.MaxValue - 3, int.MinValue + 2));
+        Assert.IsFalse(TrayHover.FreshMove(p, pos, 100, 1100));
+        Assert.IsFalse(TrayHover.FreshMove(new Point(630, 370), pos, 1, 2));
+        Assert.AreEqual(192, TrayHover.CardDpi(new Size(1280, 720), 192));
+        Assert.AreEqual(144, TrayHover.CardDpi(new Size(2560, 1530), 144));
+        Assert.AreEqual(96, TrayHover.CardDpi(new Size(1920, 1040), 96));
+    }
+
+    [TestMethod]
     public void OnlyDeliberateHoversShowAndLeavingClickingOrClosingTheTrayDisarms()
     {
         using var hover = new TrayHover();

@@ -21,6 +21,9 @@ internal static partial class DragDrop
     // a queued notification; it never waits for a peer or disk I/O.
     internal static bool HandleCancelMouse(int message, Action<DATA> notify = null, Action hide = null)
     {
+        // Movement never starts or consumes a cancellation. Do not let a
+        // slow cancellation callback stall the mouse hook or receiver.
+        if (message == WM.WM_MOUSEMOVE) return false;
         lock (cancelSync)
         {
             if (message == WM.WM_LBUTTONDOWN)

@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows.Forms;
 
 namespace MouseWithoutBorders;
@@ -13,7 +14,10 @@ namespace MouseWithoutBorders;
 internal sealed class TrayHover : IDisposable
 {
     [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Point point);
-    [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr window, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, StringBuilder name, int capacity);
+    [DllImport("user32.dll")] private static extern uint GetMessagePos();
+    [DllImport("user32.dll")] private static extern int GetMessageTime();
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] private static extern IntPtr GetShellWindow();
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint process);
@@ -28,17 +32,37 @@ internal sealed class TrayHover : IDisposable
     private int dpi;
     internal bool Armed => surface != IntPtr.Zero;
 
+    internal static bool IsTrayHost(string name) => name is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd"
+        or "NotifyIconOverflowWindow" or "TopLevelWindowForOverflowXamlIsland";
+
+    internal static bool FreshMove(Point point, uint packed, int sent, int now) =>
+        unchecked((uint)(now - sent)) < 300 &&
+        Math.Abs((int)unchecked((short)(point.X - (int)packed))) <= 4 &&
+        Math.Abs((int)unchecked((short)(point.Y - (int)(packed >> 16)))) <= 4;
+
+    private static bool TrayWindow(IntPtr window)
+    {
+        if (window == IntPtr.Zero) return false;
+        var name = new StringBuilder(96);
+        GetClassName(GetAncestor(window, 2), name, name.Capacity);
+        if (!IsTrayHost(name.ToString())) return false;
+        GetWindowThreadProcessId(GetShellWindow(), out uint explorer);
+        GetWindowThreadProcessId(window, out uint process);
+        return explorer != 0 && process == explorer;
+    }
+
     internal void Move()
     {
         if (Control.MouseButtons != MouseButtons.None) { Dismiss(); return; }
         var point = Cursor.Position;
         var window = WindowFromPoint(point);
-        // A delayed mouse message can outlive the overflow panel itself.
-        if (surface != window)
+        // Explorer owns the desktop and ordinary folder windows too. A
+        // delayed callback during startup must never arm over either one.
+        if ((surface != window && !TrayWindow(window)) ||
+            !FreshMove(point, GetMessagePos(), GetMessageTime(), Environment.TickCount))
         {
-            GetWindowThreadProcessId(GetShellWindow(), out uint explorer);
-            GetWindowThreadProcessId(window, out uint process);
-            if (explorer == 0 || process != explorer) { Dismiss(); return; }
+            if (window != surface) Dismiss();
+            return;
         }
         Observe(window, point, Environment.TickCount64);
     }
@@ -76,10 +100,7 @@ internal sealed class TrayHover : IDisposable
     internal void Present(TrayDesk next, TransferActivitySnapshot transfer, bool night)
     {
         var area = Screen.FromPoint(last).WorkingArea;
-        int scale = (int)GetDpiForWindow(surface);
-        if (scale == 0) scale = 96;
-        // Leave space for the entire four-PC card on small, scaled desktops.
-        scale = Math.Min(scale, Math.Max(72, Math.Min(area.Width * 96 / 368, area.Height * 96 / 400)));
+        int scale = CardDpi(area.Size, PreviewMonitor.Dpi(last, 96));
         if (popup != null && !popup.IsDisposed && popup.Visible && night == dark && dpi == scale &&
             desk.TwoRows == next.TwoRows && desk.Local == next.Local &&
             desk.Slots.SequenceEqual(next.Slots) && desk.Online.SequenceEqual(next.Online) &&
@@ -94,6 +115,10 @@ internal sealed class TrayHover : IDisposable
         dark = night;
         dpi = scale;
     }
+
+    // Native pixels whenever the largest card fits (343 logical pixels plus margins).
+    internal static int CardDpi(Size area, int dpi) =>
+        Math.Min(dpi, Math.Max(72, Math.Min(area.Width * 96 / 368, area.Height * 96 / 359)));
 
     internal static Point Place(Rectangle area, Point cursor, Size size, int dpi)
     {
@@ -158,7 +183,12 @@ internal sealed class TrayPopup : System.Windows.Forms.Form
         var old = frame;
         frame = next;
         old?.Dispose();
-        Bounds = new Rectangle(origin, next.Size);
+        var target = new Rectangle(origin, next.Size);
+        Bounds = target;
+        // WM_DPICHANGED may suggest a scaled rectangle during handle creation.
+        // The frame is already rendered in the destination monitor's pixels.
+        _ = Handle;
+        if (Bounds != target) Bounds = target;
         if (reshape)
         {
             using var path = new GraphicsPath();

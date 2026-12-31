@@ -44,14 +44,20 @@ internal sealed class TransferIconCache : IDisposable
 {
     private readonly object sync = new();
     private readonly Dictionary<string, Image> images = new(StringComparer.OrdinalIgnoreCase);
-    private readonly BlockingCollection<string> pending = new(128);
+    private const int Capacity = 128;
+    private readonly BlockingCollection<string> pending = new(Capacity);
+    private readonly HashSet<string> loading = new(StringComparer.OrdinalIgnoreCase);
+    private readonly LinkedList<string> previewTypes = new();
     private readonly Image file = Fallback(false), folder = Fallback(true);
-    private bool disposed;
-    private readonly bool highResolution;
+    private bool disposed, stopped;
+    private readonly Func<string, bool, Image> previewLoader;
     internal event Action Changed;
     internal TransferIconCache(bool highResolution = false)
+        : this(highResolution ? DragPreviewIcons.Load : null) { }
+
+    internal TransferIconCache(Func<string, bool, Image> previewLoader)
     {
-        this.highResolution = highResolution;
+        this.previewLoader = previewLoader;
         var worker = new Thread(Load) { IsBackground = true, Name = "MWB file type icons" };
         worker.SetApartmentState(ApartmentState.STA); worker.Start();
     }
@@ -62,9 +68,39 @@ internal sealed class TransferIconCache : IDisposable
         lock (sync)
         {
             if (disposed) return null;
-            if (images.TryGetValue(extension, out var image)) return image ?? (directory ? folder : file);
-            if (images.Count < 128) { images.Add(extension, null); pending.TryAdd(extension); }
-            return directory ? folder : file;
+            var emergency = directory ? folder : file;
+            bool preview = previewLoader != null;
+            if (preview && extension[0] == '.') extension = extension.ToUpperInvariant();
+            if (images.TryGetValue(extension, out var image))
+            {
+                if (preview && previewTypes.Remove(extension)) previewTypes.AddLast(extension);
+                return image ?? emergency;
+            }
+            if (stopped) return emergency;
+            if (!loading.Contains(extension))
+            {
+                // Only the drag preview borrows icons for one synchronous UI draw.
+                // Keep the three most recently requested images safe within that
+                // draw, plus the two generic types. Transfer rows retain images.
+                if (preview && images.Count + loading.Count >= Capacity && previewTypes.Count > 3)
+                {
+                    string oldest = previewTypes.First.Value;
+                    if (images.Remove(oldest, out var old))
+                    {
+                        previewTypes.RemoveFirst();
+                        old?.Dispose();
+                    }
+                }
+                if (images.Count + loading.Count < Capacity && pending.TryAdd(extension))
+                {
+                    loading.Add(extension);
+                    if (preview && extension[0] == '.') previewTypes.AddLast(extension);
+                }
+            }
+            if (!preview) return emergency;
+            // Avoid flashing a hand-drawn folder before the native one arrives.
+            // The renderer can show the count and caption immediately.
+            return !directory && images.TryGetValue("file", out var generic) ? generic : null;
         }
     }
     private void Load()
@@ -75,7 +111,7 @@ internal sealed class TransferIconCache : IDisposable
             LoadPending();
         }
         catch (Exception) { /* Shell failure must not stop input sharing. */ }
-        finally { lock (sync) { if (disposed) pending.Dispose(); } }
+        finally { lock (sync) { stopped = true; if (disposed) pending.Dispose(); } }
     }
     private void LoadPending()
     {
@@ -87,7 +123,11 @@ internal sealed class TransferIconCache : IDisposable
             try
             {
                 string name = key == "folder" ? "folder" : key == "file" ? "file.mwb-unknown" : "file" + key;
-                if (highResolution) image = DragPreviewIcons.Load(name, key == "folder");
+                if (previewLoader != null)
+                {
+                    try { image = previewLoader(name, key == "folder"); }
+                    catch (Exception) { /* Try the ordinary shell icon below. */ }
+                }
                 else if (!SystemInformation.HighContrast && key.ToUpperInvariant() is ".STEP" or ".STP" or ".STL" or ".3MF")
                     image = ModelIcon();
                 if (image == null && SHGetFileInfo(name, key == "folder" ? 0x10u : 0x80u, ref info, (uint)Marshal.SizeOf<FileInfoNative>(), 0x100 | 0x10) != IntPtr.Zero && info.Icon != IntPtr.Zero)
@@ -95,7 +135,12 @@ internal sealed class TransferIconCache : IDisposable
             }
             catch (Exception) { /* A generic icon remains usable if a shell handler fails. */ }
             finally { if (info.Icon != IntPtr.Zero) DestroyIcon(info.Icon); }
-            lock (sync) { if (disposed) image?.Dispose(); else images[key] = image; }
+            lock (sync)
+            {
+                if (disposed) { image?.Dispose(); break; }
+                loading.Remove(key);
+                images[key] = image;
+            }
             try { Changed?.Invoke(); } catch (Exception) { /* A closed preview has no work to refresh. */ }
         }
     }
@@ -144,6 +189,8 @@ internal sealed class TransferIconCache : IDisposable
         lock (sync)
         {
             if (disposed) return; disposed = true; pending.CompleteAdding();
+            if (stopped) pending.Dispose();
+            loading.Clear(); previewTypes.Clear();
             foreach (var image in images.Values) image?.Dispose();
             images.Clear(); file.Dispose(); folder.Dispose();
         }

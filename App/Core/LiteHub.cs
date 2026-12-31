@@ -70,9 +70,10 @@ internal sealed class LiteHub
             if (!closed && !Connected(link.Peer) && MachineStuff.InMachineMatrix(link.ConnectedName))
                 Retries.Lost(link.ConnectedName, Environment.TickCount64);
         }
+        // A surviving route can still carry the release for the same drag.
+        if (!Connected(link.Peer)) DragDrop.SourceDisconnected(this, link.Peer);
         // An input release might have been queued on the lost connection.
         // Return control even when the standby is already usable.
-        if (!Connected(link.Peer)) DragDrop.CancelPendingReturn(link.Peer);
         if (link.SentInput && ReferenceEquals(Common.Sk?.Hub, this)) ReturnLocal(link.Peer);
     }
 

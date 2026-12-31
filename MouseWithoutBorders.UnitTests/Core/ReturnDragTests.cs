@@ -1,9 +1,13 @@
 // Licensed under the MIT license.
 using System.Drawing;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using MouseWithoutBorders.Class;
 using MouseWithoutBorders.Core;
 using Drag = MouseWithoutBorders.Core.DragDrop;
 using Drop = MouseWithoutBorders.TransferDropDestination.Drop;
+using SocketStatus = MouseWithoutBorders.Class.SocketStatus;
 
 namespace MouseWithoutBorders.UnitTests.Core;
 
@@ -124,6 +128,76 @@ public sealed class ReturnDragTests
         MachineStuff.NewDesMachineID = peer;
         Assert.IsFalse(Drag.TryBeginDrop(away, now, out _, out _));
         Assert.IsFalse(Drag.IsDropping);
+    }
+
+    [TestMethod]
+    public void OnlyTheLastRouteFromTheCurrentSourceCanRetireAPreview()
+    {
+        var previous = Common.Sk;
+        var owner = (SocketStuff)RuntimeHelpers.GetUninitializedObject(typeof(SocketStuff));
+        var hub = new LiteHub();
+        const BindingFlags hidden = BindingFlags.NonPublic | BindingFlags.Instance;
+        typeof(SocketStuff).GetField("Hub", hidden)!.SetValue(owner, hub);
+        // Exercise the real Detach path without starting sockets or senders.
+        var links = (List<LiteLink>)typeof(LiteHub).GetField("links", hidden)!.GetValue(hub)!;
+        using var first = new TcpSk(true, null, SocketStatus.Connected, string.Empty) { MachineId = (uint)peer };
+        using var second = new TcpSk(false, null, SocketStatus.Connected, string.Empty) { MachineId = (uint)peer };
+        var route = new LiteLink(owner, first, new PacketWindow(), 0);
+        var standby = new LiteLink(owner, second, route.Received, 0);
+        links.Add(route);
+        links.Add(standby);
+        try
+        {
+            Common.Sk = owner;
+            var reply = Probe();
+            Drag.SourceDisconnected(new LiteHub(), peer);
+            Drag.SourceDisconnected(hub, (ID)99);
+            Assert.IsTrue(Drag.TryBeginDrop(reply, now, out _, out _));
+            Clipboard.LastIDWithClipboardData = (ID)99;
+            route.Stop();
+            Assert.IsTrue(hub.Connected(peer));
+            Drag.SourceDisconnected(hub, peer); // A reconnect won before cleanup.
+            Drag.SourceDisconnected(new LiteHub(), peer);
+            Drag.SourceDisconnected(hub, (ID)99);
+            Assert.IsTrue(Drag.IsDropping);
+
+            standby.Stop();
+            Assert.IsFalse(Drag.IsDropping);
+            Assert.AreEqual((ID)99, Clipboard.LastIDWithClipboardData);
+            Assert.IsFalse(Drag.TryReleaseDrop(Target, now, false, out _, out _));
+            reply.Machine1 = reply.Machine4 = ID.NONE;
+            Assert.IsFalse(Drag.TryBeginDrop(reply, now, out _, out _));
+            reply.Machine2 = (ID)76;
+            Assert.IsTrue(Drag.TryBeginDrop(reply, now, out _, out _));
+            Assert.IsTrue(Drag.TryReleaseDrop(Target, now, true, out var source, out int offer));
+            Assert.AreEqual(peer, source);
+            Assert.AreEqual(76, offer);
+        }
+        finally
+        {
+            Common.Sk = previous;
+            hub.Close();
+        }
+    }
+
+    [TestMethod]
+    public void ShutdownDiscardsASavedReleaseWithoutCancellingAnOutgoingDrag()
+    {
+        var previous = Common.Sk;
+        try
+        {
+            Common.Sk = null;
+            var hub = new LiteHub();
+            var reply = Probe();
+            Assert.IsFalse(Drag.TryReleaseDrop(Target, now, false, out _, out _));
+            Drag.SourceDisconnected(hub, peer);
+            Assert.IsFalse(Drag.TryBeginDrop(reply, now, out _, out _));
+            Drag.SetDragForTests(peer, 75, true);
+            Drag.SourceDisconnected(hub, peer);
+            Assert.IsTrue(Drag.IsDragging);
+            Assert.IsFalse(Drag.WasDragCancelled(peer, 75));
+        }
+        finally { Common.Sk = previous; }
     }
 
     [TestMethod]

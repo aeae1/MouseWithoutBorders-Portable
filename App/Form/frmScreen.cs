@@ -121,6 +121,7 @@ namespace MouseWithoutBorders
                 helperTimer = null;
             }
 
+            TransferDragVisual.Shutdown();
             NotifyIcon.Visible = false;
             NotifyIcon.Dispose();
             if (!Common.RunOnLogonDesktop && !Common.RunOnScrSaverDesktop)
@@ -371,6 +372,7 @@ namespace MouseWithoutBorders
             try
             {
                 RefreshTray();
+                if (!MouseWithoutBorders.Core.DragDrop.IsDropping) TransferDragVisual.HideImage();
                 edgeDisplay?.RecoverWake();
                 if (!WinAPI.IsMyDesktopActive() || Common.CurrentProcess.SessionId != NativeMethods.WTSGetActiveConsoleSessionId())
                 {

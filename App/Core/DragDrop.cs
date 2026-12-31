@@ -123,6 +123,7 @@ internal static partial class DragDrop
     }
 
     private static int dragDropStep05ExCalledByIpc;
+    internal static long LastCaptureMs { get; private set; } = -1;
 
     internal static void DragDropStep04()
     {
@@ -131,6 +132,7 @@ internal static partial class DragDrop
             IntPtr h = Helper.HelperWindow;
             if (h != IntPtr.Zero)
             {
+                long captureStart = Environment.TickCount64;
                 ForgetRemoteTarget(h);
                 _ = Interlocked.Exchange(ref dragDropStep05ExCalledByIpc, 0);
 
@@ -159,6 +161,7 @@ internal static partial class DragDrop
 
                     // if (GetText(h).Length > 1) break;
                 }
+                LastCaptureMs = Environment.TickCount64 - captureStart;
             }
             else
             {
@@ -176,6 +179,15 @@ internal static partial class DragDrop
     private static int offeredFiles;
     private static int incomingFiles;
     private static ID incomingFileSource;
+    internal static long PreviewStartedAt { get; private set; }
+    internal static (ID Source, int Offer)? CurrentPreview
+    {
+        get
+        {
+            lock (cancelSync) return IsDropping ? (incomingFileSource, incomingFiles) : null;
+        }
+    }
+
     internal static bool IsIncomingOffer(int id) => IsDropping && incomingFiles == id;
 
     internal static void OfferAccepted(int id)
@@ -291,7 +303,7 @@ internal static partial class DragDrop
                 return;
             }
             var source = MachineStuff.MachinePool.TryFindMachineByID(package.Src);
-            if (offer != 0 && source.Count > 0 && IsIncomingOffer(offer)) DurableTransfers.Preview(source[0].Name.Trim(), offer);
+            if (offer != 0 && source.Count > 0 && IsIncomingOffer(offer)) DurableTransfers.Preview(source[0].Name.Trim(), package.Src, offer);
             SchedulePreview();
             Logger.LogDebug("DragDropStep08_2: ClipboardDragDropOperation Received. IsDropping set");
         }
@@ -310,7 +322,7 @@ internal static partial class DragDrop
             {
                 // MoveImage reads the latest position. Never coalesce button events.
                 Volatile.Write(ref previewPending, 0);
-                if (IsDropping) TransferDragVisual.MoveImage();
+                TransferDragVisual.MoveImage();
             }));
         }
         catch (InvalidOperationException) { Volatile.Write(ref previewPending, 0); }

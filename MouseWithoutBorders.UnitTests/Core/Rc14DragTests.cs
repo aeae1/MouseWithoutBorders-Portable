@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -150,7 +151,10 @@ public sealed class Rc14DragTests
         {
             using var frame = DragPreviewRendering.Draw(icon, "example.txt", 1, dpi);
             Assert.AreEqual(PixelFormat.Format32bppPArgb, frame.PixelFormat);
-            Assert.AreEqual(0, frame.GetPixel(frame.Width - 1, 0).A);
+            Assert.AreEqual(new Size((208 * dpi + 95) / 96, (158 * dpi + 95) / 96), frame.Size);
+            foreach (int x in new[] { 0, frame.Width - 1 })
+            foreach (int y in new[] { 0, frame.Height - 1 })
+                Assert.AreEqual(0, frame.GetPixel(x, y).A);
             int translucent = 0;
             var data = frame.LockBits(new Rectangle(Point.Empty, frame.Size), ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
             try
@@ -181,9 +185,106 @@ public sealed class Rc14DragTests
         using var crop = DragPreviewIcons.CropVisible(jumbo);
         Assert.IsNotNull(crop); Assert.AreEqual(new Size(32, 32), crop.Size);
         using var frame = DragPreviewRendering.Draw(crop, "small.txt", 1, 96);
-        // An old 32px icon stays 32px wide, rather than being stretched to 60px.
-        int count = 0; for (int x = 0; x < frame.Width; x++) if (frame.GetPixel(x, 40).A > 0) count++;
-        Assert.AreEqual(32, count);
+        // Count the artwork independently of its soft shadow and badge.
+        int count = 0;
+        for (int x = 0; x < frame.Width; x++)
+        {
+            var pixel = frame.GetPixel(x, 54);
+            if (pixel.A > 100 && pixel.G > pixel.R + 60) count++;
+        }
+        Assert.AreEqual(32, count, "A 32px shell icon should keep its native detail.");
+    }
+
+    [TestMethod]
+    public void EveryCaptionHasTwoLegibleLinesEvenAtMaximumSelectionSize()
+    {
+        using var icon = ExampleIcon();
+        foreach (int dpi in new[] { 96, 120, 144, 168, 192, 288 })
+        foreach (int count in new[] { 1, 2, QueuedFileTransfer.MaxFiles })
+        {
+            int At(int n) => n * dpi / 96;
+            string text = count == 1 ? "Long report " + new string('W', 180) + ".pdf" : $"{count} items";
+            using var frame = DragPreviewRendering.Draw(icon, text, count, dpi);
+            int badge = 0, caption = 0, hint = 0, antialias = 0, background = 0;
+            for (int y = At(58); y < At(149); y++)
+            for (int x = At(22); x < At(186); x++)
+            {
+                var pixel = frame.GetPixel(x, y);
+                if (pixel.A < 120) continue;
+                if (y < At(102) && x > At(108) && pixel.B > pixel.R + 80 && pixel.B > pixel.G + 30) badge++;
+                if (y < At(107)) continue;
+                if (pixel.R < 65 && pixel.G < 85 && pixel.B < 110) background++;
+                if (pixel.R >= 70 && pixel.R <= 140) antialias++;
+                if (pixel.R < 145 || pixel.G < 145 || pixel.B < 145) continue;
+                if (y < At(126)) caption++;
+                if (y >= At(129)) hint++;
+            }
+            var context = $"DPI {dpi}, count {count}";
+            Assert.IsTrue(badge > 55, "Missing blue copy/count badge. " + context);
+            Assert.IsTrue(background > 900, "Missing dark caption. " + context);
+            Assert.IsTrue(caption > 28, "Missing copy label. " + context);
+            Assert.IsTrue(hint > 36, "The cancel hint must always be visible. " + context);
+            Assert.IsTrue(antialias > 12, "Small lettering must be antialiased. " + context);
+        }
+    }
+
+    [TestMethod]
+    public void FanShowsAllThreeRepresentativesAndBadgeUsesTheFullCount()
+    {
+        static Bitmap Swatch(Color color)
+        {
+            var image = new Bitmap(128, 128);
+            using var g = Graphics.FromImage(image);
+            g.Clear(color);
+            return image;
+        }
+        using var first = Swatch(Color.ForestGreen);
+        using var second = Swatch(Color.Red);
+        using var third = Swatch(Color.Gold);
+        Image[] artwork = [first, second, third];
+        using var few = DragPreviewRendering.Draw(artwork, "3 items", 3, 96);
+        using var many = DragPreviewRendering.Draw(artwork, "256 items", 256, 96);
+        int green = 0, red = 0, yellow = 0, changed = 0;
+        for (int y = 5; y < 100; y++)
+        for (int x = 0; x < few.Width; x++)
+        {
+            var color = few.GetPixel(x, y);
+            if (color.A < 120) continue;
+            if (color.G > color.R + 60) green++;
+            if (color.R > 190 && color.G < 75) red++;
+            if (color.R > 190 && color.G > 140 && color.B < 75) yellow++;
+            if (x > 110 && y > 60 && many.GetPixel(x, y).ToArgb() != color.ToArgb()) changed++;
+        }
+        Assert.IsTrue(green > 400 && red > 60 && yellow > 60, "An icon was fully covered by the fan.");
+        Assert.IsTrue(changed > 15, "The count badge only showed the three representative icons.");
+    }
+
+    [DllImport("user32.dll")] private static extern uint GetGuiResources(IntPtr process, uint flags);
+
+    [STATestMethod]
+    public void RepeatedLayerUpdatesAndSizeChangesReleaseNativeHandles()
+    {
+        using var process = Process.GetCurrentProcess();
+        using var icon = ExampleIcon();
+        using var overlay = new TransferDragVisual();
+        void Cycle()
+        {
+            foreach (int dpi in new[] { 96, 144, 192, 120 })
+            {
+                using var frame = DragPreviewRendering.Draw(icon, "27 items", 27, dpi);
+                LayeredDragWindow.Update(overlay.Handle, new Point(10, 10), frame);
+            }
+        }
+        Cycle();
+        uint gdi = GetGuiResources(process.Handle, 0), user = GetGuiResources(process.Handle, 1);
+        for (int i = 0; i < 24; i++) Cycle();
+        uint finalGdi = GetGuiResources(process.Handle, 0), finalUser = GetGuiResources(process.Handle, 1);
+        var summary = $"96 drag redraws with DPI changes, GDI {gdi} to {finalGdi}, USER {user} to {finalUser}.";
+        Assert.IsTrue(gdi > 0 && user > 0 && finalGdi <= gdi + 6 && finalUser <= user + 4, summary);
+        Assert.IsFalse(overlay.Visible, "A background redraw must not show a hidden preview.");
+        if (Environment.GetEnvironmentVariable("RUNNER_TEMP") is string dir &&
+            Environment.GetEnvironmentVariable("MWB_SETTINGS_PREVIEWS") != null)
+            File.WriteAllText(Path.Combine(dir, "mwb-settings-stage-drag-handles.txt"), summary);
     }
 
     [TestMethod]
@@ -213,19 +314,31 @@ public sealed class Rc14DragTests
     {
         using var folderIcon = DragPreviewIcons.Load("folder", true);
         using var otherIcon = DragPreviewIcons.Load("picture.jpg", false);
+        Assert.IsNotNull(folderIcon, "Windows shell folder icon unavailable");
+        Assert.IsNotNull(otherIcon, "Windows shell image icon unavailable");
         var captionFont = SystemFonts.CaptionFont;
         Assert.IsNotNull(captionFont);
-        using var sheet = new Bitmap(900, 620); using var g = Graphics.FromImage(sheet); g.Clear(Color.WhiteSmoke);
-        for (int i = 0; i < 4; i++)
+        const int cellWidth = 440, cellHeight = 354;
+        using var sheet = new Bitmap(cellWidth * 3, cellHeight * 2);
+        using var g = Graphics.FromImage(sheet);
+        var cases = new (int Dpi, string Caption, int Count, Image[] Artwork)[]
         {
-            int dpi = new[] { 96, 120, 144, 192 }[i];
-            var artwork = i == 0 ? new[] { icon } : i == 1 ? new[] { icon, icon, icon } : new Image[] { folderIcon!, icon, otherIcon! };
-            using var frame = DragPreviewRendering.Draw(artwork, i == 0 ? "example.txt" : "27 items", dpi);
-            int x = i % 2 * 450, y = i / 2 * 310;
+            (96, "example.txt", 1, [icon]),
+            (96, "Project photos", 1, [folderIcon]),
+            (120, "Workshop renovation north elevation final revision 07.jpg", 1, [otherIcon]),
+            (144, "2 items", 2, [folderIcon, icon]),
+            (168, "27 items", 27, [icon, icon, icon]),
+            (192, "256 items", 256, [folderIcon, icon, otherIcon]),
+        };
+        for (int i = 0; i < cases.Length; i++)
+        {
+            var (dpi, caption, count, artwork) = cases[i];
+            using var frame = DragPreviewRendering.Draw(artwork, caption, count, dpi);
+            int x = i % 3 * cellWidth, y = i / 3 * cellHeight;
             using var background = new SolidBrush(i % 2 == 0 ? Color.WhiteSmoke : Color.FromArgb(35, 39, 43));
-            g.FillRectangle(background, x, y, 450, 310);
+            g.FillRectangle(background, x, y, cellWidth, cellHeight);
             g.DrawString(dpi + " DPI", captionFont, i % 2 == 0 ? Brushes.Black : Brushes.White, x + 12, y + 8);
-            g.DrawImageUnscaled(frame, x + 12, y + 25);
+            g.DrawImageUnscaled(frame, x + (cellWidth - frame.Width) / 2, y + (cellHeight - frame.Height) / 2 + 12);
         }
         string folder = Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP") ?? Path.GetTempPath(), "mwb-ui-previews"); Directory.CreateDirectory(folder);
         sheet.Save(Path.Combine(folder, "drag-alpha.png"));
