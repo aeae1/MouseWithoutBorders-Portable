@@ -513,7 +513,7 @@ internal static class Common
 
     private static long lastSendNextMachine;
 
-    internal static void SendNextMachine(ID hostMachine, ID nextMachine, Point requestedXY)
+    internal static void SendNextMachine(ID hostMachine, ID nextMachine, Point requestedXY, int visualEdge = 0)
     {
         Logger.LogDebug($"SendNextMachine: Host machine: {hostMachine}, Next machine: {nextMachine}, Requested XY: {requestedXY}");
 
@@ -533,6 +533,7 @@ internal static class Common
         package.Md.X = requestedXY.X;
         package.Md.Y = requestedXY.Y;
         package.Md.WheelDelta = (int)nextMachine;
+        package.Md.dwFlags = visualEdge;
 
         SkSend(package, null, false);
 

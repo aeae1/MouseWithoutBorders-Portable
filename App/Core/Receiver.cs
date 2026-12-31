@@ -145,11 +145,16 @@ internal static class Receiver
                         return;
                     }
 
-                    if (DragDrop.HandleCancelMouse(package.Md.dwFlags)) return;
+                    var source = tcp?.Link?.Received;
+                    if (DragDrop.HandleCancelMouse(package.Md.dwFlags))
+                    {
+                        if (source != null) source.RelativePush.Cancel("Drag cancelled");
+                        return;
+                    }
 
                     bool relative = Math.Abs((long)package.Md.X) >= Event.MOVE_MOUSE_RELATIVE && Math.Abs((long)package.Md.Y) >= Event.MOVE_MOUSE_RELATIVE;
-                    var source = tcp?.Link?.Received;
-                    if (source != null && (!relative || package.Md.dwFlags != WM.WM_MOUSEMOVE)) source.RelativePush = default;
+                    if (source != null && (!relative || package.Md.dwFlags != WM.WM_MOUSEMOVE))
+                        source.RelativePush.Cancel(relative ? "Button or wheel" : "Input changed");
                     if (relative)
                     {
                         if (package.Md.dwFlags == WM.WM_MOUSEMOVE)
@@ -163,18 +168,18 @@ internal static class Receiver
 
                             // In relative mode only the receiver knows the real position.
                             // Keep its gesture under the existing per-peer input gate.
-                            int resistance = Setting.Values.EdgeResistance;
+                            var profile = EdgeLab.Current;
+                            int resistance = profile.Mode == EdgeMode.Original ? Setting.Values.EdgeResistance : 0;
+                            bool immediate = profile.Mode == EdgeMode.None;
                             bool allowed = !p.IsEmpty;
-                            if (!allowed || resistance == 0)
+                            if (source != null && (allowed || source.RelativePush.Active))
                             {
-                                if (source != null) source.RelativePush = default;
+                                bool open = source.RelativePush.Allow(profile, resistance, Common.MachineID,
+                                    allowed ? target : ID.NONE, MachineStuff.DesktopBounds, lastXY.X, lastXY.Y,
+                                    motion, profile.Mode == EdgeMode.Original ? Common.GetTick() : EdgeLab.Now, "relative");
+                                allowed &= immediate || open;
                             }
-                            else
-                            {
-                                allowed = source != null && source.RelativePush.Allow(resistance, Common.MachineID,
-                                    target, MachineStuff.DesktopBounds, lastXY.X, lastXY.Y,
-                                    motion, Common.GetTick());
-                            }
+                            else allowed &= immediate;
                             if (allowed)
                             {
                                 Clipboard.HasSwitchedMachineSinceLastCopy = true;
@@ -186,7 +191,8 @@ internal static class Receiver
                                     lastXY.X,
                                     lastXY.Y));
 
-                                Common.SendNextMachine(package.Src, target, p);
+                                Common.SendNextMachine(package.Src, target, p,
+                                    tcp?.Link?.EdgeCapable == true && source != null ? EdgeCue.ExitFlag(source.RelativePush.ExitSide) : 0);
                             }
                         }
                         else
@@ -203,6 +209,11 @@ internal static class Receiver
                         _ = NativeMethods.GetCursorPos(ref lastXY);
                     }
 
+                    // The actual injected position is already available here in
+                    // both absolute and relative mode, including file drags.
+                    if (package.Md.dwFlags == WM.WM_MOUSEMOVE && package.Des == Common.MachineID &&
+                        source != null)
+                        EdgeMotion.Track(lastXY, package.Src);
                     Common.LastX = lastXY.X;
                     Common.LastY = lastXY.Y;
                     CustomCursor.ShowFakeMouseCursor(Common.LastX, Common.LastY);
@@ -217,7 +228,8 @@ internal static class Receiver
 
                 if (package.Src == Common.DesMachineID && Event.IsSwitchingByMouseEnabled())
                 {
-                    Event.PrepareToSwitchToMachine((ID)package.Md.WheelDelta, new Point(package.Md.X, package.Md.Y));
+                    Event.PrepareToSwitchToMachine((ID)package.Md.WheelDelta, new Point(package.Md.X, package.Md.Y),
+                        tcp?.Link?.EdgeCapable == true ? EdgeCue.ExitFromFlag(package.Md.dwFlags) : null);
                 }
 
                 break;
@@ -399,7 +411,12 @@ internal static class Receiver
 
             case PackageType.ClipboardDragDropEnd:
                 Package.PackageReceived.ClipboardDragDropEnd++;
-                if (!DragDrop.ReceiveDragCancellation(package)) DragDrop.DragDropStep12(package.Src);
+                // The sender swallowed the cancel click. Clear only its own
+                // pending return gesture, and only for a matching live offer.
+                if (!DragDrop.ReceiveDragCancellation(package, out bool endedActiveDrag))
+                    DragDrop.DragDropStep12(package.Src);
+                else if (endedActiveDrag && tcp?.Link?.Received is { } sender)
+                    sender.RelativePush.Cancel("Drag cancelled");
                 break;
 
             case PackageType.ClipboardText:
@@ -425,6 +442,7 @@ internal static class Receiver
                 break;
 
             case PackageType.HideMouse:
+                EdgeMotion.Clear();
                 Clipboard.HasSwitchedMachineSinceLastCopy = true;
                 Common.HideMouseCursor(true);
                 Helper.MainFormDotEx(false);

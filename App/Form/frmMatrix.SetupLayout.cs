@@ -166,14 +166,17 @@ internal partial class FrmMatrix
                 if (!paintAttached) { sheet.Paint += PaintPanes; paintAttached = true; }
                 int height = sheet.ClientSize.Height;
                 int panelHeight = height * 42 / 100 - gap;
-                int split = left + Width * 30 / 100;
+                // Native buttons reserve space around the glyphs beyond the
+                // measured text. Keep the split fixed when the countdown starts.
+                int discoverWidth = Measure(DiscoverAction) + Math.Max(20, gap * 4);
+                int split = left + Math.Clamp(discoverWidth + 2 * gap, Width * 30 / 100, Width * 34 / 100);
                 identity = new Rectangle(left, gap, split - left + 1, panelHeight);
                 work = new Rectangle(split, gap, right - split, panelHeight);
                 int messageHeight = (line + 3) * 2;
                 notice = new Rectangle(left, height - messageHeight, Width, messageHeight);
                 identityColor = SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(239, 244, 242);
                 workColor = SystemColors.Window;
-                Discovery();
+                Discovery(discoverWidth);
                 if (View.Comparison != null) Comparison();
                 else if (View.ShowResults && !Draft.Leaving) Results();
                 else Manual();
@@ -199,10 +202,11 @@ internal partial class FrmMatrix
             }
         }
 
-        private void Discovery()
+        private const string DiscoverAction = "Make this PC discoverable";
+
+        private void Discovery(int discoverWidth)
         {
             bool visible = View.VisibleUntil > 0;
-            string show = visible ? "Hide this PC" : "Make this PC visible";
             string find = View.Searching ? "Searching…" : View.ShowResults ? "Search again" : "Find PCs";
             void Visibility()
             {
@@ -216,7 +220,10 @@ internal partial class FrmMatrix
                 form.checkBoxShowKey.Checked = false;
                 controller?.Find();
             }
-            int x = identity.Left + gap * 2, span = identity.Width - 4 * gap;
+            // Reserve the same space for both states so the buttons never jump.
+            int inset = Math.Clamp((identity.Width - discoverWidth) / 2, gap, 2 * gap);
+            int x = identity.Left + inset, span = identity.Width - 2 * inset;
+            string show = visible ? "Hide this PC" : span >= discoverWidth ? DiscoverAction : "Make discoverable";
             int buttons = identity.Bottom - gap * 2 - Row * 2;
             int timer = buttons - line - gap;
             int title = identity.Top + Math.Max(1, (timer - identity.Top - line - nameFont.Height) / 2);
@@ -224,7 +231,7 @@ internal partial class FrmMatrix
                 color: Muted, alignment: ContentAlignment.MiddleCenter);
             Caption("localName", View.Name, identity.Left + gap, title + line + 1, identity.Width - 2 * gap, nameFont.Height + 1,
                 nameFont, Ink, ContentAlignment.MiddleCenter);
-            if (visible) Clock("visibility", "● Visible for ", View.VisibleUntil, x, timer, span, true);
+            if (visible) Clock("visibility", "● Discoverable for ", View.VisibleUntil, x, timer, span, true);
             Command("visibilityAction", show, Visibility, visible || (Ready && !Full), x, buttons, span);
             Command("find", find, Find, Ready && !View.Searching, x, buttons + Row + gap, span);
         }
@@ -309,8 +316,8 @@ internal partial class FrmMatrix
             if (siblings.Length > 0)
             {
                 bottom -= line + gap;
-                int label = Measure("Also visible") + gap;
-                Caption("otherResults", "Also visible", x, bottom, label, line + gap, color: Muted);
+                int label = Measure("Also discoverable") + gap;
+                Caption("otherResults", "Also discoverable", x, bottom, label, line + gap, color: Muted);
                 int count = Math.Min(3, siblings.Length);
                 int width = (end - x - label) / count;
                 for (int i = 0; i < count; i++)
@@ -324,7 +331,7 @@ internal partial class FrmMatrix
             int x = work.Left + gap * 2, end = work.Right - gap * 2;
             int top = work.Top + gap;
             bool known = View.AlreadyIncluded.Length > 0;
-            string title = View.Searching ? "Searching…" : View.Results.Length > 0 ? "Visible computers" :
+            string title = View.Searching ? "Searching…" : View.Results.Length > 0 ? "Discoverable PCs" :
                 known ? "Already included in your layout" : "No PCs found";
             int done = ActionWidth("Done");
             Command("done", "Done", () => controller?.Done(), !View.Busy, end - done, top, done);
@@ -360,14 +367,14 @@ internal partial class FrmMatrix
                 if (!View.Searching)
                 {
                     if (known) top += Row;
-                    Hint("resultsHelp", Full ? "All four slots are in use." : "Make the other PC visible, then click Search again here.",
+                    Hint("resultsHelp", Full ? "All four slots are in use." : "Make the other PC discoverable, then click Search again.",
                         new Rectangle(x, top, end - x, work.Bottom - top - gap));
                 }
                 return;
             }
             int pitch = (work.Bottom - top - gap) / perPage;
             int action = Math.Max(ActionWidth("Reconnect"), Measure("4-PC limit") + gap);
-            int clock = Measure("Visible for 2:00") + gap;
+            int clock = Measure("Discoverable for 2:00") + gap;
             int index = resultPage * perPage;
             for (int i = 0; i < perPage && i + index < View.Results.Length; i++)
             {
@@ -376,13 +383,13 @@ internal partial class FrmMatrix
                 int nameEnd = end - action - clock - gap * 2;
                 if (item.OtherGroup && CanMerge)
                 {
-                    // Distinguish a whole-group connection from pairing a single visible PC.
+                    // Distinguish a whole-group connection from pairing a single discoverable PC.
                     int tag = Measure("Group") + gap;
                     nameEnd -= tag;
                     groupResults.Add(Caption(id + "Group", "Group", nameEnd, top, tag, Row, color: Muted));
                 }
                 Caption(id + "Name", item.Name, x, top, nameEnd - x, Row, headingFont);
-                Clock(id + "Time", "Visible for ", item.ExpiresAt, end - action - gap - clock, top + (Row - line - 4) / 2, clock);
+                Clock(id + "Time", "Discoverable for ", item.ExpiresAt, end - action - gap - clock, top + (Row - line - 4) / 2, clock);
                 if (item.OtherGroup && !CanMerge)
                     groupResults.Add(Caption(id + "Group", "4-PC limit", end - action, top, action, Row,
                         color: Red, alignment: ContentAlignment.MiddleCenter));
@@ -477,11 +484,11 @@ internal partial class FrmMatrix
             else if (View.ShowResults && groupResults.Count > 0)
                 Message("groupHelp", CanMerge ? "Two groups of two can join with the same saved key. Click Connect to combine both layouts." :
                     Full ? "4-PC limit. Remove one here first. On the PC you want to move, choose Leave group and click Apply." :
-                    "4-PC limit. To move one PC, choose Leave group on it, click Apply, then make it visible again.", !CanMerge);
+                    "4-PC limit. On that PC, choose Leave group, click Apply, then make it discoverable.", !CanMerge);
             else if (View.ShowResults)
                 Message("searchHelp", Full ? "To add another PC, remove one from the layout and click Apply first." :
-                    View.Results.Length > 0 ? "Choose one computer at a time. Other visible PCs will stay in the results." :
-                    "Only PCs made visible on the same network can appear here.");
+                    View.Results.Length > 0 ? "Choose one computer at a time. Other discoverable PCs stay in the results." :
+                    "Only discoverable PCs on this network appear here.");
             else if (!Draft.Multiple && !string.IsNullOrEmpty(View.ReconnectTo))
             {
                 if (!View.KeyExpired) ActionButton("reconnect", "Reconnect", () => controller?.Reconnect());
@@ -489,7 +496,7 @@ internal partial class FrmMatrix
                     $"Use your saved key to reconnect to {View.ReconnectTo}.", View.KeyExpired);
             }
             else if (!Draft.Multiple && !View.HasPaired)
-                Message("addHelp", "Make one PC visible for two minutes. Click Find PCs only on the other PC.");
+                Message("addHelp", "Make one PC discoverable for two minutes. Click Find PCs on the other PC.");
             else
             {
                 // Keep room for future feedback without moving the tiles or footer.

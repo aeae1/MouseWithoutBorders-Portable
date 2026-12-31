@@ -16,8 +16,19 @@ internal sealed partial class SetupController
     private void Save(SetupBook next)
     {
         var old = book;
-        persist(next);
+        // A new group owns the initial preferences. Stage these with the
+        // proposal, but install them only on commit, including crash recovery.
+        var effective = edges;
+        if (old.Desk.Id != next.Desk.Id && next.Grouped && old.Pending is { } plan)
+            effective = plan.Edges?.Acceptable() == true ? plan.Edges : EdgeOptions.Default;
+        persist(next, effective);
         PublishBook(next);
+        if (edges != effective) PublishEdges(effective);
+        if (old.Desk.Change != next.Desk.Change)
+        {
+            confirmed.Clear();
+            retryAfter.Clear();
+        }
         hasPaired |= next.Grouped;
         if (old.Desk.Change == next.Desk.Change && old.Key == next.Key) return;
         revision++;
@@ -207,7 +218,7 @@ internal sealed partial class SetupController
         Guid mergePartner = default)
     {
         bool merging = mergePartner != Guid.Empty;
-        var proposal = new DeskProposal(next.Desk, next.Key, before.Device);
+        var proposal = new DeskProposal(next.Desk, next.Key, before.Device, newcomer == null ? null : edges);
         var retained = before.Others.Where(p => next.Desk.ById(p.Device) != null).ToArray();
         var removed = before.Others.Where(p => next.Desk.ById(p.Device) == null).ToArray();
         var sessions = new PairChannel[retained.Length + (newcomer == null ? 0 : 1)];

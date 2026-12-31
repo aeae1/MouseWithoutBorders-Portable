@@ -173,7 +173,7 @@ public sealed class Rc8SettingsTests
                 using var host = new System.Windows.Forms.Form { ClientSize = settings.ClientSize };
                 tabs.Dock = DockStyle.Fill;
                 host.Controls.Add(tabs); host.Show();
-                var other = tabs.TabPages.Cast<TabPage>().Single(t => t.Text == "Options");
+                var other = tabs.TabPages.Cast<TabPage>().Single(t => t.Text == "General");
                 tabs.SelectedTab = other;
                 Application.DoEvents();
                 var controls = Descendants(tabs).ToArray();
@@ -208,7 +208,7 @@ public sealed class Rc8SettingsTests
                 Assert.IsFalse(Setting.Values.LiteUdp);
                 automatic.Checked = true;
                 Assert.IsTrue(Setting.Values.LiteUdp);
-                Assert.IsFalse(other.VerticalScroll.Visible, "Options should fit the original window at the normal font size. "
+                Assert.IsFalse(other.VerticalScroll.Visible, "General should fit the original window at the normal font size. "
                     + $"Client: {other.ClientSize}; content: {other.DisplayRectangle}. "
                     + string.Join("; ", Descendants(other).Where(c => c.Visible).Select(c => $"{c.GetType().Name}/{c.Name}: {c.Bounds}")));
                 Assert.IsFalse(Descendants(other).Any(c => c.Visible && c.Text.Contains("Default:")), "Defaults belong in tooltips, not visible option rows.");
@@ -354,6 +354,7 @@ public sealed class Rc8SettingsTests
             string machine = Common.MachineName;
             try
             {
+                EdgePreferences.ResetForTests();
                 var document = new MouseWithoutBordersSettings();
                 document.Properties.DefaultReceivingFolder = folder;
                 Setting.Values = Settings(document);
@@ -362,7 +363,7 @@ public sealed class Rc8SettingsTests
                 using var form = new SettingsWindowWithoutNetworkTimer();
                 form.Show();
                 var tabs = form.Controls.OfType<TabControl>().Single();
-                var page = tabs.TabPages.Cast<TabPage>().Single(t => t.Text == "Options");
+                var page = tabs.TabPages.Cast<TabPage>().Single(t => t.Text == "General");
                 tabs.SelectedTab = page;
                 Application.DoEvents();
                 T Find<T>(string name) where T : Control => Descendants(page).OfType<T>().Single(c => c.Name == name);
@@ -384,29 +385,50 @@ public sealed class Rc8SettingsTests
                 Assert.AreEqual("", PortableSettingsStore.Read(path).Properties.DefaultReceivingFolder);
 
                 var mode = Find<ComboBox>("comboBoxEasyMouseOption");
-                var push = Find<ComboBox>("edgeResistance");
+                Assert.IsFalse(Descendants(page).Any(c => c.Name == "edgeResistance"));
+                var edge = tabs.TabPages["screenEdgesTab"]!;
+                var push = Descendants(edge).OfType<ComboBox>().Single(c => c.Name == "edgeResistance");
                 var full = Find<CheckBox>("stayFullscreen");
                 var home = Find<CheckBox>("emergencyReturn");
                 Assert.AreEqual("Always", mode.Text);
-                CollectionAssert.AreEqual(new[] { "None", "Light push", "Firm push" }, push.Items.Cast<string>().ToArray());
+                tabs.SelectedTab = edge;
+                Application.DoEvents();
+                CollectionAssert.AreEqual(new[] { "None", "Light", "Medium", "Strong" }, push.Items.Cast<string>().ToArray());
                 Assert.AreEqual("None", push.Text);
-                push.SelectedIndex = 1;
-                Assert.AreEqual(1, Setting.Values.EdgeResistance);
-                push.SelectedIndex = 2;
-                Assert.AreEqual(2, Setting.Values.EdgeResistance);
+                int legacyResistance = Setting.Values.EdgeResistance;
+                push.SelectedIndex = 3;
+                Assert.AreEqual(3, EdgePreferences.Current.Level);
+                Assert.AreEqual(legacyResistance, Setting.Values.EdgeResistance);
                 StringAssert.Contains(tips.GetToolTip(push) ?? "", "Default: None");
+                tabs.SelectedTab = page;
+                Application.DoEvents();
                 full.Checked = false;
                 Assert.IsFalse(Setting.Values.DisableEasyMouseWhenForegroundWindowIsFullscreen);
                 mode.SelectedItem = "Off";
                 Assert.AreEqual((int)EasyMouseOption.Disable, Setting.Values.EasyMouse);
-                Assert.IsFalse(push.Enabled || full.Enabled || Find<CheckBox>("checkBoxCircle").Enabled
+                Assert.IsFalse(full.Enabled || Find<CheckBox>("checkBoxCircle").Enabled
                     || Find<CheckBox>("checkBoxBlockMouseAtCorners").Enabled);
+                tabs.SelectedTab = edge;
+                Application.DoEvents();
+                Assert.IsFalse(push.Enabled || Descendants(edge).Single(c => c.Name == "edgeGlow").Enabled);
+                var general = Descendants(edge).OfType<LinkLabel>().Single(c => c.Name == "edgeGeneralLink");
+                Assert.IsTrue(general.Enabled);
+                Assert.AreEqual("Enable switching in General", general.Text);
+                ((IButtonControl)general).PerformClick();
+                Application.DoEvents();
+                Assert.AreSame(page, tabs.SelectedTab);
                 Assert.IsTrue(home.Enabled);
                 home.Checked = true;
                 mode.SelectedItem = "Hold Shift";
                 Assert.AreEqual((int)EasyMouseOption.Shift, Setting.Values.EasyMouse);
-                Assert.IsTrue(push.Enabled && full.Enabled && !full.Checked);
-                Assert.AreEqual("Firm push", push.Text);
+                Assert.IsTrue(full.Enabled && !full.Checked);
+                tabs.SelectedTab = edge;
+                Application.DoEvents();
+                Assert.IsTrue(push.Enabled);
+                Assert.AreEqual("Strong", push.Text);
+                StringAssert.Contains(Descendants(edge).Single(c => c.Name == "edgeStatus").Text, "Hold Shift");
+                tabs.SelectedTab = page;
+                Application.DoEvents();
 
                 var launch = Find<Button>("keyboardShortcutsButton");
                 launch.PerformClick();
@@ -469,10 +491,10 @@ public sealed class Rc8SettingsTests
                 Assert.AreEqual((int)'1', (int)data.HotKeySwitchMachine.Value);
                 Assert.IsFalse(data.DisableEasyMouseWhenForegroundWindowIsFullscreen);
                 var loaded = new MouseWithoutBorders.Class.Settings(new SettingsUtils(path), false);
-                Assert.AreEqual(2, loaded.EdgeResistance);
+                Assert.AreEqual(legacyResistance, loaded.EdgeResistance);
                 form.Close();
             }
-            finally { Setting.Values = original; Common.MachineName = machine; }
+            finally { EdgePreferences.ResetForTests(); Setting.Values = original; Common.MachineName = machine; }
         });
     }
 
@@ -559,6 +581,82 @@ public sealed class Rc8SettingsTests
         Assert.IsFalse(view.Controls["newerConnections"]!.Enabled);
     }
 
+    private static void CheckScreenEdges(TabControl tabs, int scale, Action<TabPage, Control, string> inspect)
+    {
+        var page = tabs.TabPages["screenEdgesTab"]!;
+        Assert.AreEqual("Screen Edges", page.Text);
+        Assert.AreSame(tabs.TabPages[2], page);
+        Assert.AreEqual("General", tabs.TabPages[1].Text);
+        T Find<T>(string name) where T : Control => Descendants(page).OfType<T>().Single(c => c.Name == name);
+        var level = Find<ComboBox>("edgeResistance");
+        var glow = Find<CheckBox>("edgeGlow");
+        var selected = Find<Label>("edgeColorName");
+        var chip = Find<Panel>("edgeCustomSample");
+        var custom = Find<Button>("edgeCustomColor");
+        var colors = Enumerable.Range(0, 7).Select(i => Find<Button>("edgeColor" + i)).ToArray();
+        int[] rgb = [0x00CDB9, 0x2BA6FF, 0xAA77FF, 0xFF5287, 0xFFA926, 0x99DE24, 0xFFFFFF];
+        var size = tabs.ClientSize;
+        try
+        {
+            EdgePreferences.ResetForTests();
+            inspect(page, level, "screen-edges");
+            Assert.AreEqual("None", level.Text);
+            Assert.IsFalse(glow.Checked || custom.Enabled || colors.Any(c => c.Enabled));
+            Assert.IsTrue(glow.Enabled, "A glow can also be used without resistance.");
+            StringAssert.Contains(glow.AccessibleDescription ?? "", "Default: Off");
+            StringAssert.Contains(selected.Text, "#00CDB9");
+            glow.Checked = true;
+            Assert.IsTrue(custom.Enabled && EdgePreferences.Current.Glow);
+            Assert.AreEqual(0, EdgePreferences.Current.Level);
+            glow.Checked = false;
+            level.SelectedIndex = 1;
+            Assert.IsTrue(glow.Checked && custom.Enabled && colors.All(c => c.Enabled));
+            StringAssert.Contains(glow.AccessibleDescription ?? "", "Default: On");
+            CheckOptionsPage(page, "edgeCustomColor");
+            inspect(page, glow, "screen-edges-light");
+            for (int i = 0; i < colors.Length; i++)
+            {
+                colors[i].PerformClick();
+                Assert.AreEqual(rgb[i], EdgePreferences.Current.Rgb);
+                StringAssert.Contains(selected.Text, $"#{rgb[i]:X6}");
+                Assert.AreSame(colors[i], colors.Single(c => c.AccessibleName!.EndsWith(", selected", StringComparison.Ordinal)));
+                Assert.IsFalse(chip.Visible);
+            }
+
+            glow.Checked = false;
+            level.SelectedIndex = 2;
+            Assert.IsFalse(glow.Checked || custom.Enabled, "Changing strength should keep a deliberate override.");
+            level.SelectedIndex = 3;
+            Assert.AreEqual(3, EdgePreferences.Current.Level);
+            Assert.IsFalse(glow.Checked);
+            Assert.AreEqual(rgb[^1], EdgePreferences.Current.Rgb);
+            glow.Checked = true;
+            level.SelectedIndex = 0;
+            Assert.IsFalse(glow.Checked);
+            Assert.AreEqual(rgb[^1], EdgePreferences.Current.Rgb);
+
+            // Simulate an update made outside the form. The open page should
+            // reflect the new snapshot without writing any of it back.
+            EdgePreferences.SetLevel(2);
+            EdgePreferences.SetColor(0x123456);
+            var wait = Stopwatch.StartNew();
+            while (!chip.Visible && wait.ElapsedMilliseconds < 2000)
+            {
+                Application.DoEvents();
+                System.Threading.Thread.Sleep(10);
+            }
+            Assert.IsTrue(chip.Visible && glow.Checked, $"No live refresh at {scale}%.");
+            Assert.AreEqual("Medium", level.Text);
+            Assert.AreEqual(0x123456, chip.BackColor.ToArgb() & 0xFFFFFF);
+            StringAssert.Contains(selected.Text, "Custom");
+            StringAssert.Contains(selected.Text, "#123456");
+            Assert.IsFalse(colors.Any(c => c.AccessibleName!.EndsWith(", selected", StringComparison.Ordinal)));
+            inspect(page, custom, "screen-edges-custom");
+            Assert.AreEqual(size, tabs.ClientSize);
+        }
+        finally { EdgePreferences.ResetForTests(); }
+    }
+
     [TestMethod]
     [DataRow(100)]
     [DataRow(125)]
@@ -586,7 +684,7 @@ public sealed class Rc8SettingsTests
                 form.Show();
                 Application.DoEvents();
                 var tabs = form.Controls.OfType<TabControl>().Single();
-                var other = tabs.TabPages.Cast<TabPage>().Single(t => t.Text == "Options");
+                var other = tabs.TabPages.Cast<TabPage>().Single(t => t.Text == "General");
                 var network = tabs.TabPages["networkTab"]!;
                 var about = tabs.TabPages["aboutTab"]!;
                 Assert.IsFalse(form.Controls.OfType<LinkLabel>().Any(), "No links should overlay the tab strip.");
@@ -662,6 +760,10 @@ public sealed class Rc8SettingsTests
                     tabs.Focus();
                     tiles.Refresh();
                     Inspect(setup, Descendants(setup).Single(c => c.Name == "manualSetup"), "setup");
+                    var discover = Descendants(setup).OfType<Button>().Single(b => b.Name == "visibilityAction");
+                    StringAssert.Contains(discover.Text, "discoverable");
+                    Assert.IsTrue(TextRenderer.MeasureText(discover.Text, discover.Font).Width + 18 <= discover.Width,
+                        $"Discovery label is too wide at {scalePercent}%: {discover.Text} in {discover.Width} px");
                     if (scalePercent == 100)
                     {
                         foreach (bool installing in new[] { false, true })
@@ -680,6 +782,7 @@ public sealed class Rc8SettingsTests
                         }
                     }
                 }
+                CheckScreenEdges(tabs, scalePercent, Inspect);
                 Inspect(other, home, "options");
                 Assert.IsFalse(mini.Visible || help.Visible);
                 var originalSize = form.ClientSize;
@@ -1066,7 +1169,7 @@ public sealed class Rc8SettingsTests
                 Trace("showing form"); settings.Show(); Trace("pumping first show"); Application.DoEvents();
                 var originalSize = settings.ClientSize;
                 var tabs = settings.Controls.OfType<TabControl>().Single();
-                var other = tabs.TabPages.Cast<TabPage>().Single(t => t.Text == "Options");
+                var other = tabs.TabPages.Cast<TabPage>().Single(t => t.Text == "General");
                 var content = Descendants(other).Single(c => c.Name == "optionsMain");
                 foreach (var width in new[] { originalSize.Width, originalSize.Width + 240, originalSize.Width * 2 / 3, originalSize.Width })
                 {

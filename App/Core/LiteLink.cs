@@ -21,6 +21,8 @@ internal sealed class LiteLink
     private readonly ClipboardProtocol protocol = new();
     private volatile bool clipboardV2;
     private bool advertisedOrder;
+    internal volatile bool EdgeCapable;
+    internal volatile bool EdgeSyncCapable;
     internal bool OrderedCopies => AcceptsCopies && protocol.Ordered;
     private volatile bool peerSharing;
     internal bool ClipboardReady => Alive && clipboardV2;
@@ -136,7 +138,7 @@ internal sealed class LiteLink
         owner.Hub.Detach(this);
         lock (Received.Gate)
         {
-            Received.RelativePush = default;
+            Received.RelativePush.Cancel("Disconnected");
             if (Received.Held.OwnedBy(tcp)) Release();
             Received.Drag.Disconnect(tcp);
         }
@@ -163,7 +165,7 @@ internal sealed class LiteLink
     private void Release()
     {
         Received.LastDragPosition = null;
-        Received.RelativePush = default;
+        Received.RelativePush.Cancel("Input released");
         try
         {
             Received.Held.Release(InputSimulation.SendKey, releaseMouse);
@@ -177,6 +179,18 @@ internal sealed class LiteLink
         if (packet.Md.dwFlags == ClipboardInline.Tag) { inlineReader.Receive(tcp, this, packet); return; }
         if (packet.Src != Peer || packet.Des != Common.MachineID) return;
         var data = packet.Md;
+        if (data.dwFlags == EdgeCue.Tag)
+        {
+            if (data.X == -1 && data.Y == 1)
+            {
+                EdgeCapable = true;
+                EdgeSyncCapable = data.WheelDelta == 1;
+            }
+            else if (EdgeCapable && EdgeLook.Current.Enabled &&
+                EdgeCue.TryDecode(data.X, data.Y, EdgeLab.Now, out var cue))
+                EdgeFeedback.Sink?.Invoke(Common.MachineID, cue);
+            return;
+        }
         if (TransferLab.Control(this, data)) return;
         if (TransferProbes.Control(this, data)) return;
         if (ClipboardReady && protocol.Control(this, data)) return;
@@ -418,6 +432,10 @@ internal sealed class LiteLink
             owner.TcpSend(tcp, new DATA { Type = PackageType.Hi, Des = Peer,
                 Md = new MOUSEDATA { dwFlags = ClipboardProtocol.Ordering, X = 1, Y = unchecked((int)counter),
                     WheelDelta = (int)(counter >> 32) } });
+            // One optional announcement per connection. Only a peer that
+            // also advertises EFX1 will be sent animation updates.
+            owner.TcpSend(tcp, new DATA { Type = PackageType.Hi, Des = Peer,
+                Md = new MOUSEDATA { dwFlags = EdgeCue.Tag, X = -1, Y = 1, WheelDelta = 1 } });
             advertisedOrder = true;
         }
     }

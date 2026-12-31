@@ -1,21 +1,20 @@
 {
-  "tag": "mwb-v1.4.9",
-  "title": "Mouse Without Borders Portable 1.4.9",
+  "tag": "mwb-v1.5.0",
+  "title": "Mouse Without Borders Portable 1.5.0",
   "prerelease": false,
-  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.9/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.4.9/MouseWithoutBorders.exe.sha256)\n\nFind this PC at a glance and choose how easily your pointer moves to the next screen.",
+  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.0/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.0/MouseWithoutBorders.exe.sha256)\n\nChoose how hard to push through a screen edge and see a soft glow as you approach. Your paired PCs share these choices automatically.",
   "changes": [
-    "**Machine Setup** marks this PC with a jade name bar and a soft glow that follows its monitor while you rearrange the layout.",
-    "**Options** keeps mouse, clipboard, file transfer and background settings on one page. Filled gray circles mean on by default, hollow circles mean off. Hover for details.",
-    "**Edge resistance** defaults to **None**. Select **Light push** or **Firm push** to require extra outward movement. You can also change whether full-screen apps block switching.",
-    "Open **Keyboard shortcuts** to assign keys and see conflicts. **Return to this PC** stays available independently.",
-    "Use Ctrl+C and Ctrl+V for text and pictures. Drag files and folders as usual. The selection drag experiment is excluded."
+    "**Settings → Screen Edges** brings together None, Light, Medium and Strong. Fresh installations start with None and the glow off. Existing Light push and Firm push preferences carry over as Light and Strong.",
+    "Selecting a strength from None turns on the Mist glow. Pick a preset or custom color, hide the glow without changing resistance, or enable it on its own. Jade is the default.",
+    "The glow stays near the pointer while you rest by a connected edge. Only outward motion at the edge builds pressure.",
+    "Paired PCs share resistance, glow and color. A new member adopts the group’s choices. After reconnecting, the most recent edit to each setting wins. General preferences remain local.",
+    "Machine Setup now says **Make this PC discoverable**. The two-minute discovery window is unchanged."
   ],
   "testing": [
-    "Windows checks cover edge gestures, settings persistence, display scaling, dragging PC tiles, startup and clipboard helper recovery.",
-    "Finish transfers and exit MWB on each PC. For a portable copy, replace only MouseWithoutBorders.exe and keep each PC’s own MouseWithoutBorders.prefs.json. Existing 1.4.x setups keep their pairing."
+    "Finish transfers, exit MWB and replace the EXE on each PC. Keep each PC’s own MouseWithoutBorders.prefs.json beside its EXE."
   ],
   "known_limitations": [
-    "Relative mouse movement uses the receiving PC’s edge resistance when you leave that screen. Set both PCs alike for consistent behavior.",
-    "Use MWB on a trusted private network. The EXE is unsigned. Protected UAC prompts and sign-in screens remain unsupported."
+    "Update all PCs to 1.5.0 to sync Screen Edges. Keep Windows clocks accurate so offline edits are ordered correctly.",
+    "Windows x64 only. The portable executable is unsigned."
   ]
 }

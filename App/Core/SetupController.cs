@@ -18,7 +18,7 @@ internal sealed partial class SetupController : IDisposable
 {
     private readonly object gate = new();
     private readonly CancellationTokenSource stopping = new();
-    private readonly Action<SetupBook> persist;
+    private readonly Action<SetupBook, EdgeOptions> persist;
     private readonly Action<SetupBook, SetupBook> changed;
     private readonly Func<string[]> online;
     private readonly Func<DeskPeer, CancellationToken, Task<TcpClient>> dial;
@@ -42,12 +42,16 @@ internal sealed partial class SetupController : IDisposable
 
     internal SetupController(SetupBook initial, int dataPort, Action<SetupBook> persist,
         Action<SetupBook, SetupBook> changed, Func<string[]> online,
-        Func<DeskPeer, CancellationToken, Task<TcpClient>> dial, Func<IPAddress, bool> allowed)
+        Func<DeskPeer, CancellationToken, Task<TcpClient>> dial, Func<IPAddress, bool> allowed,
+        EdgeOptions initialEdges = null, Action<SetupBook, EdgeOptions> saveBoth = null,
+        Action<EdgeOptions> saveEdges = null)
     {
         book = initial;
         hasPaired = initial.Desk.Id != Guid.Empty || initial.Previous != null;
         this.dataPort = dataPort;
-        this.persist = persist;
+        edges = initialEdges ?? EdgeOptions.Default;
+        this.persist = saveBoth ?? ((state, _) => persist(state));
+        this.saveEdges = saveEdges ?? (value => this.persist(book, value));
         this.changed = changed;
         this.online = online;
         this.dial = dial;
@@ -148,7 +152,7 @@ internal sealed partial class SetupController : IDisposable
                 var session = visible;
                 _ = Task.Run(() => ListenForPairAsync(session));
             }
-            catch (Exception) { Note("Couldn’t make this PC visible. Check your LAN connection or use Manual setup.", true); }
+            catch (Exception) { Note("Couldn’t make this PC discoverable. Check your LAN connection or use Manual setup.", true); }
         }
     }
 
@@ -178,7 +182,7 @@ internal sealed partial class SetupController : IDisposable
             lock (gate)
             {
                 if (visible == session && Environment.TickCount64 < session.ExpiresAt && e is not OperationCanceledException)
-                    Note("Visibility ended. Make this PC visible again to retry.", true);
+                    Note("This PC is no longer discoverable. Make it discoverable again to retry.", true);
             }
         }
         finally

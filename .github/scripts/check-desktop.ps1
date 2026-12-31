@@ -57,6 +57,30 @@ try {
         Write-Host ("Process {0}: {1} private bytes, {2} handles, CPU {3}." -f $p.Id, $p.PrivateMemorySize64, $p.HandleCount, $p.TotalProcessorTime)
     }
 
+    # Include both processes. A busy thread can look small when averaged
+    # across all cores. Charge 100% for one fully occupied logical processor.
+    $processes = @($app, $child)
+    $privateStart = $app.PrivateMemorySize64 + $child.PrivateMemorySize64
+    $handlesStart = $app.HandleCount + $child.HandleCount
+    $hot = 0
+    foreach ($sample in 1..2) {
+        $startCpu = $app.TotalProcessorTime.TotalMilliseconds + $child.TotalProcessorTime.TotalMilliseconds
+        $clock.Restart()
+        Start-Sleep -Seconds 4
+        foreach ($p in $processes) {
+            $p.Refresh()
+            if ($p.HasExited) { throw 'Host or helper exited during idle monitoring.' }
+        }
+        $cpuMs = $app.TotalProcessorTime.TotalMilliseconds + $child.TotalProcessorTime.TotalMilliseconds - $startCpu
+        $percent = 100 * $cpuMs / $clock.Elapsed.TotalMilliseconds
+        $growth = $app.PrivateMemorySize64 + $child.PrivateMemorySize64 - $privateStart
+        $newHandles = $app.HandleCount + $child.HandleCount - $handlesStart
+        Write-Host ("Idle sample {0}: {1:N2}% of one core, {2:N2} MiB private growth, {3} additional handles since warmup." -f $sample, $percent, ($growth / 1MB), $newHandles)
+        if ($percent -gt 35) { $hot++ }
+    }
+    if ($hot -eq 2) { throw 'Sustained idle CPU usage exceeded 35% of a logical processor.' }
+    if ($growth -gt 96MB -or $newHandles -gt 256) { throw 'Excessive resource growth while idle.' }
+
     # Exercise recovery only for the helper launched by this isolated build.
     if ($child.Path -ne $exe.FullName -or $child.Id -eq $app.Id -or $child.HasExited) {
         throw 'Cannot verify the disposable clipboard helper.'

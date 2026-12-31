@@ -65,7 +65,7 @@ internal sealed record SetupDesk(Guid Id, Guid Change, DeskPeer[] People, bool T
 }
 
 internal sealed record SetupReturn(Guid Group, DeskPeer[] Contacts, int Slot, bool KeyChanged = false);
-internal sealed record DeskProposal(SetupDesk Desk, string Key, Guid Author);
+internal sealed record DeskProposal(SetupDesk Desk, string Key, Guid Author, EdgeOptions Edges = null);
 internal sealed record SetupBook(Guid Device, SetupDesk Desk, SetupReturn Previous = null,
     long Chosen = 0, bool Retained = false, DeskProposal Pending = null)
 {

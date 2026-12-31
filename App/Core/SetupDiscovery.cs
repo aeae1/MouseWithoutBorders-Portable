@@ -178,7 +178,7 @@ internal sealed class SetupDiscovery : IDisposable
         }
         catch (Exception ex) when (linked.IsCancellationRequested && ex is SocketException or ObjectDisposedException or InvalidOperationException)
         {
-            throw new OperationCanceledException("Visibility ended.", ex, linked.Token);
+            throw new OperationCanceledException("This PC is no longer discoverable.", ex, linked.Token);
         }
         finally
         {
@@ -196,7 +196,7 @@ internal sealed class SetupDiscovery : IDisposable
             (!IPAddress.IsLoopback(offer.Endpoint.Address) && !LocalNetworks().Any(a => a.Accepts(offer.Endpoint.Address, a.Index))))
             throw new IOException("The local network changed. Search for the PC again.");
         long remaining = offer.ExpiresAt - Environment.TickCount64;
-        if (remaining <= 0) throw new IOException("Visibility expired. Search for the PC again.");
+        if (remaining <= 0) throw new IOException("The other PC is no longer discoverable. Make it discoverable again and retry.");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter((int)Math.Min(remaining, 5000));
         var client = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true };

@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest/download/MouseWithoutBorders.exe"><strong>Download MouseWithoutBorders.exe for Windows x64</strong></a><br>
-  Version 1.4.9 · One EXE · .NET 10 included<br>
+  Version 1.5.0 · One EXE · .NET 10 included<br>
   <a href="#getting-started">Setup</a> ·
   <a href="#everyday-use">Everyday use</a> ·
   <a href="#updating">Updating</a> ·
@@ -61,13 +61,13 @@ The default install folder is `%LOCALAPPDATA%\Programs\Mouse Without Borders`. O
 ### Connect your PCs
 
 1. **Open Machine Setup.** On each PC, right-click the Mouse Without Borders icon near the Windows clock and choose **Settings**.
-2. **Make one PC visible.** Choose **Make this PC visible**. You have two minutes to find it from the other PC.
+2. **Make one PC discoverable.** Choose **Make this PC discoverable**. You have two minutes to find it from the other PC.
 3. **Pair from the other PC.** Click **Find PCs**, then **Connect** beside the right computer. If all six digits match, click **Numbers match** on both screens. MWB shares the key automatically.
 4. **Match your desk.** The solid green name bar identifies this PC. Drag the tiles into position on either PC and click **Apply** once. Repeat the pairing step to add more PCs, up to four in total.
 
 **Already have the key?** Enter the other PC’s Windows name and saved key under **Manual setup**, then click **Apply**. You can change the shared key later with **Apply**.
 
-**Combining two groups?** When each group has two PCs, put all four online and make sure the saved keys match. Make one PC visible in the first group. In the second group, click **Find PCs → Connect**. The first group keeps its layout and the two joining PCs fill its empty slots. Groups stay separate until someone connects.
+**Combining two groups?** When each group has two PCs, put all four online and make sure the saved keys match. Make one PC discoverable in the first group. In the second group, click **Find PCs → Connect**. The first group keeps its layout and the two joining PCs fill its empty slots. Groups stay separate until someone connects.
 
 **Need room?** Offline PCs still count toward the four-PC limit. Choose **Remove** and **Apply** to free a slot. The removed PC can join again with the key. To revoke the old key, check **Also change key** before applying and keep the remaining PCs online. To move a single PC out of a group, use **Leave group** on that PC.
 
@@ -79,14 +79,14 @@ If MWB can’t find a PC by name, you can [enter its local IP address](docs/RELE
 
 - **Switch and type.** Move to the other screen, click in a document, and start typing. You can start from either PC.
 - **Copy and paste.** Copy text or take a screenshot, move to the other PC, and press **Ctrl+V**.
-- **Jump back home.** If you’d like a shortcut, enable **Return to this PC** in **Settings → Options**. Press **Ctrl+Alt+Home** on that keyboard to bring control back.
+- **Jump back home.** If you’d like a shortcut, enable **Return to this PC** in **Settings → General**. Press **Ctrl+Alt+Home** on that keyboard to bring control back.
 
 ### Adjusting screen edges and shortcuts
 
-Open **Settings → Options** on the PC you want to adjust. A filled gray circle means the option is on by default. A hollow circle means off. Hover over a setting for its default and a short explanation. The checkbox shows your current choice.
+Open **Settings → General** on the PC you want to adjust. A filled gray circle means the option is on by default. A hollow circle means off. Hover over a setting for its default and a short explanation. The checkbox shows your current choice.
 
 - **Switch at edges** lets you switch freely, require Ctrl or Shift, or turn edge switching off.
-- **Edge resistance** starts at **None**. With **Light push** or **Firm push**, reach the edge and keep moving outward. Waiting or sliding along the edge does not switch PCs. In relative mouse mode the receiving PC uses its own edge resistance.
+- Open **Settings → Screen Edges** to adjust resistance and glow for your group.
 - **Stay on this PC in full-screen apps** is on by default. Clear it to allow an edge switch during a full-screen app or presentation.
 - **Keyboard shortcuts** opens the assignments. **Return to this PC** works independently, even when the other shortcuts are disabled.
 
@@ -107,7 +107,7 @@ Look for the two arrows by the Windows clock. Hover to see which PCs are online.
 
 When the last connection drops, the icon waits three seconds before changing color. A quick reconnect won’t make it flicker, and you can use your local mouse and keyboard right away.
 
-MWB runs quietly by default. Open **Settings → Network** to see which PCs connected or disconnected and when. For occasional Windows alerts, turn on **Show background notifications** under **Options**.
+MWB runs quietly by default. Open **Settings → Network** to see which PCs connected or disconnected and when. For occasional Windows alerts, turn on **Show background notifications** under **General**.
 
 Right-click the tray icon for **Settings**, **File Transfers**, **About**, or **Exit**. After you receive files, **Open last received folder** takes you straight to them.
 
@@ -132,7 +132,7 @@ MWB can send the next part of a file while the other PC checks and saves the pre
 
 **Pause** keeps the unfinished copy so you can resume. **Cancel** removes the unfinished copy and leaves completed files in place. If a drive is offline or another app has the file open, MWB shows **Cleanup pending** and retries.
 
-Pick a different receiving folder in **Settings → Options**. See the [file transfer guide](docs/FILE_TRANSFERS.md) for pausing, resuming, and recovering interrupted copies.
+Pick a different receiving folder in **Settings → General**. See the [file transfer guide](docs/FILE_TRANSFERS.md) for pausing, resuming, and recovering interrupted copies.
 
 <details>
 <summary>Curious about your connection?</summary>
@@ -143,13 +143,21 @@ Open **Settings → Network** to compare response times over the last minute. Ea
   <a href="docs/images/network.png"><img src="docs/images/network.png" width="730" alt="One shared round-trip graph, a row of readings for each PC and recent connections"></a>
 </p>
 
-**Mini Log** has connection errors and detailed readings. You’ll find **Use UDP for pointer movement** in **Settings → Options**. [How to read the Network tab](docs/RELEASE_1.2.6.md#reading-the-network-tab)
+**Mini Log** has connection errors and detailed readings. You’ll find **Use UDP for pointer movement** in **Settings → General**. [How to read the Network tab](docs/RELEASE_1.2.6.md#reading-the-network-tab)
 
 To [measure file transfer speed and input latency](docs/RELEASE_1.2.9.md#transfer-tests), open **Mini Log → Test transfers…** on both PCs and start **Quick test** on one. This optional test can temporarily use most of your network bandwidth.
 
 To [test clipboard sharing](docs/RELEASE_1.2.8.md#clipboard-tests), open **Mini Log → Test clipboard…** on both PCs. Choose **Quick test** on just one. Tests replace both clipboards with generated samples.
 
 </details>
+
+## Screen Edges
+
+Fresh installs start with **None** and the glow off. Choose **Light**, **Medium** or **Strong** to require a deliberate push across the edge. Each uses the same 10 ms minimum push and resets after 50 ms of inactivity. The distance increases from 700 to 1,300 to 2,000 input pixels. The feel depends on your mouse and pointer settings. Waiting at the edge never completes a push.
+
+Choosing a strength from **None** enables the soft jade glow. Pick a color or turn off the glow if you prefer. Changing between strengths keeps that choice. Returning to **None** turns the glow off. You can then enable just the glow. It stays visible near a connected edge, even when you pause. Approaching the edge adds no pressure.
+
+Install 1.5.0 on each PC. A joining PC adopts the group’s settings. Resistance, glow and color sync automatically. Each setting keeps its own most recent edit, including offline changes. Keep the PCs’ clocks accurate. **General** settings stay local. When upgrading from 1.4.9, Light push becomes Light and Firm push becomes Strong.
 
 ## Updating
 

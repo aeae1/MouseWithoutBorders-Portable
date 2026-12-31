@@ -18,8 +18,8 @@ internal sealed partial class SetupController
     private const byte Manual = 1, Members = 2;
     private sealed record Request(string Op, Guid From, Guid To, Guid Change,
         SetupHello Hello = null, DeskProposal Plan = null, long Serial = 0, bool KeyChanged = false,
-        DeskPeer[] Roster = null, Guid Invitation = default);
-    private sealed record Reply(string Status, SetupHello Hello = null, DeskProposal Plan = null, Guid[] Active = null);
+        DeskPeer[] Roster = null, Guid Invitation = default, EdgeOptions Edges = null);
+    private sealed record Reply(string Status, SetupHello Hello = null, DeskProposal Plan = null, Guid[] Active = null, EdgeOptions Edges = null);
     private readonly SemaphoreSlim clients = new(6, 6);
     private TcpListener listener;
     private long serial;
@@ -141,6 +141,9 @@ internal sealed partial class SetupController
                 original.Desk.Secret != book.Desk.Secret) return;
             switch (request.Op)
             {
+                case "edges1":
+                    await AnswerEdgesAsync(channel, original, request, ct);
+                    return;
                 case "status":
                     var desk = book.Desk;
                     var committed = desk.Generation == request.Change && desk.Secret == original.Desk.Secret &&
@@ -293,6 +296,7 @@ internal sealed partial class SetupController
             {
                 lock (gate) if (editing || leaving) Announce();
                 await RecoverAsync();
+                lock (gate) if (!exchangeQueued) QueueEdges();
             }
         }
         catch (OperationCanceledException) { }
@@ -387,7 +391,7 @@ internal sealed partial class SetupController
             var peer = response.Hello;
             if (response.Status == "full") throw new SetupError(Capacity);
             if (response.Status == "busy") throw new SetupError(Blocked);
-            if (response.Status == "expired") throw new SetupError("Make the other PC visible again, then click Find PCs.");
+            if (response.Status == "expired") throw new SetupError("Make the other PC discoverable again, then click Find PCs.");
             if (returning && response.Status == "moved") throw new ContactMoved();
             if (response.Status != "hello" || !local.Compatible(peer, merging) || !SetupDesk.Names.Equals(peer.Name, target.Name)
                 || (group != Guid.Empty && group != peer.Group) || (returning && target.Device != peer.Device))

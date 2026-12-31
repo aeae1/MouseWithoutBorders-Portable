@@ -58,23 +58,23 @@ internal partial class FrmMatrix
                 {
                     "localCaption" or "localName" => $"This PC’s Windows name is {View.Name}. Use this name on another PC for manual setup.",
                     "visibility" => "When the timer ends, this PC stops appearing in new searches. Existing connections stay active.",
-                    "visibilityAction" when View.VisibleUntil > 0 => "End visibility now. PCs already connected stay connected.",
+                    "visibilityAction" when View.VisibleUntil > 0 => "Hide this PC from new searches. Existing connections stay active.",
                     "visibilityAction" when Full => "All four slots are taken. Remove a PC and click Apply to free a slot.",
                     "visibilityAction" when CanMerge => "Let nearby PCs find this PC for two minutes. Two groups of two can connect with the same saved key.",
                     "visibilityAction" => "Let nearby PCs on this network find this PC for two minutes. Check the six digits before accepting a new connection.",
-                    "find" when View.Searching => "Looking for PCs made visible on this network.",
+                    "find" when View.Searching => "Looking for discoverable PCs on this network.",
                     "find" when Full => "You can search, but all four slots are taken. Remove a PC and click Apply before connecting.",
-                    "find" when CanMerge => "Make the other PC visible, then search here only. Two groups of two can join with the same saved key.",
-                    "find" => "Make the other PC visible, then search here. You only need to search from one PC.",
+                    "find" when CanMerge => "Make the other PC discoverable, then search here only. Two groups of two can join with the same saved key.",
+                    "find" => "Make the other PC discoverable, then search here. You only need to search from one PC.",
                     "manualSetup" => Draft.Multiple ? "Apply saves this key for the group. Only PCs in the layout can share control, up to four total." :
                         "Enter the other PC’s name and saved key to join an open slot, or use Find PCs to compare six digits.",
                     "undoKey" => "Restore the saved key and clear the manual connection request. Keep pending layout changes and removals.",
                     "done" => "Close these results and return to the key settings.",
-                    "previousResults" => "Show the previous visible PCs without starting a new search.",
-                    "nextResults" => "Show more visible PCs from this search.",
+                    "previousResults" => "Show the previous page of discoverable PCs.",
+                    "nextResults" => "Show more discoverable PCs from this search.",
                     "reconnect" => "Use the saved key to return to the previous group if a slot is available.",
                     "confirm" => "Confirm only if you requested this connection and all six digits match on both PCs.",
-                    "reject" => "Cancel this connection without sharing a key. Other visible computers stay in the results.",
+                    "reject" => "Cancel this connection without sharing a key. Other discoverable PCs stay in the results.",
                     "compareDigits" or "compareTime" => "Compare all six digits on both PCs before the timer runs out. Reject if any digit differs.",
                     "leaveAnyway" => "Leave even while another PC is editing. Apply gives this PC a fresh key. Other PCs keep theirs.",
                     "undoLeave" => "Cancel the pending leave or local key reset.",
@@ -82,7 +82,7 @@ internal partial class FrmMatrix
                     "layoutTitle" or "layoutHelp" => form.matrixSurface.AccessibleDescription,
                     _ when groupResults.Contains(c) => CanMerge ?
                         "Join two groups of two using the same saved key. All four PCs must be online. To move just one, choose Leave group on it and click Apply first." :
-                        "Joining both groups would exceed four PCs. To move one PC, choose Leave group on it, click Apply, then make it visible again.",
+                        "Joining both groups would exceed four PCs. To move one PC, choose Leave group on it, click Apply, then make it discoverable again.",
                     _ when id.EndsWith("Choose", StringComparison.Ordinal) && Full => "All four slots are taken. Remove a PC and click Apply first.",
                     _ when id.EndsWith("Choose", StringComparison.Ordinal) => c.Text == "Reconnect" ?
                         "Rejoin the original group with the saved key if a slot is open." :

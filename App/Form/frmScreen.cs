@@ -797,6 +797,9 @@ namespace MouseWithoutBorders
             // const int WM_CHANGECBCHAIN = 0x030D;
             switch (m.Msg)
             {
+                case EdgeDisplay.WakeMessage:
+                    edgeDisplay?.Wake();
+                    return;
                 case 0x001A: // WM_SETTINGCHANGE
                 case 0x007E: // WM_DISPLAYCHANGE
                 case 0x02E0: // WM_DPICHANGED
@@ -969,6 +972,8 @@ namespace MouseWithoutBorders
             Common.SendPackage(des, PackageType.CaptureScreenCommand);
         }
 
+        private EdgeDisplay edgeDisplay;
+
         private void FrmScreen_Shown(object sender, EventArgs e)
         {
             MachineStuff.AssertOneInstancePerDesktopSession();
@@ -977,6 +982,7 @@ namespace MouseWithoutBorders
             Hide();
             if (!Common.RunOnLogonDesktop && !Common.RunOnScrSaverDesktop)
             {
+                edgeDisplay ??= new EdgeDisplay(this);
                 try { DurableTransfers.Initialize(); }
                 catch (Exception error) { Logger.Log(error); TransferDialogs.Alert("Transfer recovery could not be loaded: " + error.Message, Application.ProductName); }
             }
