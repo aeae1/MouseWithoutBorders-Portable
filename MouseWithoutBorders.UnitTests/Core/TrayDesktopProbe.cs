@@ -1,5 +1,8 @@
 // Licensed under the MIT license.
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Reflection;
+using System.Text;
 using System.Drawing;
 using System.Windows.Forms;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -10,6 +13,10 @@ namespace MouseWithoutBorders.UnitTests.Core;
 [TestClass, DoNotParallelize]
 public sealed class TrayDesktopProbe
 {
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TrayKey { public int size; public IntPtr window; public uint id; public Guid guid; }
+    [DllImport("shell32.dll")] private static extern int Shell_NotifyIconGetRect(ref TrayKey key, out Rectangle bounds);
+    [DllImport("user32.dll")] private static extern void mouse_event(uint flags, uint x, uint y, uint data, IntPtr extra);
     [STATestMethod]
     public void ExplorerDeliversHoverWithEmptyNativeTipAndFocusStaysPut()
     {
@@ -21,7 +28,7 @@ public sealed class TrayDesktopProbe
         var screen = Screen.PrimaryScreen!;
         var before = Cursor.Position;
         var notes = new List<string>();
-        var log = Path.Combine(Path.GetTempPath(),"mwb-settings-stage-realtray.txt");
+        var log = Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP")!,"mwb-settings-stage-realtray.txt");
         using var icon = TrayConnection.CreateIcon(16,true,false);
         using var notify = new NotifyIcon { Icon=icon, Text="" };
         using var hover = new TrayHover();
@@ -36,16 +43,69 @@ public sealed class TrayDesktopProbe
         {
             notify.Visible = true;
             Pump(320);
-            int y=screen.Bounds.Bottom-18;
-            notes.Add($"screen={screen.Bounds} work={screen.WorkingArea} y={y}");
-            for(int x=screen.Bounds.Right-8; x>screen.Bounds.Right-460 && moves==0; x-=8)
+            var fields=typeof(NotifyIcon).GetFields(BindingFlags.NonPublic|BindingFlags.Instance);
+            notes.Add(string.Join(",",fields.Select(f=>f.Name)));
+            var handle=fields.Select(f=>f.GetValue(notify)).OfType<NativeWindow>().FirstOrDefault();
+            var iconId=fields.FirstOrDefault(f=>f.Name=="_id"||f.Name=="id");
+            void Target()
             {
-                Cursor.Position=new Point(x,y);
-                Pump(60);
+                if(handle==null||iconId==null)return;
+                var key = new TrayKey {size=Marshal.SizeOf<TrayKey>(),window=handle.Handle,id=Convert.ToUInt32(iconId.GetValue(notify))};
+                int hr=Shell_NotifyIconGetRect(ref key,out var b);
+                notes.Add($"shell returned {hr} at {b}");
+                if(hr!=0)return;
+                var xy=new Point((b.X+b.Width)/2,(b.Y+b.Height)/2);
+                if(screen.Bounds.Contains(xy)) { Cursor.Position=xy; Pump(350); }
+            }
+            Target();
+            var screenArea=screen.Bounds;
+            notes.Add($"screen={screenArea} work={screen.WorkingArea} events={moves} pos={Cursor.Position}");
+            if(moves==0)
+            {
+                const string script="""
+                Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+                $ae=[System.Windows.Automation.AutomationElement]
+                $scope=[System.Windows.Automation.TreeScope]
+                $cond=[System.Windows.Automation.PropertyCondition]::new($ae::ClassNameProperty,'Shell_TrayWnd')
+                $taskbar=$ae::RootElement.FindFirst($scope::Children,$cond)
+                $barItems=$taskbar.FindAll($scope::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
+                foreach ($el in $barItems){
+                  $c=$el.Current
+                  Write-Output "$($c.ClassName) $($c.AutomationId) $($c.Name) $($c.BoundingRectangle)"
+                  if ($c.Name -match '^Show hidden icons' -or $c.AutomationId -match 'Chevron' -or $c.ClassName -match 'ChevronIcon') {
+                    $r=$c.BoundingRectangle
+                    if($r.Width -gt 1 -and $r.Width -lt 150){ Write-Output ("HIT "+[int]($r.X+$r.Width/2)+" "+[int]($r.Y+$r.Height/2)); break }
+                  }
+                }
+                """;
+                using var proc=Process.Start(new ProcessStartInfo("powershell.exe","-NoProfile -EncodedCommand "+Convert.ToBase64String(Encoding.Unicode.GetBytes(script))){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true})!;
+                var output=proc.StandardOutput.ReadToEnd();
+                notes.Add(output);
+                var hit=output.Split('\n').FirstOrDefault(l=>l.StartsWith("HIT "))?.Trim().Split(' ');
+                if(hit!=null)
+                {
+                    var caret=new Point(int.Parse(hit[1]),int.Parse(hit[2]));
+                    if(screenArea.Contains(caret))
+                    {
+                        Cursor.Position=caret;
+                        Pump(110);
+                        mouse_event(2,0,0,0,IntPtr.Zero);
+                        Pump(100);
+                        mouse_event(4,0,0,0,IntPtr.Zero);
+                        Pump(600);
+                        Target();
+                        for(int j=1;j<=6&&moves==0;j++)
+                        for(int i=-7;i<=7&&moves==0;i++)
+                        {
+                            var pos=new Point(caret.X+20*i,screen.WorkingArea.Bottom-20*j);
+                            if(screenArea.Contains(pos)){ Cursor.Position=pos; Pump(65); }
+                        }
+                    }
+                }
             }
             Pump(550);
             notes.Add($"moves={moves} pos={Cursor.Position} armed={hover.Armed}");
-            Assert.IsTrue(moves>0,"The runner did not expose the test icon in its primary taskbar.");
+            Assert.IsTrue(moves>0,"No Explorer hover events after attempting to expose the icon.");
             Assert.IsTrue(hover.Poll(false),"Expected a hover from Explorer");
             var foreground=NativeMethods.GetForegroundWindow();
             var desk=new TrayDesk("net",["lenovo","net"],false,["lenovo"]);
