@@ -80,6 +80,25 @@ public sealed class ClipboardMemoryTests
         }
     }
 
+    // Just as for GetText, WinForms can return null on brief clipboard
+    // contention. Never rewrite the image or retry a changed selection.
+    private static Bitmap ReadWinFormsImage(uint sequence)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            Assert.AreEqual(sequence, SharedClipboard.GetClipboardSequenceNumber());
+            try
+            {
+                var image = WindowsClipboard.GetImage();
+                if (image is Bitmap bitmap) return bitmap;
+                using (image) Assert.IsNull(image, "Unexpected clipboard image type.");
+            }
+            catch (ExternalException) when (attempt < 8) { }
+            Assert.IsTrue(attempt < 8, "WinForms could not read the original clipboard image.");
+            System.Threading.Thread.Sleep(12);
+        }
+    }
+
     [TestMethod]
     public Task RepeatedImageCopiesDoNotAccumulateBitmaps() => OnDesktop(owner =>
     {
@@ -93,8 +112,7 @@ public sealed class ClipboardMemoryTests
             var sequence = Write(owner, image);
             using var native = ReadAfterWrite(owner, sequence);
             Assert.IsTrue(ClipboardPicture.Matches(native, sample), $"Native image {index}");
-            using var actual = WindowsClipboard.GetImage() as Bitmap;
-            Assert.IsNotNull(actual);
+            using var actual = ReadWinFormsImage(sequence);
             Assert.IsTrue(ClipboardPicture.Matches(actual, sample), $"Image {index}");
             Assert.AreEqual(sequence, SharedClipboard.GetClipboardSequenceNumber());
             Application.DoEvents();
@@ -109,6 +127,10 @@ public sealed class ClipboardMemoryTests
         for (int i = 4; i < 76; i++) Round(i);
         uint final = GetGuiResources(process.Handle, 0);
         Assert.IsTrue(final <= initial + 4, $"GDI count grew from {initial} to {final}.");
+        if (Environment.GetEnvironmentVariable("RUNNER_TEMP") is string dir &&
+            Environment.GetEnvironmentVariable("MWB_SETTINGS_PREVIEWS") != null)
+            File.WriteAllText(Path.Combine(dir, "mwb-settings-stage-clipboard-handles.txt"),
+                $"72 image copies, GDI {initial} -> {final}.");
     });
 
     [TestMethod]

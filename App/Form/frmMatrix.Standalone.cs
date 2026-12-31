@@ -50,6 +50,19 @@ internal partial class FrmMatrix
         // Reserve space on the right using the actual native tab rectangles.
         // A fixed pixel offset would overlap Installation or About at larger fonts.
         bool arranging = false;
+        // On a desktop narrower than the scaled window, native tab widths
+        // and right anchoring can settle *after* the initial SizeChanged.
+        // Adjust only the button, never the window, on a later tab switch.
+        void KeepClear()
+        {
+            if (IsDisposed || Disposing || tabs.TabCount == 0 || !tabs.IsHandleCreated || tabs.Parent != this) return;
+            int start = tabs.GetTabRect(tabs.TabCount - 1).Right + 4;
+            if (transfers.Left >= start) return;
+            int minimum = TextRenderer.MeasureText(transfers.Text, transfers.Font).Width + 4;
+            int left = Math.Min(start, ClientSize.Width - minimum - 2);
+            if (left > transfers.Left)
+                transfers.SetBounds(left, 0, Math.Max(minimum, transfers.Right - left), transfers.Height);
+        }
         void Arrange()
         {
             if (arranging || tabs.TabCount == 0 || !tabs.IsHandleCreated || tabs.Parent != this || WindowState == FormWindowState.Minimized) return;
@@ -74,15 +87,12 @@ internal partial class FrmMatrix
                 {
                     tabPageMain.Text = "Setup";
                     tabs.Padding = new Point(1, 3);
-                    gap = 4;
-                    // Recheck the actual space after compacting the tab strip.
-                    // Keep the full label and give the gap priority over padding.
-                    int available = ClientSize.Width - tabs.GetTabRect(tabs.TabCount - 1).Right - gap * 2;
-                    width = Math.Clamp(available, text.Width + 4, text.Width + gap * 2);
-                    if (NeededWidth() > ClientSize.Width) gap = 2;
+                    gap = 2;
+                    width = text.Width + 4;
                 }
                 int height = Math.Max(text.Height + 4, tabs.DisplayRectangle.Top - 2);
                 transfers.SetBounds(ClientSize.Width - gap - width, 0, width, height);
+                KeepClear();
             }
             finally { arranging = false; }
         }
@@ -94,7 +104,9 @@ internal partial class FrmMatrix
         tabs.HandleCreated += (_, _) => Arrange();
         DpiChanged += (_, _) => Arrange();
         Shown += (_, _) => Arrange();
+        tabs.SelectedIndexChanged += (_, _) => KeepClear();
         Arrange();
+        if (IsHandleCreated) BeginInvoke((Action)KeepClear);
     }
 
     private void ConfigurePortableMachineTiles()
