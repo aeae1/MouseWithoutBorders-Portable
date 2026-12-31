@@ -110,7 +110,13 @@ internal static class Event
                     PrepareToSwitchToMachine(target, p, edgePush.ExitSide);
                 }
             }
-            else edgePush.Cancel(e.dwFlags == WM.WM_MOUSEMOVE ? "Switching disabled" : "Button or wheel");
+            else
+            {
+                edgePush.Cancel(e.dwFlags == WM.WM_MOUSEMOVE ? "Switching disabled" : "Button or wheel");
+                // Keep the actual location available for a stationary key press.
+                if (!isEasyMouseEnabled && e.dwFlags == WM.WM_MOUSEMOVE && Common.DesMachineID == Common.MachineID)
+                    EdgeMotion.Track(EdgePush.OnScreen(MachineStuff.DesktopBounds, e.X, e.Y));
+            }
 
             if (MachineStuff.desMachineID != Common.MachineID && MachineStuff.SwitchLocation.Count <= 0)
             {
@@ -185,8 +191,9 @@ internal static class Event
 
     internal static bool IsSwitchingByMouseEnabled()
     {
-        return EmergencyReturn.CanSwitch &&
-            ((EasyMouseOption)Setting.Values.EasyMouse == EasyMouseOption.Enable || InputHook.EasyMouseKeyDown);
+        int keys = InputHook.EdgeModifiers;
+        return EmergencyReturn.CanSwitch && EdgeAccess.Allows(Setting.Values.EasyMouse, keys)
+            && SetupController.Current?.PermitsEdge(keys) != false;
     }
 
     internal static void PrepareToSwitchToMachine(ID newDesMachineID, Point desMachineXY, string exitSide = null)
@@ -242,6 +249,7 @@ internal static class Event
 
             if (EmergencyReturn.CanSwitch && MachineStuff.NewDesMachineID == newDesMachineID)
             {
+                EdgeMotion.Clear();
                 CompleteSwitch(previous, newDesMachineID, handoff: true);
                 EdgeFeedback.Cross(previous, newDesMachineID, desMachineXY, exitSide);
             }

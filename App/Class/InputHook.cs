@@ -16,6 +16,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows.Forms;
 
 using Microsoft.PowerToys.Settings.UI.Library;
@@ -76,7 +77,7 @@ namespace MouseWithoutBorders.Class
 
         private static bool winDown;
         private static bool altDown;
-        private static bool shiftDown;
+        private static readonly EdgeModifierKeys edgeKeys = new();
 
         // A tag travels with each SendInput event. An injection failure cannot
         // mask the next physical event on either hook.
@@ -84,14 +85,42 @@ namespace MouseWithoutBorders.Class
 
         internal static bool IsOwnInput(IntPtr extraInfo) => extraInfo == InjectionTag;
 
-        internal static bool CtrlDown { get; private set; }
-
-        internal static bool EasyMouseKeyDown => (EasyMouseOption)Setting.Values.EasyMouse switch
+        // Both the hook and the display read the same snapshot. A reset on
+        // another thread must not be undone by a stale read on the hook.
+        internal sealed class EdgeModifierKeys
         {
-            EasyMouseOption.Ctrl => CtrlDown,
-            EasyMouseOption.Shift => shiftDown,
-            _ => false,
-        };
+            // Low pair = left Ctrl/Shift, high pair = right Ctrl/Shift.
+            private int sides;
+            private static int Fold(int keys) => (keys | (keys >> 2)) & 3;
+            internal int Mask => Fold(Volatile.Read(ref sides));
+
+            // Report only a change to the effective mask. Key repeats and
+            // releasing just one of two held keys need no display update.
+            internal bool Set(VK key, bool down)
+            {
+                int bit = key switch
+                {
+                    VK.LCONTROL => 1,
+                    VK.LSHIFT => 2,
+                    VK.RCONTROL => 4,
+                    VK.RSHIFT => 8,
+                    _ => 0,
+                };
+                if (bit == 0) return false;
+                int before = down ? Interlocked.Or(ref sides, bit) : Interlocked.And(ref sides, ~bit);
+                return Fold(before) != Fold(down ? before | bit : before & ~bit);
+            }
+
+            internal bool Reset(bool controlOnly = false)
+            {
+                int clear = controlOnly ? 0b0101 : 0b1111;
+                return (Interlocked.And(ref sides, ~clear) & clear) != 0;
+            }
+        }
+
+        internal static int EdgeModifiers => edgeKeys.Mask;
+        internal static bool CtrlDown => (EdgeModifiers & 1) != 0;
+        private static bool ShiftDown => (EdgeModifiers & 2) != 0;
 
         internal InputHook()
         {
@@ -192,6 +221,8 @@ namespace MouseWithoutBorders.Class
                     // throw new Win32Exception(errorCode);
                     Logger.Log("Exception uninstalling keyboard hook, error code: " + errorCode.ToString(CultureInfo.CurrentCulture));
                 }
+                // Do not let a finalized older hook clear its replacement.
+                if (ReferenceEquals(Common.Hook, this)) ResetLastSwitchKeys();
             }
         }
 
@@ -352,7 +383,7 @@ namespace MouseWithoutBorders.Class
             if (keyboardHookStruct.VkCode == (int)VK.HOME &&
                 (keyboardHookStruct.Flags & (int)WM.LLKHF.INJECTED) == 0 &&
                 returnShortcut.Consume((keyboardHookStruct.Flags & (int)WM.LLKHF.UP) != 0,
-                    CtrlDown && altDown && !shiftDown && !winDown, Setting.Values.EmergencyReturnEnabled,
+                    CtrlDown && altDown && !ShiftDown && !winDown, Setting.Values.EmergencyReturnEnabled,
                     EmergencyReturn.Remote, EmergencyReturn.Now))
             {
                 ResetLastSwitchKeys();
@@ -386,9 +417,15 @@ namespace MouseWithoutBorders.Class
 
         private bool ProcessKeyEx(int vkCode, int flags, KEYBDDATA hookCallbackKeybdData)
         {
-            if ((flags & (int)WM.LLKHF.UP) == (int)WM.LLKHF.UP)
+            bool released = (flags & (int)WM.LLKHF.UP) != 0;
+            if ((VK)vkCode is VK.LCONTROL or VK.RCONTROL or VK.LSHIFT or VK.RSHIFT)
             {
+                if (edgeKeys.Set((VK)vkCode, !released)) EdgeMotion.Recheck(ID.NONE);
+                return true;
+            }
 
+            if (released)
+            {
                 switch ((VK)vkCode)
                 {
                     case VK.LWIN:
@@ -396,19 +433,9 @@ namespace MouseWithoutBorders.Class
                         winDown = false;
                         break;
 
-                    case VK.LCONTROL:
-                    case VK.RCONTROL:
-                        CtrlDown = false;
-                        break;
-
                     case VK.LMENU:
                     case VK.RMENU:
                         altDown = false;
-                        break;
-
-                    case VK.LSHIFT:
-                    case VK.RSHIFT:
-                        shiftDown = false;
                         break;
 
                     default:
@@ -425,25 +452,16 @@ namespace MouseWithoutBorders.Class
                         winDown = true;
                         break;
 
-                    case VK.LCONTROL:
-                    case VK.RCONTROL:
-                        CtrlDown = true;
-                        break;
-
                     case VK.LMENU:
                     case VK.RMENU:
                         altDown = true;
                         break;
 
-                    case VK.LSHIFT:
-                    case VK.RSHIFT:
-                        shiftDown = true;
-                        break;
-
                     case VK.DELETE:
                         if (CtrlDown && altDown)
                         {
-                            CtrlDown = altDown = false;
+                            altDown = false;
+                            if (edgeKeys.Reset(controlOnly: true)) EdgeMotion.Recheck(ID.NONE);
                             KeyboardEvent(hookCallbackKeybdData);
 
                             if (Common.DesMachineID != ID.ALL)
@@ -514,14 +532,14 @@ namespace MouseWithoutBorders.Class
                 return true;
             }
 
-            if (Common.HotkeyMatched(vkCode, winDown, CtrlDown, altDown, shiftDown, Setting.Values.HotKeySwitch2AllPC))
+            if (Common.HotkeyMatched(vkCode, winDown, CtrlDown, altDown, ShiftDown, Setting.Values.HotKeySwitch2AllPC))
             {
                 ResetLastSwitchKeys();
                 MachineStuff.SwitchToMultipleMode(Common.DesMachineID != ID.ALL, true);
                 return false;
             }
 
-            if (Common.HotkeyMatched(vkCode, winDown, CtrlDown, altDown, shiftDown, Setting.Values.HotKeyLockMachine))
+            if (Common.HotkeyMatched(vkCode, winDown, CtrlDown, altDown, ShiftDown, Setting.Values.HotKeyLockMachine))
             {
                 if (!Common.RunOnLogonDesktop
                     && !Common.RunOnScrSaverDesktop)
@@ -549,7 +567,7 @@ namespace MouseWithoutBorders.Class
                     return false;
                 }
             }
-            else if (Common.HotkeyMatched(vkCode, winDown, CtrlDown, altDown, shiftDown, Setting.Values.HotKeyReconnect))
+            else if (Common.HotkeyMatched(vkCode, winDown, CtrlDown, altDown, ShiftDown, Setting.Values.HotKeyReconnect))
             {
                 Common.ShowToolTip("Reconnecting...", 2000);
                 Common.LastReconnectByHotKeyTime = Common.GetTick();
@@ -559,14 +577,14 @@ namespace MouseWithoutBorders.Class
 
             if (CtrlDown && altDown)
             {
-                if (shiftDown && vkCode == Setting.Values.HotKeyExitMM &&
+                if (ShiftDown && vkCode == Setting.Values.HotKeyExitMM &&
                     (Common.DesMachineID == Common.MachineID || Common.DesMachineID == ID.ALL))
                 {
                     // Quit may stay open if preferences or recovery records cannot be saved.
                     // Keep the tray accessible until shutdown has actually been accepted.
                     Common.DoSomethingInUIThread(() => Common.MainForm.Quit(false, false));
                 }
-                else if (shiftDown || winDown)
+                else if (ShiftDown || winDown)
                 {
                     // The following else cases should work if control and alt modifiers are pressed. The hotkeys should still be captured.
                     // But if any of the other 2 modifiers (shift or win) are pressed, they hotkeys should not be activated.
@@ -607,7 +625,8 @@ namespace MouseWithoutBorders.Class
 
         internal void ResetLastSwitchKeys()
         {
-            CtrlDown = winDown = altDown = shiftDown = false;
+            winDown = altDown = false;
+            if (edgeKeys.Reset()) EdgeMotion.Recheck(ID.NONE);
         }
     }
 }

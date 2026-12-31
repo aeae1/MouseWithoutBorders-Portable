@@ -11,6 +11,13 @@ internal readonly record struct EdgeMotion(Point Position, bool FromPeer, long A
 {
     internal static volatile Action<EdgeMotion> Observe;
     internal ID Controller { get; init; }
+    internal bool Rechecking { get; init; }
+    internal static volatile Action<ID> Refresh;
+
+    internal static void Recheck(ID controller)
+    {
+        if (tracking) Refresh?.Invoke(controller);
+    }
 
     internal static bool Near(MyRectangle b, Point p, int range)
     {
@@ -47,12 +54,21 @@ internal readonly record struct EdgeMotion(Point Position, bool FromPeer, long A
 
     // Read the live, authenticated routes without calling the switching routine.
     // That routine writes the next destination and changes cursor coordinates.
+    internal bool Eligible(LiteLink[] links)
+    {
+        if (!FromPeer) return Event.IsSwitchingByMouseEnabled();
+        foreach (var link in links)
+            if (link.Peer == Controller && link.Alive)
+                return link.Received.EdgeKeys.Allows(Setting.Values.EasyMouse, Environment.TickCount64);
+        return false;
+    }
+
     internal EdgeCue? Resolve(EdgeLook look, long now)
     {
         var links = Common.Sk?.Hub?.Active;
         if (At == 0 || !look.Enabled || now - At > 120 || links == null || links.Length == 0 ||
             Common.DesMachineID != Common.MachineID || !EmergencyReturn.CanSwitch ||
-            (FromPeer ? !Common.IsConnectedTo(Controller) : !Event.IsSwitchingByMouseEnabled()))
+            !Eligible(links))
             return null;
 
         var slots = MachineStuff.MachineMatrix;
@@ -165,7 +181,19 @@ internal sealed class EdgeHover
     internal EdgeCue? Update(EdgeMotion? sample, EdgeLook look, long now)
     {
         if (!look.Enabled || sample is { At: 0 }) { Clear(); return null; }
-        if (sample is { } moved) last = moved;
+        if (sample is { } moved)
+        {
+            // Never revive an old position after Windows has parked or
+            // warped the pointer without delivering a fresh mouse report.
+            if (moved.Rechecking && (readCursor() is not { } actual ||
+                Math.Abs((long)actual.X - moved.Position.X) > 3 ||
+                Math.Abs((long)actual.Y - moved.Position.Y) > 3))
+            {
+                Clear();
+                return null;
+            }
+            last = moved;
+        }
         else
         {
             if (last.At == 0) return null;

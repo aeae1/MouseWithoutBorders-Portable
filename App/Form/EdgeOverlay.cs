@@ -177,6 +177,7 @@ internal sealed class EdgeDisplay : IDisposable
         clock.Tick += (_, _) => PaintNext();
         EdgeFeedback.Sink = Offer;
         EdgeMotion.Observe = Observe;
+        EdgeMotion.Refresh = Recheck;
     }
 
     // A single asynchronous wake-up per burst. No WinForms calls on the
@@ -189,6 +190,11 @@ internal sealed class EdgeDisplay : IDisposable
     private void Observe(EdgeMotion sample)
     {
         if (mailbox.Observe(sample)) Notify();
+    }
+
+    private void Recheck(ID controller)
+    {
+        if (mailbox.Recheck(controller, EdgeLab.Now)) Notify();
     }
 
     private void Notify()
@@ -254,6 +260,8 @@ internal sealed class EdgeDisplay : IDisposable
             {
                 if (latest is { } signal && signal.Alpha(look, now) <= 0) latest = null;
                 var rest = hover.Update(motion, look, now);
+                if (motion is { Rechecking: true } && rest == null && latest?.Kind == CueKind.Push)
+                    latest = null;
                 if (EdgeHover.Frame(latest, rest, look, now) is { } cue)
                 {
                     // Keep the timer and mailbox responsive even on a frozen
@@ -294,6 +302,7 @@ internal sealed class EdgeDisplay : IDisposable
         host = IntPtr.Zero;
         if (EdgeFeedback.Sink == Offer) EdgeFeedback.Sink = null;
         if (EdgeMotion.Observe == Observe) EdgeMotion.Observe = null;
+        if (EdgeMotion.Refresh == Recheck) EdgeMotion.Refresh = null;
         clock.Dispose();
         overlay?.Dispose();
         mailbox.Reset();

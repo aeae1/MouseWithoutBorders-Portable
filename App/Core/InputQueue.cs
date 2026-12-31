@@ -159,6 +159,7 @@ internal sealed class PacketWindow
     internal long UdpSent, UdpReceived;
     internal readonly MotionOrder Motion = new();
     internal EdgePush RelativePush;
+    internal readonly PeerEdgeKeys EdgeKeys = new();
     internal readonly QueuePeaks DragDelivery = new();
     internal long DragCombined;
     internal MOUSEDATA? LastDragPosition;

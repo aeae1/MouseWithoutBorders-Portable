@@ -202,6 +202,78 @@ public sealed class ScreenEdgeSyncTests
     }
 
     [TestMethod]
+    public async Task EachNewSwitchRuleGetsOneAttemptDuringBackoff()
+    {
+        using var pcs = new Network(2, testEdges: true);
+        await pcs.Join(1);
+        var host = pcs[0];
+        int dials = 0;
+        pcs.BeforeDial = (from, _) =>
+        {
+            if (from == 0) Interlocked.Increment(ref dials);
+            throw new SocketException((int)SocketError.HostUnreachable);
+        };
+        pcs.EdgePeersOnline = true;
+        await host.SyncEdgesAsync().WaitAsync(pcs.Token);
+        int expected = 1;
+        foreach (int mode in new[] { 2, 3, 1 })
+        {
+            // This cosmetic edit starts a batch but cannot bypass backoff.
+            host.EditEdges(rgb: Sky + mode);
+            host.EditEdges(activation: mode);
+            await pcs.Until(() => !host.EdgeExchangePending).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.AreEqual(++expected, Volatile.Read(ref dials), "A new switch rule was held by the old failure.");
+
+            // The fresh attempt failed too. A duplicate or another setting
+            // must not trigger a stream of new attempts during the cooldown.
+            host.EditEdges(activation: mode, rgb: Rose + mode);
+            await pcs.Until(() => !host.EdgeExchangePending).WaitAsync(TimeSpan.FromSeconds(5));
+            await host.SyncEdgesAsync(force: false).WaitAsync(pcs.Token);
+            Assert.AreEqual(expected, Volatile.Read(ref dials));
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task OlderFailedExchangeCannotDelayOrLoseANewerActivation(bool forced)
+    {
+        using var pcs = new Network(2, testEdges: true);
+        await pcs.Join(1);
+        var host = pcs[0];
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int dials = 0;
+        pcs.BeforeDial = async (from, _) =>
+        {
+            // Only a new outgoing attempt by the editor can deliver the edit.
+            if (from != 0) throw new SocketException((int)SocketError.HostUnreachable);
+            if (Interlocked.Increment(ref dials) != 1) return;
+            started.TrySetResult();
+            await resume.Task;
+            throw new SocketException((int)SocketError.HostUnreachable);
+        };
+        pcs.EdgePeersOnline = true;
+        Task first = forced ? host.SyncEdgesAsync() : Task.CompletedTask;
+        if (!forced) host.EditEdges(rgb: Sky);
+        try
+        {
+            await started.Task.WaitAsync(pcs.Token);
+            host.EditEdges(activation: 2);
+            host.EditEdges(activation: 3);
+            host.EditEdges(activation: 1, rgb: Amber);
+            Assert.AreEqual(1, Volatile.Read(ref dials), "Concurrent exchanges overlapped.");
+        }
+        finally { resume.TrySetResult(); }
+        await first.WaitAsync(pcs.Token);
+        var expected = host.Edges;
+        await pcs.Until(() => pcs[1].Edges == expected && !host.EdgeExchangePending)
+            .WaitAsync(TimeSpan.FromSeconds(5));
+        CheckAll(pcs, expected, 0, 1);
+        Assert.AreEqual(2, Volatile.Read(ref dials), "Expected one follow-up carrying the latest snapshot.");
+    }
+
+    [TestMethod]
     public async Task FailedWritesKeepTheSavedOptionsAndRetryAfterRecovery()
     {
         using var pcs = new Network(2, testEdges: true);

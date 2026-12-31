@@ -171,7 +171,8 @@ internal static class Receiver
                             var profile = EdgeLab.Current;
                             int resistance = profile.Mode == EdgeMode.Original ? Setting.Values.EdgeResistance : 0;
                             bool immediate = profile.Mode == EdgeMode.None;
-                            bool allowed = !p.IsEmpty;
+                            bool allowed = !p.IsEmpty && (source == null ||
+                                source.EdgeKeys.Allows(Setting.Values.EasyMouse, Environment.TickCount64, relative: true));
                             if (source != null && (allowed || source.RelativePush.Active))
                             {
                                 bool open = source.RelativePush.Allow(profile, resistance, Common.MachineID,

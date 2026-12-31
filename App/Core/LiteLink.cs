@@ -23,6 +23,8 @@ internal sealed class LiteLink
     private bool advertisedOrder;
     internal volatile bool EdgeCapable;
     internal volatile bool EdgeSyncCapable;
+    internal volatile bool EdgeKeysCapable;
+    private int lastEdgeState = -1;
     internal bool OrderedCopies => AcceptsCopies && protocol.Ordered;
     private volatile bool peerSharing;
     internal bool ClipboardReady => Alive && clipboardV2;
@@ -101,6 +103,27 @@ internal sealed class LiteLink
         Md = new MOUSEDATA { dwFlags = type, X = session, Y = sequence },
     });
 
+    internal void PostModeNotice(MOUSEDATA notice)
+    {
+        if (Alive) queue.Probe(new DATA { Des = Peer, Type = PackageType.Hi, Md = notice });
+    }
+
+    // The existing single writer sends the current state before the first
+    // move, even when the key was pressed before this PC took control.
+    private void SendEdgeKeys(bool refresh)
+    {
+        if (!EdgeKeysCapable || Common.DesMachineID != Peer || Peer is ID.NONE or ID.ALL) return;
+        int mode = Setting.Values.EasyMouse;
+        int keys = InputHook.EdgeModifiers;
+        int state = (mode << 2) | keys;
+        if (!refresh && state == lastEdgeState) return;
+        // The two PCs can independently choose their primary route.
+        // Only this side's active writer may announce its current modifiers.
+        if (!Array.Exists(owner.Hub.Active, link => ReferenceEquals(link, this))) return;
+        owner.TcpSend(tcp, new DATA { Type = PackageType.Hi, Des = Peer, Md = EdgeAccess.Snapshot(mode, keys) });
+        lastEdgeState = state;
+    }
+
     internal void ProbeMovement(int session, int sequence) => motion?.ProbeTransfer(session, sequence);
 
     internal void CancelInput(DATA cancel) => queue.CancelInput(cancel);
@@ -113,6 +136,7 @@ internal sealed class LiteLink
     private void ReleaseRemote(DATA cancel, bool hide = true)
     {
         latest = null;
+        lastEdgeState = -1;
         void Write(DATA frame)
         {
             frame.Id = Interlocked.Increment(ref Package.PackageID);
@@ -135,9 +159,11 @@ internal sealed class LiteLink
         queue.Stop();
         protocol.Stop();
         channel.Dispose();
+        SetupController.Current?.ForgetModeNotice(this);
         owner.Hub.Detach(this);
         lock (Received.Gate)
         {
+            if (Received.EdgeKeys.Clear(tcp)) EdgeMotion.Recheck(Peer);
             Received.RelativePush.Cancel("Disconnected");
             if (Received.Held.OwnedBy(tcp)) Release();
             Received.Drag.Disconnect(tcp);
@@ -179,6 +205,24 @@ internal sealed class LiteLink
         if (packet.Md.dwFlags == ClipboardInline.Tag) { inlineReader.Receive(tcp, this, packet); return; }
         if (packet.Src != Peer || packet.Des != Common.MachineID) return;
         var data = packet.Md;
+        if (data.dwFlags == EdgeAccess.KeysTag)
+        {
+            if (data.X == -1 && data.Y == 1 && data.WheelDelta == 0) { EdgeKeysCapable = true; return; }
+            if (!EdgeKeysCapable) return;
+            lock (Received.Gate)
+            {
+                if (!Alive || !Received.EdgeKeys.Update(tcp, data, Environment.TickCount64)) return;
+                if (!Received.EdgeKeys.Allows(Setting.Values.EasyMouse, Environment.TickCount64))
+                    Received.RelativePush.Cancel("Modifier released");
+            }
+            EdgeMotion.Recheck(Peer);
+            return;
+        }
+        if (data.dwFlags == EdgeAccess.EditTag)
+        {
+            if (EdgeKeysCapable) SetupController.Current?.ReceiveModeNotice(this, data);
+            return;
+        }
         if (data.dwFlags == EdgeCue.Tag)
         {
             if (data.X == -1 && data.Y == 1)
@@ -293,6 +337,8 @@ internal sealed class LiteLink
             LinkMetrics.Input(packet.Type);
             Received.Held.Track(packet, tcp);
         }
+        if (packet.Type is PackageType.HideMouse or PackageType.ByeBye)
+            Received.EdgeKeys.Clear(tcp);
         if (packet.Type == PackageType.HideMouse)
         {
             if (Received.Drag.Capturing) return;
@@ -442,8 +488,10 @@ internal sealed class LiteLink
             // also advertises EFX1 will be sent animation updates.
             owner.TcpSend(tcp, new DATA { Type = PackageType.Hi, Des = Peer,
                 Md = new MOUSEDATA { dwFlags = EdgeCue.Tag, X = -1, Y = 1, WheelDelta = 2 } });
+            owner.TcpSend(tcp, new DATA { Type = PackageType.Hi, Des = Peer, Md = EdgeAccess.Announcement });
             advertisedOrder = true;
         }
+        SendEdgeKeys(refresh: true);
     }
 
     // A whole inline message occupies just one slot. A clipboard burst cannot crowd key releases out.
@@ -512,6 +560,9 @@ internal sealed class LiteLink
     private void Send(DATA packet, long now)
     {
         if (packet.Type == PackageType.Hi && !TransferProbes.BeforeSend(this, packet.Md)) return;
+        if (packet.Type == PackageType.HideMouse) lastEdgeState = -1;
+        if (packet.Des == Peer && packet.Type is PackageType.Keyboard or PackageType.Mouse or PackageType.MachineSwitched)
+            SendEdgeKeys(refresh: false);
         // Assign in dequeue order. Two simultaneous producers can enter the
         // queue in the reverse of the order in which they created their events.
         packet.Id = Interlocked.Increment(ref Package.PackageID);

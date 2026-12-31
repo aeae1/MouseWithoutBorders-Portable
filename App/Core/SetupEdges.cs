@@ -17,7 +17,8 @@ internal sealed partial class SetupController
     private readonly Dictionary<Guid, EdgeOptions> confirmed = new();
     private readonly Dictionary<Guid, long> retryAfter = new();
     private readonly SemaphoreSlim exchanging = new(1, 1);
-    private bool exchangeQueued, exchangeDirty;
+    private bool exchangeQueued;
+    private TaskCompletionSource pendingEdgeBatch;
 
     internal bool EdgeExchangePending
     {
@@ -34,6 +35,7 @@ internal sealed partial class SetupController
         if (previous.Level == next.Level && (previous.Activation != next.Activation ||
             previous.Wrap != next.Wrap || previous.Corners != next.Corners)) EdgeLab.Clear();
         EdgeLab.ApplySettings(next.Level, next.Glow, next.Rgb);
+        if (previous.Activation != next.Activation) EdgeMotion.Recheck(ID.ALL);
     }
 
     internal void EditEdges(int? level = null, bool? glow = null, int? rgb = null, long? now = null,
@@ -43,9 +45,17 @@ internal sealed partial class SetupController
         {
             var next = edges.Edit(book.Device, now ?? DateTime.UtcNow.Ticks, level, glow, rgb, activation, wrap, corners);
             if (next == edges) return;
+            bool activationChanged = next.Activation != edges.Activation;
             saveEdges(next);
             PublishEdges(next);
-            QueueEdges();
+            // A new switch rule gets one fresh attempt even if an earlier
+            // update failed. Cosmetic changes retain the normal backoff.
+            if (activationChanged)
+            {
+                retryAfter.Clear();
+                NotifyActivation(next);
+            }
+            QueueEdges(activationChanged);
         }
     }
 
@@ -96,17 +106,22 @@ internal sealed partial class SetupController
         }
     }
 
-    private void QueueEdges()
+    private void QueueEdges(bool immediate = false)
     {
         if (!book.Grouped || stopping.IsCancellationRequested) return;
-        if (exchangeQueued) { exchangeDirty = true; return; }
+        // Wake a pending cosmetic batch immediately on a switch-rule edit.
+        // Once that batch starts sending, later edits share one follow-up.
+        var batch = pendingEdgeBatch ??= new(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (immediate) batch.TrySetResult();
+        if (exchangeQueued) return;
         exchangeQueued = true;
         _ = Task.Run(async () =>
         {
             try
             {
-                await Task.Delay(220, stopping.Token);
-                lock (gate) exchangeDirty = false;
+                if (!batch.Task.IsCompleted)
+                    await Task.WhenAny(batch.Task, Task.Delay(220, stopping.Token));
+                lock (gate) pendingEdgeBatch = null;
                 await SyncEdgesAsync(force: false);
             }
             catch (OperationCanceledException) { }
@@ -116,7 +131,7 @@ internal sealed partial class SetupController
                 lock (gate)
                 {
                     exchangeQueued = false;
-                    if (exchangeDirty) QueueEdges();
+                    if (pendingEdgeBatch != null) QueueEdges();
                 }
             }
         });
@@ -125,7 +140,9 @@ internal sealed partial class SetupController
     internal async Task SyncEdgesAsync(bool force = true)
     {
         if (!book.Grouped || stopping.IsCancellationRequested) return;
-        if (!await exchanging.WaitAsync(force ? -1 : 0, stopping.Token)) return;
+        // The single queued worker must not drop an edit when a forced
+        // exchange has already taken its outgoing snapshot.
+        await exchanging.WaitAsync(stopping.Token);
         try
         {
             // Only v2 links can acknowledge all six fields. A 1.5.0 peer
@@ -179,7 +196,9 @@ internal sealed partial class SetupController
         catch (Exception) { /* Retry later on a live connection, without blocking input. */ }
         lock (gate)
         {
-            if (state.Desk.Change == book.Desk.Change)
+            // A stale failure cannot reinstate the cooldown cleared by a
+            // newer activation, including a quick change back to Always.
+            if (state.Desk.Change == book.Desk.Change && outgoing.ActivationEdit == edges.ActivationEdit)
                 retryAfter[peer.Device] = Environment.TickCount64 + 30000;
         }
     }

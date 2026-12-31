@@ -118,12 +118,28 @@ internal sealed class EdgeMailbox
     private volatile bool awake;
     internal bool WakePending => awake;
     private EdgeMotion? motion;
+    private EdgeMotion lastNear;
+
+    // A denied hover stops its timer. A modifier change may wake that
+    // exact position once, with no polling and no synthesized movement.
+    internal bool Recheck(ID controller, long now)
+    {
+        lock (pending)
+        {
+            if (lastNear.At == 0 || (controller != ID.ALL && lastNear.Controller != controller)) return false;
+            motion = lastNear with { At = now, Rechecking = true };
+            if (awake) return false;
+            awake = true;
+            return true;
+        }
+    }
 
     // Approach never replaces a real push or crossing in a desktop's slot.
     internal bool Observe(EdgeMotion sample)
     {
         lock (pending)
         {
+            lastNear = sample;
             motion = sample;
             if (awake) return false;
             awake = true;
@@ -174,7 +190,7 @@ internal sealed class EdgeMailbox
 
     internal void Reset()
     {
-        lock (pending) { count = 0; motion = null; awake = false; }
+        lock (pending) { count = 0; motion = null; lastNear = default; awake = false; }
     }
 }
 
