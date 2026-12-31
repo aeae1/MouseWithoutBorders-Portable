@@ -61,13 +61,19 @@ internal partial class FrmMatrix
             int start = tabs.GetTabRect(tabs.TabCount - 1).Right + 4;
             if (transfers.Left >= start) return;
             int minimum = TextRenderer.MeasureText(transfers.Text, transfers.Font).Width + 4;
-            // Windows can cap the form at the desktop width (e.g. 200% on
-            // a small display). Shorten only the experimental tab, and only
-            // when even the minimum-width transfer button would overlap.
-            if (start + minimum + 2 > ClientSize.Width && tabs.TabPages["dragLabTab"] is { Text: "Drag Lab" } lab)
+            // The native control imposes a minimum width even for a short
+            // tab. Re-measure after each abbreviation on a capped desktop.
+            if (start + minimum + 2 > ClientSize.Width)
             {
-                lab.Text = "Lab";
+                if (tabs.TabPages["dragLabTab"] is { Text: "Drag Lab" } lab)
+                    lab.Text = "Lab";
                 start = tabs.GetTabRect(tabs.TabCount - 1).Right + 4;
+                if (start + minimum + 2 > ClientSize.Width && tabPageAdvancedSettings.Text == "IP Mappings")
+                {
+                    tabPageAdvancedSettings.AccessibleName = "IP Mappings";
+                    tabPageAdvancedSettings.Text = "IP Map";
+                    start = tabs.GetTabRect(tabs.TabCount - 1).Right + 4;
+                }
             }
             int left = Math.Min(start, ClientSize.Width - minimum - 2);
             if (left > transfers.Left)
@@ -89,9 +95,11 @@ internal partial class FrmMatrix
                 {
                     tabPageMain.Text = "Setup";
                     needed = NeededWidth();
-                    if (needed > ClientSize.Width && tabs.Padding.X > 1)
+                    if (needed > ClientSize.Width && tabs.Padding.X > 3)
                     {
-                        tabs.Padding = new Point(1, tabs.Padding.Y);
+                        // The focus rectangle of a flat native tab clips
+                        // the last letter at one pixel of horizontal padding.
+                        tabs.Padding = new Point(3, tabs.Padding.Y);
                         needed = NeededWidth();
                     }
                 }
@@ -99,7 +107,7 @@ internal partial class FrmMatrix
                 if (ClientSize.Width < needed)
                 {
                     tabPageMain.Text = "Setup";
-                    tabs.Padding = new Point(1, tabs.Padding.Y);
+                    tabs.Padding = new Point(2, tabs.Padding.Y);
                     gap = 2;
                     width = text.Width + 4;
                 }

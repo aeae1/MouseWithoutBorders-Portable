@@ -968,7 +968,9 @@ public sealed class Rc8SettingsTests
                 Application.DoEvents();
                 Assert.IsTrue(home.Visible && launch.Visible && !back.Visible);
                 Assert.AreEqual(originalSize, form.ClientSize);
-                var mapPage = tabs.TabPages.Cast<TabPage>().Single(p => p.Text == "IP Mappings");
+                var mapPage = tabs.TabPages["tabPageAdvancedSettings"]!;
+                Assert.IsTrue(mapPage.Text is "IP Mappings" or "IP Map");
+                if (mapPage.Text == "IP Map") Assert.AreEqual("IP Mappings", mapPage.AccessibleName);
                 var editor = Descendants(mapPage).OfType<TextBox>().Single(b => b.Name == "textBoxMachineName2IP");
                 Inspect(mapPage, editor, "ip-mappings");
                 Assert.IsFalse(mapPage.AutoScroll || mapPage.VerticalScroll.Visible || mapPage.HorizontalScroll.Visible);
