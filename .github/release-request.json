@@ -1,19 +1,20 @@
 {
-  "tag": "mwb-v1.5.5",
-  "title": "Mouse Without Borders Portable 1.5.5",
+  "tag": "mwb-v1.5.6",
+  "title": "Mouse Without Borders Portable 1.5.6",
   "prerelease": false,
-  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.5/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.5/MouseWithoutBorders.exe.sha256)\n\nWith **Hold Ctrl** or **Hold Shift**, the edge glow now follows the key on the keyboard you’re using, including when the pointer is on another PC.",
+  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.6/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.6/MouseWithoutBorders.exe.sha256)\n\nDrag previews now reuse the existing connection between compatible PCs. File contents still move only after you drop. The edge glow can recover when a maximized window covers it.",
   "changes": [
-    "Release the selected key to hide the glow. Press it again near a shared edge to bring the glow back without moving the mouse.",
-    "Both left and right Ctrl work for **Hold Ctrl**, and both Shift keys work for **Hold Shift**. If you hold both sides, releasing just one keeps the glow on. Releasing the last one ends the push.",
-    "Changing **Switch at edges** on the remote PC now alerts the controlling PC over the open connection and starts syncing the setting right away. This closes the usual gap that allowed a quick crossing back without the required key."
+    "MWB prepares a compact preview with the selection. A single item keeps its name. A group shows its count and up to three representative Windows icons. A generic card keeps the drop and right-click cancel actions available if details are missing.",
+    "Preview details belong to one visit to a screen. Cancelling, returning or moving on retires that preview, including a pending request to an older PC.",
+    "The glow returns to the front each time it appears and checks for changes in window order while visible. It remains click-through and leaves focus with the current app. Mini Log includes recovery counts.",
+    "Open **Settings → Network → Mini Log** on each PC to compare the last three drags by offer number. The summaries show mouse gaps, network and preview timing. The experimental Drag Lab tab and load controls are absent from this stable version."
   ],
   "testing": [
-    "All 733 Windows x64 tests passed with no skips. The checks covered stationary pointers, keys held before crossing, quick changes between modes, interrupted sync and encrypted loopback connections. These tests ran on one Windows machine.",
-    "Finish transfers, exit MWB and replace the EXE on each PC. Keep each PC’s own MouseWithoutBorders.prefs.json beside its EXE."
+    "All 765 Windows x64 tests passed with zero skips on one Windows runner. Checks included encrypted loopback traffic, rapid cancellations, simulated three-PC handoffs, covered glow windows, Explorer drop targets and clipboard helper recovery.",
+    "Finish active transfers and exit MWB before replacing the EXE on each PC. Keep each PC’s own MouseWithoutBorders.prefs.json beside its EXE."
   ],
   "known_limitations": [
-    "Update every PC to 1.5.5 for both fixes. A slow or interrupted connection can still delay a setting change.",
+    "Older peers and some drags forwarded through a third PC use the previous preview method. Compact previews reduce connection setup work. Intermittent pointer stutter could still occur.",
     "Windows x64 only. The portable executable is unsigned."
   ]
 }

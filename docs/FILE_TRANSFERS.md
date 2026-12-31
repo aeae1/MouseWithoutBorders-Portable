@@ -1,8 +1,14 @@
 # File transfers in Mouse Without Borders Portable
 
-Use version 1.2.5 or later on both PCs to keep Explorer file copies local. Turn on **Share copied text and pictures** and **Drag files and folders between PCs** under **Settings → Options** on each PC. Choose **File Transfers** in the tray or on any Settings tab to restore the window.
+Use version 1.2.5 or later on both PCs to keep Explorer file copies local. Turn on **Share copied text and pictures** and **Drag files and folders between PCs** under **Settings → General** on each PC. Choose **File Transfers** in the tray or on any Settings tab to restore the window.
 
 Select one or more files or folders in Explorer, drag them across the screen edge and release them on the other PC. You can drag in either direction. Right-click during the drag to cancel.
+
+## What crosses the edge
+
+With 1.5.6 on both ends, a direct drag uses the existing connection to send a single name or the item count and up to three representative types. The receiving PC supplies its own Windows icons. Preview details are limited to 768 bytes before protocol headers. If the details arrive late or cannot be used, the generic card still supports dropping and right-click cancellation.
+
+Older versions and some drags forwarded through a third PC use a separate request for preview details. Leaving that screen or cancelling the drag ends the pending preview request on an updated receiver. Actual copying still starts only when you release over a destination.
 
 **Copying in Explorer stays local.** You can copy a file, use the other PC, then come back and paste it on the original PC. Crossing the edge on its own starts no file transfer. You can still copy text or a screenshot and paste it across PCs. [Find temporary copies from earlier versions](RELEASE_1.2.5.md#old-clipboard-copies).
 
@@ -26,7 +32,7 @@ If you still see a file stop at the border, check **Settings → About** on both
 
 ## Where files go
 
-Drag selected files or folders across the screen edge and release them over an open Explorer folder to copy there. Otherwise, MWB uses this PC's receiving-folder preference under Settings → Options. The initial destination is **Desktop / MouseWithoutBorders**. MWB checks the window where you released the mouse. If Explorer changed or more than one tab could be the target, choose the destination when prompted.
+Drag selected files or folders across the screen edge and release them over an open Explorer folder to copy there. Otherwise, MWB uses this PC’s receiving-folder preference under **Settings → General**. The initial destination is **Desktop / MouseWithoutBorders**. MWB checks the window where you released the mouse. If Explorer changed or more than one tab could be the target, choose the destination when prompted.
 
 MWB preserves the selected folder’s structure beneath the destination. If that name already exists, MWB creates a numbered copy and leaves the existing folder intact. Loose files follow the same separate-copy rule. Source files stay in place.
 
@@ -38,7 +44,7 @@ Select **Open** on a completed file to open the exact saved copy, including any 
 
 On the receiving PC, use **Open folder** beside the displayed path. MWB will try to select a single completed file, including a renamed copy. On the sender, **Open source folder** takes you to your local original. If a path is shortened, hover over it to see the whole path.
 
-**Open folder after receiving files** in **Settings → Options** is on by default. After a batch succeeds, MWB requests Explorer once for each distinct top-level destination. Nested subfolders do not each open a window. If Explorer already has that folder open, MWB requests that Windows restore it and bring it forward.
+**Open folder after receiving files** in **Settings → General** is on by default. After a batch succeeds, MWB requests Explorer once for each distinct top-level destination. Nested subfolders do not each open a window. If Explorer already has that folder open, MWB requests that Windows restore it and bring it forward.
 
 The tray’s **Open last received folder** remembers the last successful destination. Clearing the last finished entry for that folder can remove the shortcut. **Undo clear** restores it unless a newer destination has taken its place.
 
@@ -133,7 +139,9 @@ After local cleanup, completed or cancelled queues count down for ten seconds. C
 
 ## Reporting a problem
 
-Open **Settings → Network → Mini Log** on both PCs as soon as practical. Include which PC was sending, the versions, what you dragged, the error, and whether either PC slept or disconnected. Logs contain names, addresses and paths, so review them before sharing publicly.
+For pointer stutter, open **Settings → Network → Mini Log** on both PCs. **Recent file drags** keeps the last three local summaries in memory. Match an offer number and the corresponding visit to the screen. A long gap in **Local mouse** can include time you held still. Compare it with **Sent**, **Arrived** and **Applied** to see where a gap first appears. Preview timing measures a separate operation. The clocks start separately on each PC.
+
+For transfer problems, open **Settings → Network → Mini Log** on both PCs as soon as practical. Include which PC was sending, the versions, what you dragged, the error, and whether either PC slept or disconnected. Logs contain names, addresses and paths, so review them before sharing publicly.
 
 Busy Wi-Fi can still make mouse movement lag during full-speed transfers. Relative mouse movement changes pointer behavior, not network capacity.
 

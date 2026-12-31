@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest/download/MouseWithoutBorders.exe"><strong>Download MouseWithoutBorders.exe for Windows x64</strong></a><br>
-  Version 1.5.5 · One EXE · .NET 10 included<br>
+  Version 1.5.6 · One EXE · .NET 10 included<br>
   <a href="#getting-started">Setup</a> ·
   <a href="#everyday-use">Everyday use</a> ·
   <a href="#screen-edges">Screen Edges</a> ·
@@ -122,6 +122,8 @@ Drag a file or folder across the screen edge and drop it into an open File Explo
 
 On the other PC, the preview shows Windows icons and the name or number of items you’re copying. **Right-click to cancel** while you’re still holding the left mouse button. File contents start moving only after you drop. The preview uses the receiving PC’s file-type icons, so they may look different from the ones on the sending PC.
 
+When both PCs support compact previews, MWB uses the connection you already have. For a single item it sends the name. For a selection it sends the count and up to three file or folder types. If details are unavailable, a generic card still lets you drop or cancel. Older PCs can use the previous preview method automatically.
+
 Files you copy in Explorer stay on that PC, even when you move the pointer to another screen. For example, you can paste a screenshot across PCs. To send a saved PNG, drag it over.
 
 <p align="center">
@@ -154,7 +156,7 @@ Open **Settings → Network** to compare response times over the last minute. Ea
   <a href="docs/images/network.png"><img src="docs/images/network.png" width="730" alt="One shared round-trip graph, a row of readings for each PC and recent connections"></a>
 </p>
 
-**Mini Log** has connection errors and detailed readings. If dragging feels choppy, check the log on both PCs right after the drag. The sending PC records how long Explorer took to identify the selection. The receiving PC records how long it took to move and draw the preview. You’ll find **Use UDP for pointer movement** in **Settings → General**. [How to read the Network tab](docs/RELEASE_1.2.6.md#reading-the-network-tab)
+**Mini Log** has connection errors and detailed readings. If dragging feels choppy, check the log on both PCs right after the drag. Under **Recent file drags**, match the same offer number on both PCs. Compare gaps in mouse movement during the first two seconds with the preview and drawing times. A pause in your own movement also counts as a gap. You’ll find **Use UDP for pointer movement** in **Settings → General**. [How to read the Network tab](docs/RELEASE_1.2.6.md#reading-the-network-tab)
 
 To [measure file transfer speed and input latency](docs/RELEASE_1.2.9.md#transfer-tests), open **Mini Log → Test transfers…** on both PCs and start **Quick test** on one. This optional test can temporarily use most of your network bandwidth.
 
@@ -178,7 +180,7 @@ With **Hold Ctrl** or **Hold Shift**, hold the selected key on the keyboard you'
 2. Stop at the edge. The pointer stays put and the glow stays visible. You can move along the edge without building pressure.
 3. Keep moving the mouse **toward the next PC**. The glow expands as you push, then the pointer crosses. The same gesture works while dragging a file.
 
-Waiting alone won’t switch PCs. When the pointer rests, the glow holds its last frame until something changes.
+Waiting alone won’t switch PCs. When the pointer rests, the glow holds its last frame until something changes. If a window covers it, MWB can bring the glow back to the front while you keep working in that window.
 
 **Adjust the feel.** If you still cross by accident, increase the distance from **Light** (700 input pixels) to **Medium** (1,300) or **Strong** (2,000). All three use a 10 ms minimum push and reset after 50 ms of inactivity.
 
@@ -189,7 +191,7 @@ Waiting alone won’t switch PCs. When the pointer rests, the glow holds its las
 
 ### Sharing settings
 
-Install 1.5.5 on each PC. New members adopt the group’s settings. The switching mode, wrap, corner blocking, resistance, glow and color sync automatically. The newest edit to each setting wins, including offline changes. Keep the PCs’ clocks accurate. **General** settings and keyboard shortcuts stay local.
+Install 1.5.6 on each PC. New members adopt the group’s settings. The switching mode, wrap, corner blocking, resistance, glow and color sync automatically. The newest edit to each setting wins, including offline changes. Keep the PCs’ clocks accurate. **General** settings and keyboard shortcuts stay local.
 
 The former **Off** switching mode becomes **Always** on upgrade. The old toggle shortcut no longer disables switching. When upgrading from 1.4.9, Light push becomes Light and Firm push becomes Strong.
 
