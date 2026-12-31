@@ -61,6 +61,22 @@ public sealed class PreviewStreamTests
         return report.ToString();
     }
 
+    [TestMethod]
+    public void DragProbesAndOffersIdentifyPcsWithoutTheLocalDisplayName()
+    {
+        foreach (var type in new[] { PackageType.ExplorerDragDrop, PackageType.ClipboardDragDropOperation })
+        {
+            var packet = Offer(77);
+            packet.Type = type;
+            packet.Machine1 = (ID)51;
+            packet.Machine4 = (ID)Drag.ReturnDragMarker;
+            var idsOnly = packet.Bytes;
+            Assert.AreEqual((int)Package.PACKAGE_SIZE, idsOnly.Length);
+            packet.MachineName = "LOCAL-PC";
+            CollectionAssert.AreEqual(idsOnly, packet.Bytes);
+        }
+    }
+
     [TestMethod, Timeout(30000)]
     public void DirectVisitUsesCompactPreviewOverEncryptedLinkAndPreservesMouseRelease() =>
         Exercise((owner, source, dest, id) =>

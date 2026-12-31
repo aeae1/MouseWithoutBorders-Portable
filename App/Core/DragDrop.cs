@@ -452,7 +452,6 @@ internal static partial class DragDrop
         package.Src = MachineStuff.newDesMachineID;
 
         package.Des = MachineStuff.desMachineID;
-        package.MachineName = Common.MachineName;
 
         MarkReturnProbe(package, Environment.TickCount64);
         Common.SkSend(package, null, false);
@@ -510,7 +509,6 @@ internal static partial class DragDrop
             // The receiver can then reject a late begin for that cancelled offer.
             packet = new DATA { Type = PackageType.ClipboardDragDropOperation,
                 Des = MachineStuff.dropMachineID, Src = IsDragging ? Common.MachineID : incomingFileSource,
-                MachineName = Common.MachineName,
                 Machine2 = (ID)(IsDragging ? offeredFiles : incomingFiles),
                 Machine3 = (ID)QueuedFileTransfer.Marker };
             if (IsDragging) BeginSending(offeredFiles, packet.Des);
