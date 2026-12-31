@@ -138,7 +138,11 @@ internal sealed class EdgeEffectsWindow : System.Windows.Forms.Form
         {
             string tip = style switch
             {
-                EdgeStyle.Mist => "A diffuse glow with soft white light and a feathered shadow. This is the default.",
+                EdgeStyle.Mist => "Soft color, light and shadow centered on the pointer. This is the default.",
+                EdgeStyle.Haze => "A broad, diffuse glow with no shadow. Best on darker backgrounds.",
+                EdgeStyle.Frost => "A concentrated white center with stronger contrast on light backgrounds.",
+                EdgeStyle.Plume => "A narrow glow that reaches farther into the screen as you push.",
+                EdgeStyle.Silk => "A thin, soft glow that spreads along the edge.",
                 EdgeStyle.Eclipse => "A luminous crescent against a dark disc.",
                 EdgeStyle.Orbit => "A hollow white ring with a black outline for contrast on light and dark screens.",
                 EdgeStyle.Pearl => "A small glossy dot with a soft halo.",
@@ -409,7 +413,7 @@ internal sealed class EdgeEffectsWindow : System.Windows.Forms.Form
         g.FillRectangle(border, tile.ClientRectangle);
         if (!tile.Selected) g.FillRectangle(bg, 1, 1, w - 2, h - 2);
         PaintBackgroundSample(g, area, false);
-        var look = EdgeLook.Current with { Style = style, Length = 160, Depth = 88 };
+        var look = EdgeLook.Current with { Style = style };
         float scale = Math.Min((area.Width - 2) / (float)look.Length, (area.Height - 2) / (float)look.Depth);
         var state = g.Save();
         g.SetClip(area);

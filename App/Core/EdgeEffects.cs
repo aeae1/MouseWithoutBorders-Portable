@@ -6,13 +6,13 @@ namespace MouseWithoutBorders.Core;
 
 // These are local, in-memory preferences. Neither editing nor previewing
 // a look touches the pressure engine, the key, or the portable settings file.
-internal enum EdgeStyle { Mist, Eclipse, Orbit, Pearl, Comet, Prism, Veil, Beacon }
+internal enum EdgeStyle { Mist, Haze, Frost, Plume, Silk, Veil, Orbit, Pearl, Eclipse, Comet, Prism, Beacon }
 
 internal sealed record EdgeLook(EdgeStyle Style, Color Color, int Length, int Depth, int Opacity, int Speed,
     int Fade, bool Enabled, bool Pulse, bool ShowArrival, bool ShowExit, int Approach)
 {
     internal static readonly EdgeLook Default = new(EdgeStyle.Mist, System.Drawing.Color.FromArgb(153, 222, 36),
-        148, 62, 100, 100, 139, true, true, true, false, 120);
+        191, 120, 100, 100, 139, true, true, true, false, 268);
     private static volatile EdgeLook current = Default;
     internal static EdgeLook Current
     {

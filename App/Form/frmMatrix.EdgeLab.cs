@@ -62,7 +62,7 @@ internal partial class FrmMatrix
             SuspendLayout();
             title = Caption("Test preset", true);
             effects = ActionButton("edgeEffects", "Edge effects…",
-                "Preview eight effects and choose how far from the edge the glow begins. Changes last until you exit MWB.", OpenStudio);
+                "Preview twelve effects and choose how far from the edge the glow begins. Changes last until you exit MWB.", OpenStudio);
             mode = Add(new ComboBox { Name = "edgeMode", DropDownStyle = ComboBoxStyle.DropDownList,
                 AccessibleName = "Edge resistance preset", MaxDropDownItems = EdgeLab.PresetNames.Length });
             mode.Items.AddRange(EdgeLab.PresetNames);
@@ -303,7 +303,7 @@ internal partial class FrmMatrix
         private void CopyResults()
         {
             var p = EdgeLab.Current;
-            var b = new StringBuilder("MWB 1.5.0-rc.4 · Edge Lab\n");
+            var b = new StringBuilder("MWB 1.5.0-rc.5 · Edge Lab\n");
             b.AppendLine($"{EdgeLab.PresetName(p.Mode)} · Switch at edges = {ActivationText} · Relative = {Setting.Values.MoveMouseRelatively}");
             b.AppendLine($"Selected target = {p.Pixels} px / {p.DurationMs} ms / idle {p.ResetMs} ms");
             b.AppendLine("Attempt\tMode\tEdge\tInput\tTravel_px\tGoal_px\tMin_push_ms\tReset_ms\tElapsed_ms\tReports\tProgress_%\tResult");

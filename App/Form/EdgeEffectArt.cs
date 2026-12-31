@@ -108,16 +108,47 @@ internal static class EdgeEffectArt
                 g.DrawImage(mask, points, new RectangleF(0, 0, mask.Width, mask.Height), GraphicsUnit.Pixel, attributes);
             }
 
-            // Offset light and shadow instead of tracing a contour around
-            // the color. The wisps dissolve gradually into any background.
-            if (look.Style == EdgeStyle.Mist)
+            // For every mist style the pointer is the common center. Even
+            // during a pulse, change brightness only. Scaling concentric
+            // feathered layers keeps the shadow aligned on all four edges.
+            void Centered(Color color, float amount, float width, float height) =>
+                Fog(color, amount, 0, 0, w * width, h * height);
+
+            switch (look.Style)
             {
-                Fog(ink, .56f, w * .35f, h * .09f, w * .67f, h * .89f, w * .12f);
-                Fog(tint, light, 0, 0, w, h);
-                Fog(tint, .41f, w * .19f, -h * .23f, w * .65f, h * .72f, -w * .19f);
-                Fog(tint, .36f, w * .09f, h * .31f, w * .59f, h * .65f, w * .17f);
-                Fog(white, .77f * light, w * .07f, h * (.045f * drift - .04f), w * .40f, h * .55f);
-                return;
+                case EdgeStyle.Mist:
+                    // A soft, balanced wash. The outer layer gives enough
+                    // contrast for the highlight to read on a light desktop.
+                    Centered(ink, .60f, 1, 1);
+                    Centered(tint, .93f * light, .81f, .85f);
+                    Centered(tint, .40f, .56f, .67f);
+                    Centered(white, .67f * light, .35f, .42f);
+                    return;
+                case EdgeStyle.Haze:
+                    // No dark underlayer, even on matching backgrounds.
+                    Centered(tint, .74f * light, 1, 1);
+                    Centered(white, .51f * light, .84f, .84f);
+                    return;
+                case EdgeStyle.Frost:
+                    // Bright, compact white center inside a cool mist.
+                    Centered(ink, .83f, .70f, .91f);
+                    Centered(tint, light * .80f, .50f, .65f);
+                    Centered(white, .80f * light, .38f, .48f);
+                    Centered(white, light, .18f, .23f);
+                    return;
+                case EdgeStyle.Plume:
+                    // Reach inward, with the brightest part at the edge.
+                    Centered(ink, .72f, 1, .67f);
+                    Centered(tint, light, 1, .41f);
+                    Centered(tint, .52f * light, .39f, .55f);
+                    Centered(white, .87f * light, .80f, .15f);
+                    return;
+                case EdgeStyle.Silk:
+                    // A narrow feather running along the edge.
+                    Centered(ink, .76f, .40f, 1);
+                    Centered(tint, light, .26f, 1);
+                    Centered(white, .85f * light, .105f, .84f);
+                    return;
             }
             if (look.Style == EdgeStyle.Veil)
             {

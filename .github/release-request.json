@@ -1,12 +1,12 @@
 {
-  "tag": "mwb-v1.5.0-rc.4",
-  "title": "Mouse Without Borders Portable 1.5.0-rc.4 · Edge Lab",
+  "tag": "mwb-v1.5.0-rc.5",
+  "title": "Mouse Without Borders Portable 1.5.0-rc.5 · Edge Lab",
   "prerelease": true,
-  "summary": "[Download the experimental Windows x64 EXE](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.0-rc.4/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.0-rc.4/MouseWithoutBorders.exe.sha256)\n\nTry three edge resistance settings and eight edge effects in **Settings → Edge Lab**. Stable remains 1.4.9.",
+  "summary": "[Download the experimental Windows x64 EXE](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.0-rc.5/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.0-rc.5/MouseWithoutBorders.exe.sha256)\n\nTry three edge resistance settings and twelve edge effects in **Settings → Edge Lab**. Stable remains 1.4.9.",
   "changes": [
     "Choose Light (700 px), Medium (1,300 px) or Strong (2,000 px) in Options or Edge Lab. All three start with a 10 ms minimum push and 50 ms idle reset. Light is selected at launch.",
-    "A resting glow stays visible near a connected edge. A pause still resets pressure. Moving closer never contributes push distance or time.",
-    "Mist uses a softer fade. Compare eight swatches on matching, light, dark, gray or patterned backgrounds. Try Orbit for a circle with both light and dark outlines.",
+    "The default lime Mist is 191 px long and 120 px deep. The glow stays visible when resting within 268 px of a connected edge. A pause still resets pressure. Moving closer never contributes push distance or time.",
+    "Mist now keeps the highlight and shadow centered at the pointer. Try Haze for a shadow-free glow, Frost for a bright center, Plume for a longer inward reach or Silk for a thin glow along the edge.",
     "Machine Setup uses **Make this PC discoverable** for the existing two-minute discovery window.",
     "Adjust sliders or type exact values. Reset restores the chosen preset. Lab edits last until you exit MWB. They do not replace your normal resistance choice.",
     "Inspect the live meter and up to 32 attempts. Freeze pauses the display only. Copy results puts plain text on the clipboard, which can sync to paired PCs."

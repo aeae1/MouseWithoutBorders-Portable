@@ -13,6 +13,9 @@ namespace MouseWithoutBorders.UnitTests.Core;
 public sealed class EdgeEffectsWindowTests
 {
     private static readonly string[] Sides = ["Left", "Right", "Top", "Bottom"];
+    private static readonly EdgeStyle[] Mists =
+        [EdgeStyle.Mist, EdgeStyle.Haze, EdgeStyle.Frost, EdgeStyle.Plume, EdgeStyle.Silk];
+
     private static T Find<T>(Control form, string name) where T : Control =>
         (T)form.Controls.Find("effects" + name, true).Single();
 
@@ -28,13 +31,14 @@ public sealed class EdgeEffectsWindowTests
             window.Show();
             Application.DoEvents();
             var styles = Enum.GetValues<EdgeStyle>();
-            Assert.AreEqual(8, styles.Length);
+            Assert.AreEqual(12, styles.Length);
+            CollectionAssert.AreEqual(Mists, styles.Take(Mists.Length).ToArray());
             Assert.AreEqual("Left", Find<ComboBox>(window, "Side").Text);
             Assert.IsFalse(Find<CheckBox>(window, "Auto").Checked);
             Assert.AreEqual(56, Find<TrackBar>(window, "Pressure").Value);
             Assert.AreEqual("Dark background", Find<ComboBox>(window, "Background").Text);
             Assert.AreEqual(new EdgeLook(EdgeStyle.Mist, Color.FromArgb(153, 222, 36),
-                148, 62, 100, 100, 139, true, true, true, false, 120), EdgeLook.Current);
+                191, 120, 100, 100, 139, true, true, true, false, 268), EdgeLook.Current);
             Assert.IsFalse(Find<CheckBox>(window, "Exit").Checked);
             Assert.IsTrue(Find<Button>(window, "Color5").AccessibleName!.Contains("selected"));
             foreach (var style in styles)
@@ -96,6 +100,9 @@ public sealed class EdgeEffectsWindowTests
             Assert.AreEqual(edited.Length, (int)Find<NumericUpDown>(reopened, "LengthValue").Value);
             Find<Button>(reopened, "Reset").PerformClick();
             Assert.AreEqual(EdgeLook.Default, EdgeLook.Current);
+            Assert.AreEqual(191, Find<TrackBar>(reopened, "Length").Value);
+            Assert.AreEqual(120, Find<TrackBar>(reopened, "Depth").Value);
+            Assert.AreEqual(268, Find<TrackBar>(reopened, "Approach").Value);
             Assert.IsTrue(Find<TrackBar>(reopened, "Pressure").Minimum < 0);
             Assert.AreEqual(profile, EdgeLab.Current, "Visual edits must leave resistance tuning alone.");
         }
@@ -175,7 +182,7 @@ public sealed class EdgeEffectsWindowTests
                 using var bitmap = Capture(window);
                 bitmap.Save(Path.Combine(folder, $"edge-visuals-{percent}.png"), ImageFormat.Png);
                 backdrop.SelectedItem = "Match effect color";
-                Find<Button>(window, "StyleOrbit").PerformClick();
+                Find<Button>(window, "StyleMist").PerformClick();
                 using var contrast = Capture(window);
                 contrast.Save(Path.Combine(folder, $"edge-matching-{percent}.png"), ImageFormat.Png);
                 pressure.Value = -13;
@@ -255,7 +262,8 @@ public sealed class EdgeEffectsWindowTests
         finally { bitmap.UnlockBits(data); }
     }
 
-    private static Bitmap Frame(EdgeLook look, string side, float progress, float intensity = .7f, bool approach = false)
+    private static Bitmap Frame(EdgeLook look, string side, float progress, float intensity = .7f,
+        bool approach = false, float phase = .45f)
     {
         bool vertical = side is "Left" or "Right";
         int depth = look.Depth + 12, length = look.Length + 12;
@@ -263,8 +271,8 @@ public sealed class EdgeEffectsWindowTests
         var anchor = new PointF(side switch { "Left" => 0, "Right" => frame.Width - 1, _ => frame.Width / 2 },
             side switch { "Top" => 0, "Bottom" => frame.Height - 1, _ => frame.Height / 2 });
         using var g = Graphics.FromImage(frame);
-        if (approach) EdgeEffectArt.DrawApproach(g, anchor, side, look, progress, .45f, 1f);
-        else EdgeEffectArt.Draw(g, anchor, side, look, progress, intensity, .45f, 1f);
+        if (approach) EdgeEffectArt.DrawApproach(g, anchor, side, look, progress, phase, 1f);
+        else EdgeEffectArt.Draw(g, anchor, side, look, progress, intensity, phase, 1f);
         return frame;
     }
 
@@ -294,7 +302,7 @@ public sealed class EdgeEffectsWindowTests
             Assert.AreEqual(0, LitPixels(far), message);
             Assert.IsTrue(Pixels(touching).AsSpan().SequenceEqual(Pixels(contact)), message);
             Assert.IsTrue(LitPixels(approaching) > 0, message);
-            if (style != EdgeStyle.Mist) continue;
+            if (!Mists.Contains(style)) continue;
             int last = 0;
             foreach (var sample in new[] { approaching, contact, middle, full })
             {
@@ -302,6 +310,54 @@ public sealed class EdgeEffectsWindowTests
                 Assert.IsTrue(area > last, message);
                 last = area;
             }
+        }
+    }
+
+    [TestMethod]
+    public void MistLightAndShadowStayCenteredAtEveryEdge()
+    {
+        // Check the actual rendered pixels on matching lime. The blue
+        // channel catches white highlights and green reveals shadows.
+        // Measuring them separately prevents opposite offsets cancelling.
+        foreach (var style in Mists)
+        foreach (var side in Sides)
+        foreach (var phase in new[] { 0f, .25f, .5f, .75f })
+        foreach (var pressure in new[] { 0f, .56f, 1f })
+        {
+            var look = EdgeLook.Default with { Style = style };
+            using var image = Frame(look, side, pressure, phase: phase);
+            var pixels = Pixels(image);
+            bool vertical = side is "Left" or "Right";
+            int center = (vertical ? image.Height : image.Width) / 2;
+            long opacity = 0, light = 0, shadow = 0;
+            long opacityMoment = 0, lightMoment = 0, shadowMoment = 0;
+            for (int y = 0; y < image.Height; ++y)
+            for (int x = 0; x < image.Width; ++x)
+            {
+                int i = (y * image.Width + x) * 4;
+                int a = pixels[i + 3];
+                if (a == 0) continue;
+                int offset = (vertical ? y : x) - center;
+                // Frames are premultiplied BGRA. Ignore low-level rounding noise.
+                int bright = Math.Max(0, pixels[i] - (a * look.Color.B + 127) / 255 - 3);
+                int dark = Math.Max(0, (a * look.Color.G + 127) / 255 - pixels[i + 1] - 3);
+                opacity += a;
+                opacityMoment += offset * a;
+                light += bright;
+                lightMoment += offset * bright;
+                shadow += dark;
+                shadowMoment += offset * dark;
+            }
+            void Check(string layer, long amount, long moment)
+            {
+                string sample = $"{style} {layer} on {side}, pressure {pressure}, phase {phase}";
+                Assert.IsTrue(amount > 0, $"Missing {sample}");
+                // GDI+ samples at pixel centers and may round the bounds of a stamp.
+                Assert.AreEqual(0d, moment / (double)amount, 1.5d, sample);
+            }
+            Check("alpha", opacity, opacityMoment);
+            Check("light", light, lightMoment);
+            if (style != EdgeStyle.Haze) Check("shadow", shadow, shadowMoment);
         }
     }
 
@@ -389,12 +445,12 @@ public sealed class EdgeEffectsWindowTests
     {
         // Actual desktop renderer and dimensions, anchored to the lower
         // edge as in the gallery. The swatch backgrounds are solid colors.
-        var styles = Enum.GetValues<EdgeStyle>();
+        var styles = Mists;
         var dark = Color.FromArgb(19, 35, 47);
         var backdrops = new[] { EdgeLook.Default.Color, dark, Color.White, Color.Gray };
-        string[] captions = progress ? ["40 px away", "Contact", "56% push", "Full push"] :
+        string[] captions = progress ? ["134 px away", "Contact", "56% push", "Full push"] :
             ["Same color", "Dark", "White", "Gray"];
-        const int margin = 18, labelWidth = 118, rowStart = 126, gap = 10;
+        const int margin = 18, labelWidth = 134, rowStart = 126, gap = 10;
         int width = EdgeLook.Default.Length + 14, height = EdgeLook.Default.Depth + 26;
         int pitch = width + gap, row = height + gap;
         using var sheet = new Bitmap(labelWidth + pitch * styles.Length - gap + margin,
@@ -408,10 +464,10 @@ public sealed class EdgeEffectsWindowTests
         using var center = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
         g.Clear(Color.FromArgb(234, 240, 239));
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-        g.DrawString(progress ? "Edge Lab    /    From approach to full pressure" : "Edge Lab    /    Contrast on four backgrounds",
+        g.DrawString(progress ? "Edge Lab    /    Mist from approach to full pressure" : "Edge Lab    /    Five mist styles on four backgrounds",
             title, ink, margin, 12);
-        g.DrawString(progress ? "The glow appears before contact. Pressure starts at the screen edge." :
-            "The top row matches the selected lime green exactly. All eight effects show 56% pressure.",
+        g.DrawString(progress ? "The glow begins 268 px from the edge. Pressure starts at contact." :
+            "The top row matches the selected lime green exactly. All five previews use 56% pressure and the same 191 × 120 px settings.",
             note, muted, margin + 1, 51);
         for (int i = 0; i < styles.Length; i++)
         {
@@ -427,7 +483,7 @@ public sealed class EdgeEffectsWindowTests
                 g.FillRectangle(backdrop, x, y, width, height);
                 float fraction = !progress ? .56f : j switch
                 {
-                    0 => 1f - 40f / look.Approach,
+                    0 => 1f - 134f / look.Approach,
                     1 => 0,
                     2 => .56f,
                     _ => 1,
@@ -436,6 +492,6 @@ public sealed class EdgeEffectsWindowTests
                 g.DrawImageUnscaled(sample, x + (width - sample.Width) / 2, y + height - sample.Height);
             }
         }
-        sheet.Save(Path.Combine(folder, progress ? "edge-glows-comparison.png" : "edge-contrast-comparison.png"), ImageFormat.Png);
+        sheet.Save(Path.Combine(folder, progress ? "edge-mist-pressure.png" : "edge-mist-comparison.png"), ImageFormat.Png);
     }
 }

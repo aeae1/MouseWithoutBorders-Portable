@@ -26,9 +26,9 @@
 
 Copy a link on your desktop, slide the pointer over to your laptop, and paste it. Drag a folder back the same way. Each PC keeps its own screen and apps.
 
-## Experimental Edge Lab · 1.5.0-rc.4
+## Experimental Edge Lab · 1.5.0-rc.5
 
-The links above point to stable 1.4.9. The experimental build is available for testing through the [Windows build workflow](https://github.com/aeae1/MouseWithoutBorders-Portable/actions/workflows/build.yml?query=branch%3Arelease%2F1.5.0-rc.4). Exit MWB before switching versions. Keep the experimental EXE in another folder with a copy of that PC’s own preferences.
+The links above point to stable 1.4.9. The experimental build is available for testing through the [Windows build workflow](https://github.com/aeae1/MouseWithoutBorders-Portable/actions/workflows/build.yml?query=branch%3Arelease%2F1.5.0-rc.5). Exit MWB before switching versions. Keep the experimental EXE in another folder with a copy of that PC’s own preferences.
 
 Open **Settings → Edge Lab**. Options and Edge Lab share three presets. Each uses gradual pressure, a 10 ms minimum push and a 50 ms idle reset. The launch preset is **Light**. The sliders and number fields apply immediately. Adjustments last until you exit MWB. Reset restores the selected preset.
 
@@ -38,9 +38,11 @@ Open **Settings → Edge Lab**. Options and Edge Lab share three presets. Each u
 | Medium | 1,300 px |
 | Strong | 2,000 px |
 
-Choose **Edge effects…** to try eight swatches. The default is lime Mist, 148 px long and 62 px deep, at 100% opacity and speed with a 139 ms fade. Push accent and arrival are on. Exit flash is off. Try **Match effect color** in the preview to see how much contrast each effect provides. Orbit has both light and dark outlines around a clear center. These effects use no screen capture.
+Choose **Edge effects…** to try twelve swatches. The default is lime Mist, 191 px long and 120 px deep, at 100% opacity and speed with a 139 ms fade. Push accent and arrival are on. Exit flash is off. Try **Match effect color** in the preview to see how much contrast each effect provides. Orbit has both light and dark outlines around a clear center. These effects use no screen capture.
 
-A glow starts within 120 px of a connected edge and stays visible when the pointer rests there. Set **Approach** to 0 for contact only, or increase it up to 500 px. After the idle reset, pressure returns to zero while the glow remains. Approaching an edge adds no pressure. Resting at one never completes a switch.
+Mist keeps its shadow and highlight centered on the pointer as pressure changes. Its four variations use the same center. **Haze** gives a diffuse glow without a shadow. **Frost** has a bright white center. **Plume** reaches into the screen and **Silk** spreads along its edge.
+
+A glow starts within 268 px of a connected edge and stays visible when the pointer rests there. Set **Approach** to 0 for contact only, or increase it up to 500 px. After the idle reset, pressure returns to zero while the glow remains. Approaching an edge adds no pressure. Resting at one never completes a switch.
 
 Run this test build on both PCs. Each screen uses its own appearance settings. In normal movement mode, the PC with the mouse controls resistance in both directions. With relative movement, each PC evaluates the push as you leave it. Slow links may skip visual updates. Try a quick return, a diagonal push and a file drag in both directions.
 

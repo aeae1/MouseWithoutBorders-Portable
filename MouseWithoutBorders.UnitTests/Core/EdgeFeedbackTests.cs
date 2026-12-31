@@ -212,7 +212,7 @@ public sealed class EdgeFeedbackTests
         var look = EdgeLook.Default;
         var all = Side.Left | Side.Right | Side.Top | Side.Bottom;
         foreach (bool peer in new[] { false, true })
-        foreach (int distance in new[] { 1, 20, 119, 120, 121, 500, 501 })
+        foreach (int distance in new[] { 1, 20, 119, 120, 121, 267, 268, 269, 500, 501 })
         foreach (var (side, x, y) in new[] {
             ("Left", -1600 + distance, 300), ("Right", 1199 - distance, 300),
             ("Top", 0, -300 + distance), ("Bottom", 0, 899 - distance) })
@@ -220,7 +220,7 @@ public sealed class EdgeFeedbackTests
             var sample = new EdgeMotion(new Point(x, y), peer, 100);
             Assert.IsNull(sample.Project(Desktop, all, 0));
             Assert.IsNull(sample.Project(Desktop, Side.None, 500));
-            Assert.AreEqual(distance <= 120, sample.Project(Desktop, all, look.Approach).HasValue);
+            Assert.AreEqual(distance <= look.Approach, sample.Project(Desktop, all, look.Approach).HasValue);
             var projection = sample.Project(Desktop, all, 500);
             Assert.AreEqual(distance <= 500, projection.HasValue);
             if (projection is not { } cue) continue;
@@ -274,7 +274,7 @@ public sealed class EdgeFeedbackTests
         var look = EdgeLook.Default;
         var history = EdgeLab.Read(long.MaxValue);
         foreach (bool peer in new[] { false, true })
-        foreach (int distance in new[] { 0, 1, 55, 119 })
+        foreach (int distance in new[] { 0, 1, 55, 119, 267, 268 })
         {
             Point? point = new Point(1199 - distance, 27);
             bool connected = true;
