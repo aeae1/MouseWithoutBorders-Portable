@@ -185,14 +185,49 @@ public sealed class Rc14DragTests
         using var crop = DragPreviewIcons.CropVisible(jumbo);
         Assert.IsNotNull(crop); Assert.AreEqual(new Size(32, 32), crop.Size);
         using var frame = DragPreviewRendering.Draw(crop, "small.txt", 1, 96);
-        // Count the artwork independently of its soft shadow and badge.
-        int count = 0;
-        for (int x = 0; x < frame.Width; x++)
+        // The badge obscures part of the icon. Check its widest visible
+        // scanline without assuming that the artwork is vertically centered.
+        int widest = 0;
+        for (int y = 0; y < 100; y++)
         {
-            var pixel = frame.GetPixel(x, 54);
-            if (pixel.A > 100 && pixel.G > pixel.R + 60) count++;
+            int count = 0;
+            for (int x = 0; x < frame.Width; x++)
+            {
+                var pixel = frame.GetPixel(x, y);
+                if (pixel.A > 100 && pixel.G > pixel.R + 60) count++;
+            }
+            widest = Math.Max(widest, count);
         }
-        Assert.AreEqual(32, count, "A 32px shell icon should keep its native detail.");
+        Assert.AreEqual(32, widest, "A 32px shell icon should keep its native detail.");
+    }
+
+    [STATestMethod]
+    public void DelayedMetadataAndHideCannotReplaceADifferentPCsPreviewWithTheSameOfferNumber()
+    {
+        try
+        {
+            Drag.SetDragForTests((ID)12, 45, false);
+            TransferDragVisual.MoveImage();
+            TransferDragVisual.SetFiles((ID)12, 45, [new() { Name = "old.txt" }]);
+            var preview = Application.OpenForms.OfType<TransferDragVisual>().Single();
+            Assert.IsTrue(preview.Visible);
+
+            Drag.SetDragForTests((ID)14, 45, false);
+            TransferDragVisual.MoveImage();
+            TransferDragVisual.SetFiles((ID)12, 45, [new() { Name = "stale.txt" }]);
+            TransferDragVisual.HideImage();
+            Application.DoEvents();
+            Assert.IsTrue(preview.Visible);
+            StringAssert.Contains(TransferDragVisual.Diagnostics, "metadata ms=-1,");
+            TransferDragVisual.SetFiles((ID)14, 45, [new() { Name = "fresh.txt" }]);
+            Assert.IsFalse(TransferDragVisual.Diagnostics.Contains("metadata ms=-1,", StringComparison.Ordinal));
+            Drag.ResetDragForTests();
+            TransferDragVisual.HideImage();
+            TransferDragVisual.SetFiles((ID)14, 45, [new() { Name = "late.txt" }]);
+            Application.DoEvents();
+            Assert.IsFalse(preview.Visible);
+        }
+        finally { TransferDragVisual.Shutdown(); }
     }
 
     [TestMethod]
