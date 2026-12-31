@@ -156,6 +156,8 @@ internal sealed class TransferButton : Button
             string text = stats;
             if (TextRenderer.MeasureText(g, text, statsFont, Size.Empty, Centered).Width > row.Width)
                 text = text.Replace(" · ETA ", " · ~", StringComparison.Ordinal);
+            if (TextRenderer.MeasureText(g, text, statsFont, Size.Empty, Centered).Width > row.Width)
+                text = text.Replace(" ", "", StringComparison.Ordinal);
             TextRenderer.DrawText(g, text, statsFont, row, ink, Centered | TextFormatFlags.EndEllipsis);
         }
         if (Focused && ShowFocusCues)

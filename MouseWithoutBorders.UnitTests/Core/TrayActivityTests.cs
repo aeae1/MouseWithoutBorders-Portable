@@ -26,6 +26,22 @@ public sealed class TrayActivityTests
     }
 
     [TestMethod]
+    [DataRow(59, "59s")]
+    [DataRow(60, "1m")]
+    [DataRow(61, "1m 1s")]
+    [DataRow(3599, "59m 59s")]
+    [DataRow(3600, "1h")]
+    [DataRow(3601, "1h 1m")]
+    [DataRow(86400, "1d")]
+    public void EtaKeepsUsefulPrecisionAcrossUnitBoundaries(int seconds, string expected)
+    {
+        var transfer = Send with { Bytes = MB, Length = MB * (1 + seconds), Speed = MB };
+        var view = new TrayActivitySampler().Summarize([transfer], 0);
+        Assert.AreEqual("1 MB/s · ETA " + expected, view.ButtonText);
+        Assert.AreEqual("ETA ~" + expected, view.Lines[0].Eta);
+    }
+
+    [TestMethod]
     public void FailureDoesNotHideLiveTransferAndQueueFollowsItsDirection()
     {
         var sampler = new TrayActivitySampler();

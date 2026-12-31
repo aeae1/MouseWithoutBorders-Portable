@@ -181,9 +181,10 @@ internal sealed class TrayActivitySampler
         return new(title, status, remaining, speed, eta, percent, item.Sending, muted, false, queued);
     }
 
+    private static readonly string[] units = ["B", "KB", "MB", "GB", "TB", "PB", "EB"];
+
     private static string Size(double bytes)
     {
-        string[] units = ["B", "KB", "MB", "GB", "TB", "PB", "EB"];
         int unit = 0;
         while (bytes >= 1024 && unit < units.Length - 1) { bytes /= 1024; unit++; }
         string number = bytes < 10 && unit > 0 ? bytes.ToString("0.#") : Math.Max(bytes > 0 ? 1 : 0, Math.Round(bytes)).ToString("0");
@@ -194,8 +195,12 @@ internal sealed class TrayActivitySampler
     {
         double t = Math.Max(1, Math.Ceiling(seconds));
         if (t < 60) return t + "s";
-        if (t < 3600) return Math.Ceiling(t / 60) + "m";
-        if (t < 86400) return Math.Ceiling(t / 3600) + "h";
-        return t > 99 * 86400 ? "99d+" : Math.Ceiling(t / 86400) + "d";
+        if (t < 3600) return Pair((int)t, 60, "m", "s");
+        if (t >= 99 * 86400) return "99d+";
+        int minutes = (int)Math.Ceiling(t / 60);
+        return minutes < 1440 ? Pair(minutes, 60, "h", "m") : Pair((minutes + 59) / 60, 24, "d", "h");
+
+        static string Pair(int value, int scale, string major, string minor) =>
+            value / scale + major + (value % scale == 0 ? "" : " " + value % scale + minor);
     }
 }

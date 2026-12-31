@@ -81,6 +81,23 @@ public sealed class TrayCardTests
     }
 
     [TestMethod]
+    public void LightTextBlendsWithItsActualBackground()
+    {
+        if (System.Windows.Forms.SystemInformation.HighContrast) return;
+        using var frame = TrayCard.Draw(Desk, TransferActivitySnapshot.Empty, false, 96);
+        int ink = 0;
+        for (int y = 8; y < 34; ++y)
+        for (int x = 12; x < 168; ++x)
+        {
+            var pixel = frame.GetPixel(x, y);
+            if (pixel.R < 150) ink++;
+            Assert.IsTrue(pixel.R >= 20 && pixel.G >= 33 && pixel.B >= 41,
+                $"Unexpected dark fringe at ({x},{y}) {pixel}");
+        }
+        Assert.IsTrue(ink > 40);
+    }
+
+    [TestMethod]
     public void ProgressBarStartsAtZeroAndClampsAtBothEnds()
     {
         Bitmap Render(int percent) => TrayCard.Draw(Desk, new(TransferSignal.Active, "", [Send with { Percent = percent }]), true, 96);

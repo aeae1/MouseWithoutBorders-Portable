@@ -14,9 +14,6 @@ internal sealed record TrayDesk(string Local, string[] Slots, bool TwoRows, stri
 // A single opaque frame. No controls, timers or connection queries in the painter.
 internal static class TrayCard
 {
-    private const TextFormatFlags TextFlags = TextFormatFlags.SingleLine | TextFormatFlags.NoPadding |
-        TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis;
-
     internal static Bitmap Draw(TrayDesk desk, TransferActivitySnapshot activity, bool dark, int dpi)
     {
         double scale = Math.Clamp(dpi, 72, 768) / 96d;
@@ -49,15 +46,25 @@ internal static class TrayCard
             int right = width - margin, inner = right - margin;
             g.Clear(background);
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+            // GDI ClearType on a temporary HDC blends with its scratch pixels,
+            // leaving colored or black fringes. Blend into the final surface.
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            using var format = new StringFormat(StringFormat.GenericTypographic)
+            {
+                FormatFlags = StringFormatFlags.NoWrap,
+                LineAlignment = StringAlignment.Center,
+                Trimming = StringTrimming.EllipsisCharacter,
+            };
             using var edge = new Pen(border, Math.Max(1, Px(1)));
             g.DrawRectangle(edge, 0, 0, width - 1, frame.Height - 1);
 
-            int Measure(string value, Font font) => TextRenderer.MeasureText(g, value, font, new Size(int.MaxValue, int.MaxValue), TextFlags).Width;
-            void Label(string value, Font font, Color color, int x, int y, int w, int h, TextFormatFlags align = TextFormatFlags.Left)
+            int Measure(string value, Font font) => (int)Math.Ceiling(g.MeasureString(value, font, 8192, format).Width);
+            void Label(string value, Font font, Color color, int x, int y, int w, int h, StringAlignment align = StringAlignment.Near)
             {
-                if (w > 0 && !string.IsNullOrEmpty(value))
-                    TextRenderer.DrawText(g, value, font, new Rectangle(x, y, w, h), color, TextFlags | align);
+                if (w <= 0 || string.IsNullOrEmpty(value)) return;
+                using var brush = new SolidBrush(color);
+                format.Alignment = align;
+                g.DrawString(value, font, brush, new RectangleF(x, y, w, h), format);
             }
 
             void RoundBox(Rectangle rect, int radius, Color fill, Pen outline = null)
@@ -81,7 +88,7 @@ internal static class TrayCard
                 {
                     using var badge = new SolidBrush(Pick(SystemColors.Highlight, 0xbf1733, 0xdb1637));
                     g.FillEllipse(badge, margin, y + Px(2), Px(16), Px(16));
-                    Label("!", heading, reversed, margin, y, Px(16), Px(19), TextFormatFlags.HorizontalCenter);
+                    Label("!", heading, reversed, margin, y, Px(16), Px(19), StringAlignment.Center);
                     Label(line.Title, heading, Pick(SystemColors.WindowText, 0xae142e, 0xffadb3),
                         margin + Px(24), y, inner - Px(24), Px(19));
                     return;
@@ -92,7 +99,7 @@ internal static class TrayCard
                 string progress = checking ? line.Status : $"{percent}%";
                 int badgeWidth = Math.Min(inner / 2, Measure(progress, heading) + Px(2));
                 Label(line.Title, heading, primary, margin, y, inner - badgeWidth - gap, Px(19));
-                Label(progress, heading, primary, right - badgeWidth, y, badgeWidth, Px(19), TextFormatFlags.Right);
+                Label(progress, heading, primary, right - badgeWidth, y, badgeWidth, Px(19), StringAlignment.Far);
                 Color fill = line.Muted ? offline : line.Sending ? Pick(SystemColors.WindowText, 0x006bc4, 0x6dccff) : online;
                 var track = new Rectangle(margin, y + Px(24), inner, Px(5));
                 RoundBox(track, Px(3), Pick(SystemColors.Window, 0xd2dae0, 0x545e68), contrast ? edge : null);
@@ -101,13 +108,13 @@ internal static class TrayCard
                 int baseline = y + Px(33);
                 string detail = checking ? "" : line.Status.Length != 0 ? line.Status : line.Eta;
                 int detailWidth = detail.Length == 0 ? 0 : Math.Min(inner * 3 / 5, Measure(detail, normal) + Px(2));
-                Label(detail, normal, secondary, right - detailWidth, baseline, detailWidth, Px(18), TextFormatFlags.Right);
+                Label(detail, normal, secondary, right - detailWidth, baseline, detailWidth, Px(18), StringAlignment.Far);
                 int leftWidth = inner - detailWidth - gap;
                 if (line.Status.Length == 0 && line.Speed.Length > 0)
                 {
                     int speedWidth = Math.Min(inner / 3, Measure(line.Speed, normal) + Px(2));
                     int x = Math.Min(margin + (inner - speedWidth) / 2, right - detailWidth - gap - speedWidth);
-                    Label(line.Speed, normal, secondary, x, baseline, speedWidth, Px(18), TextFormatFlags.HorizontalCenter);
+                    Label(line.Speed, normal, secondary, x, baseline, speedWidth, Px(18), StringAlignment.Center);
                     leftWidth = x - margin - gap;
                 }
                 Label(line.Remaining, normal, secondary, margin, baseline, leftWidth, Px(18));
@@ -156,7 +163,7 @@ internal static class TrayCard
             int summaryWidth = Measure(summary, normal) + Px(2);
             int headerY = transfersHeight + Px(12);
             Label("Mouse Without Borders", heading, primary, margin, headerY, inner - summaryWidth - gap, Px(18));
-            Label(summary, normal, secondary, right - summaryWidth, headerY, summaryWidth, Px(18), TextFormatFlags.Right);
+            Label(summary, normal, secondary, right - summaryWidth, headerY, summaryWidth, Px(18), StringAlignment.Far);
 
             int cols = desk.TwoRows ? 2 : last + 1;
             using var dashed = new Pen(border, edge.Width) { DashStyle = DashStyle.Dash };
@@ -184,7 +191,7 @@ internal static class TrayCard
                     name = name[..count] + "…" + name[^3..];
                 }
                 Label(name, heading, local ? reversed : up ? primary : offline, x + gap / 2, y + Px(4),
-                    w - gap, Px(19), TextFormatFlags.HorizontalCenter);
+                    w - gap, Px(19), StringAlignment.Center);
                 string state = local ? "This PC" : up ? "Online" : "Offline";
                 Color ink = local ? reversed : up ? online : offline;
                 int indent = local ? 0 : Px(11);

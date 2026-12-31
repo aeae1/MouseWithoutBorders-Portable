@@ -82,7 +82,7 @@ public sealed class TransferButtonTests
             Check(TransferSignal.Idle, "");
             Check(TransferSignal.Active, "Preparing…");
             var blue = Check(TransferSignal.Active, "82 MB/s · ETA 30s", "active");
-            var red = Check(TransferSignal.Failed, "1023 MB/s · ETA 59m", "mixed");
+            var red = Check(TransferSignal.Failed, "1023 MB/s · ETA 59m 59s", "mixed");
             if (!SystemInformation.HighContrast)
             {
                 Assert.IsTrue(blue.B > blue.R);
