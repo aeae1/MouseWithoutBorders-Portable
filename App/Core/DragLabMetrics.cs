@@ -281,7 +281,7 @@ internal sealed class DragLabRun
         output.AppendLine($"Movement · sent TCP {sentTcp} UDP {sentUdp} · arrived TCP {arrivedTcp} UDP {arrivedUdp} · combined {combined}");
         output.Append($"Input · peak send queue wait {F(sendQueue)} · peak gate wait {F(gate)} · peak checkpoint wait {F(checkpoint)} · skipped {skipped} · recovered {recovered}");
         var row = new DragLabRow(time, Offer, Sending, Options, result, message, ended == null, primary.Gap, primary.Early,
-            DragLabMetrics.Ms(preview), DragLabMetrics.Ms(metadata), DragLabMetrics.Ms(ui),
+            DragLabMetrics.Ms(preview), DragLabMetrics.Ms(metadata), DragLabMetrics.Ms(Math.Max(ui, metadataUi)),
             Sending ? sentTcp : arrivedTcp, Sending ? sentUdp : arrivedUdp, output.ToString());
         if (ended != null)
         {

@@ -61,6 +61,14 @@ internal partial class FrmMatrix
             int start = tabs.GetTabRect(tabs.TabCount - 1).Right + 4;
             if (transfers.Left >= start) return;
             int minimum = TextRenderer.MeasureText(transfers.Text, transfers.Font).Width + 4;
+            // Windows can cap the form at the desktop width (e.g. 200% on
+            // a small display). Shorten only the experimental tab, and only
+            // when even the minimum-width transfer button would overlap.
+            if (start + minimum + 2 > ClientSize.Width && tabs.TabPages["dragLabTab"] is { Text: "Drag Lab" } lab)
+            {
+                lab.Text = "Lab";
+                start = tabs.GetTabRect(tabs.TabCount - 1).Right + 4;
+            }
             int left = Math.Min(start, ClientSize.Width - minimum - 2);
             if (left > transfers.Left)
                 transfers.SetBounds(left, 0, Math.Max(minimum, transfers.Right - left), transfers.Height);

@@ -13,7 +13,7 @@ internal partial class FrmMatrix
 {
     private void AddDragLabTab()
     {
-        var tab = new TabPage { Name = "dragLabTab", Text = "Drag Lab", Padding = Padding.Empty, BackColor = tabPageOther.BackColor };
+        var tab = new TabPage { Name = "dragLabTab", Text = "Drag Lab", AccessibleName = "Drag Lab", Padding = Padding.Empty, BackColor = tabPageOther.BackColor };
         var page = new OptionSheet(this, "dragLab");
         tab.Controls.Add(page);
         tabControlSetting.TabPages.Add(tab);
@@ -32,6 +32,7 @@ internal partial class FrmMatrix
         }
 
         var title = page.Caption("Next drag from this PC", true);
+        tab.TextChanged += (_, _) => title.Text = tab.Text == "Lab" ? "Drag Lab · This PC" : "Next drag from this PC";
         var scope = page.Caption("Until exit");
         scope.TextAlign = ContentAlignment.MiddleRight;
         var mode = page.Add(new ComboBox { Name = "dragMode", AccessibleName = "Drag test" });

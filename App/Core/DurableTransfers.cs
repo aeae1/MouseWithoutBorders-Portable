@@ -745,7 +745,7 @@ internal static partial class DurableTransfers
             }
             if (message.Op is "Preview" or DragLab.LoadOp)
             {
-                ServePreview(peer, message, output, session);
+                ServePreview(MachineStuff.MachinePool.ResolveID(peer), message, output, session);
                 return;
             }
             if (message.Op == "Declare")
@@ -981,13 +981,13 @@ internal static partial class DurableTransfers
             || (sending && Common.RunWithNoAdminRight && Setting.Values.OneWayClipboardMode)) throw new OperationCanceledException("File sharing is disabled.");
     }
 
-    internal static void ServePreview(string peer, TransferMessage message, Stream output, FileTransferSession session)
+    internal static void ServePreview(ID peer, TransferMessage message, Stream output, FileTransferSession session)
     {
         var run = DragLabMetrics.Active;
-        if (run == null || !run.Sending || run.Offer != message.Offer || MachineStuff.MachinePool.ResolveID(peer) != run.Peer)
+        if (run == null || !run.Sending || run.Offer != message.Offer || peer != run.Peer)
             run = null;
         bool stress = message.Op == DragLab.LoadOp;
-        if (stress && !DragLab.Claim(run, run?.Peer ?? ID.NONE, message.Offer, message.Size))
+        if (stress && !DragLab.Claim(run, peer, message.Offer, message.Size))
             throw new InvalidDataException("Preview test is no longer active.");
         var preview = QueuedFileTransfer.PreviewItems(message.Offer);
         int extra = stress && preview.Length != 0 ? message.Size : 0;

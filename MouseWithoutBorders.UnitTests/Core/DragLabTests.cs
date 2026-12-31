@@ -143,6 +143,52 @@ public sealed class DragLabTests
             finally { Common.Sk = saved; }
         });
 
+    [TestMethod, Timeout(30000)]
+    public void RealOfferServesAnEncryptedLoadedPreviewOnceAndRemainsAvailableForDrop() =>
+        PortableWireTests.WithLoopback((_, source, dest, _) =>
+        {
+            bool logon = Common.RunOnLogonDesktop, saver = Common.RunOnScrSaverDesktop;
+            int offer = 0;
+            string path = Path.GetTempFileName();
+            try
+            {
+                Common.RunOnLogonDesktop = Common.RunOnScrSaverDesktop = false;
+                Setting.Values.ShareClipboard = Setting.Values.TransferFile = true;
+                File.WriteAllText(path, "Content stays at source");
+                offer = QueuedFileTransfer.Offer([path]);
+                using var session = new FileTransferSession("Preview", 0, false);
+                foreach (int kib in new[] { 0, 3 })
+                {
+                    var options = new DragLabOptions(Mode.Original, kib, 500);
+                    var run = DragLabMetrics.Begin(offer, true, Peer, options);
+                    var request = new TransferMessage { Op = kib == 0 ? "Preview" : DragLab.LoadOp, Offer = offer, Size = kib * 1024 };
+                    if (kib > 0)
+                        Assert.ThrowsException<InvalidDataException>(() =>
+                            DurableTransfers.ServePreview((ID)99, request, Stream.Null, session));
+                    DurableTransfers.ServePreview(Peer, request, source.EncryptedStream, session);
+                    if (kib > 0)
+                        Assert.ThrowsException<InvalidDataException>(() =>
+                            DurableTransfers.ServePreview(Peer, request, Stream.Null, session));
+                    run.End("Sent");
+                    var receiver = DragLabMetrics.Begin(offer, false, (ID)42, options);
+                    var reply = DurableTransfers.ReadPreview(dest.DecryptedStream, receiver, CancellationToken.None);
+                    Assert.AreEqual(kib * 1024, reply.Size);
+                    Assert.AreEqual(Path.GetFileName(path), reply.PreviewItems.Single().Name);
+                    Assert.AreEqual(1, QueuedFileTransfer.PreviewItems(offer).Length);
+                    Assert.IsFalse(DragLabMetrics.Report().Contains(Path.GetFileName(path)));
+                    receiver.End("Cancelled");
+                }
+                Assert.AreEqual("Content stays at source", File.ReadAllText(path));
+            }
+            finally
+            {
+                Common.RunOnLogonDesktop = logon;
+                Common.RunOnScrSaverDesktop = saver;
+                if (offer != 0) QueuedFileTransfer.RevokeOffer(offer);
+                File.Delete(path);
+            }
+        });
+
     [TestMethod]
     public void ReleasingThePhysicalDropCancelsItsReceiverWorkAndPreservesTheOffer()
     {

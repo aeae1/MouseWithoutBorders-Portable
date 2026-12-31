@@ -31,7 +31,7 @@ Copy a link on your desktop, slide the pointer over to your laptop, and paste it
 
 Run this build on both PCs. Finish transfers and exit the previous version first. Keep each PC’s own preferences file and a copy of the [stable EXE](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest) for switching back.
 
-Open **Settings → Drag Lab** on the PC that holds the files. Each choice takes effect on the next drag from that PC and resets when you exit. For comparable results, start on the PC with your physical mouse and drag to its neighbor.
+Open **Settings → Drag Lab** (or **Lab** on narrow displays) on the PC that holds the files. Each choice takes effect on the next drag from that PC and resets when you exit. For comparable results, start on the PC with your physical mouse and drag to its neighbor.
 
 | Test | What changes |
 | --- | --- |

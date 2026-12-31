@@ -2,7 +2,7 @@
   "tag": "mwb-v1.5.6-rc.1",
   "title": "Mouse Without Borders Portable 1.5.6-rc.1 · Drag Lab",
   "prerelease": true,
-  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.6-rc.1/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.6-rc.1/MouseWithoutBorders.exe.sha256) · [Stable release](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest)\n\nThis experimental build helps trace short pointer stalls while dragging files between PCs. Run it on both PCs. Open **Settings → Drag Lab** on the PC holding the files.",
+  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.6-rc.1/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.6-rc.1/MouseWithoutBorders.exe.sha256) · [Stable release](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest)\n\nThis experimental build helps trace short pointer stalls while dragging files between PCs. Run it on both PCs. Open **Settings → Drag Lab** (or **Lab** on narrow displays) on the PC holding the files.",
   "changes": [
     "Choose A for the original preview, B for a generic card without a request, C for compact details on the existing connection, D for TCP pointer movement, or E to hide the card while fetching details.",
     "In A, D and E, vary extra preview data from 0 to 4,096 KiB and delay details by 0 to 2,000 ms. Both start at zero. The extra bytes are synthetic and stay separate from the file.",

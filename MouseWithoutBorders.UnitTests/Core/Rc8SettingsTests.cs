@@ -585,7 +585,9 @@ public sealed class Rc8SettingsTests
     {
         var tab = tabs.TabPages["dragLabTab"]!;
         var page = tab.Controls["dragLab"]!;
-        Assert.AreEqual("Drag Lab", tab.Text);
+        Assert.AreEqual("Drag Lab", tab.AccessibleName);
+        Assert.IsTrue(tab.Text is "Drag Lab" or "Lab");
+        if (tab.Text == "Lab") Assert.IsTrue(page.Controls.OfType<Label>().Any(l => l.Text.StartsWith("Drag Lab")));
         T Find<T>(string name) where T : Control => (T)page.Controls[name]!;
         var mode = Find<ComboBox>("dragMode");
         var data = Find<NumericUpDown>("dragPayload");
