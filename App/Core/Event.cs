@@ -56,7 +56,7 @@ internal static class Event
 
     private static Point actualLastPos;
     [ThreadStatic] private static EdgePush edgePush;
-    internal static void CancelEdgePush() => edgePush.Cancel("Drag cancelled");
+    internal static void CancelEdgePush(string reason = "Drag cancelled") => edgePush.Cancel(reason);
 #pragma warning disable SA1307 // Accessible fields should begin with upper-case names
     internal static int myLastX;
     internal static int myLastY;

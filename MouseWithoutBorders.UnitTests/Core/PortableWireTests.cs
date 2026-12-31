@@ -62,6 +62,80 @@ public sealed class PortableWireTests
     }
 
     [TestMethod]
+    [DataRow(2, (int)VK.LCONTROL, 1)]
+    [DataRow(3, (int)VK.RSHIFT, 2)]
+    public void HeldBeforeHandoffAndReleaseReachThePeerOverTheExistingInputStream(int mode, int key, int mask) =>
+        WithLoopback((owner, source, dest, server) =>
+        {
+            var previous = MachineStuff.desMachineID;
+            const BindingFlags fields = BindingFlags.NonPublic;
+            var keys = (InputHook.EdgeModifierKeys)typeof(InputHook).GetField("edgeKeys", fields | BindingFlags.Static)!.GetValue(null)!;
+            var link = new LiteLink(owner, source, new PacketWindow(), 0);
+            typeof(LiteHub).GetField("active", fields | BindingFlags.Instance)!.SetValue(owner.Hub, new[] { link });
+            try
+            {
+                Setting.Values.EasyMouse = mode;
+                MachineStuff.desMachineID = (ID)43;
+                keys.Set((VK)key, true);
+                owner.TcpSend(dest, new DATA { Type = PackageType.Hi, Des = (ID)42, Src = (ID)43, Md = EdgeAccess.Announcement });
+                link.Control(SocketStuff.TcpReceiveData(source, out _));
+                Assert.IsTrue(link.EdgeKeysCapable);
+                link.Start();
+                var received = new PeerEdgeKeys();
+                bool announced = false;
+                DATA ReadInput()
+                {
+                    for (int i = 0; i < 16; ++i)
+                    {
+                        var frame = SocketStuff.TcpReceiveData(dest, out _);
+                        if (frame.Type != PackageType.Hi) return frame;
+                        if (frame.Md.dwFlags != EdgeAccess.KeysTag) continue;
+                        if (frame.Md.X == -1) announced = true;
+                        else
+                        {
+                            Assert.IsTrue(announced);
+                            Assert.AreEqual((ID)42, frame.Src);
+                            Assert.AreEqual((ID)43, frame.Des);
+                            received.Update(dest, frame.Md, Environment.TickCount64);
+                        }
+                    }
+                    throw new IOException("No input followed the edge updates.");
+                }
+                Assert.IsTrue(link.Post(new DATA { Des = (ID)43, Type = PackageType.Mouse,
+                    Md = new MOUSEDATA { X = 500, Y = 500, dwFlags = WM.WM_MOUSEMOVE } }));
+                Assert.AreEqual(PackageType.Mouse, ReadInput().Type, "Never replay a held key to turn the glow on.");
+                Assert.IsTrue(received.Allows(mode, Environment.TickCount64));
+                Assert.AreEqual(mask, keys.Mask);
+                keys.Set((VK)key, false);
+                Assert.IsTrue(link.Post(new DATA { Des = (ID)43, Type = PackageType.Keyboard,
+                    Kd = new KEYBDDATA { wVk = key, dwFlags = (int)WM.LLKHF.UP } }));
+                Assert.AreEqual(PackageType.Keyboard, ReadInput().Type);
+                Assert.IsFalse(received.Allows(mode, Environment.TickCount64));
+                Assert.IsFalse(received.Allows(mode, Environment.TickCount64, relative: true));
+                link.PostModeNotice(EdgeAccess.Notice(EdgeOptions.Default.Edit(Guid.NewGuid(), 123, activation: mode)));
+                Assert.IsTrue(link.Post(new DATA { Des = (ID)43, Type = PackageType.Mouse,
+                    Md = new MOUSEDATA { X = 510, Y = 510, dwFlags = WM.WM_MOUSEMOVE } }));
+                for (int i = 0; i < 12; ++i)
+                {
+                    var frame = SocketStuff.TcpReceiveData(dest, out _);
+                    Assert.AreEqual(PackageType.Hi, frame.Type, "Mode notice fell behind a later motion.");
+                    if (frame.Md.dwFlags != EdgeAccess.EditTag) continue;
+                    Assert.AreEqual(mode, frame.Md.WheelDelta);
+                    Assert.AreEqual(123, frame.Md.X);
+                    Assert.AreEqual(PackageType.Mouse, ReadInput().Type);
+                    return;
+                }
+                Assert.Fail("No fast mode notification.");
+            }
+            finally
+            {
+                link.Stop();
+                keys.Reset();
+                MachineStuff.desMachineID = previous;
+            }
+        });
+
+    [TestMethod]
     public void NegotiatedMotionKeepsTcpOrderingDuringLossAndEmergencyReturn() =>
         WithLoopback((owner, source, dest, server) =>
         {

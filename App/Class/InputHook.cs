@@ -420,7 +420,14 @@ namespace MouseWithoutBorders.Class
             bool released = (flags & (int)WM.LLKHF.UP) != 0;
             if ((VK)vkCode is VK.LCONTROL or VK.RCONTROL or VK.LSHIFT or VK.RSHIFT)
             {
-                if (edgeKeys.Set((VK)vkCode, !released)) EdgeMotion.Recheck(ID.NONE);
+                if (edgeKeys.Set((VK)vkCode, !released))
+                {
+                    // Both physical hooks run on the input thread. Even a
+                    // release and re-press between mouse reports ends a push.
+                    if (released && !EdgeAccess.Allows(Setting.Values.EasyMouse, EdgeModifiers))
+                        Event.CancelEdgePush("Modifier released");
+                    EdgeMotion.Recheck(ID.NONE);
+                }
                 return true;
             }
 

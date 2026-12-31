@@ -119,7 +119,7 @@ internal sealed class LiteLink
         if (!refresh && state == lastEdgeState) return;
         // The two PCs can independently choose their primary route.
         // Only this side's active writer may announce its current modifiers.
-        if (!Array.Exists(owner.Hub.Active, link => ReferenceEquals(link, this))) return;
+        if (Array.IndexOf(owner.Hub.Active, this) < 0) return;
         owner.TcpSend(tcp, new DATA { Type = PackageType.Hi, Des = Peer, Md = EdgeAccess.Snapshot(mode, keys) });
         lastEdgeState = state;
     }

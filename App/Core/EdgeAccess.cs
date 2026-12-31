@@ -85,9 +85,11 @@ internal sealed record EdgeNotice(EdgeVersion Version, int Mode, long Until)
         return new(version, mode, now + 2000);
     }
 
+    internal bool Active(EdgeOptions saved, long now) =>
+        now < Until && Version.Wins(saved.ActivationEdit, Mode, saved.Activation);
+
     internal bool Permits(EdgeOptions saved, int keys, long now) =>
-        now >= Until || !Version.Wins(saved.ActivationEdit, Mode, saved.Activation) ||
-        EdgeAccess.Allows(Mode, keys);
+        !Active(saved, now) || EdgeAccess.Allows(Mode, keys);
 }
 
 internal sealed partial class SetupController
@@ -99,9 +101,12 @@ internal sealed partial class SetupController
     internal bool PermitsEdge(int keys)
     {
         var pending = Volatile.Read(ref pendingMode);
-        return pending == null || Common.DesMachineID != pending.From.Peer ||
-            !pending.From.Alive || book.Desk.Change != pending.Generation ||
-            pending.Notice.Permits(edges, keys, Environment.TickCount64);
+        if (pending == null || Common.DesMachineID != pending.From.Peer) return true;
+        long now = Environment.TickCount64;
+        if (pending.From.Alive && book.Desk.Change == pending.Generation && now < pending.Notice.Until)
+            return pending.Notice.Permits(edges, keys, now);
+        Interlocked.CompareExchange(ref pendingMode, null, pending);
+        return true;
     }
 
     internal void ReceiveModeNotice(LiteLink from, MOUSEDATA data)
@@ -113,7 +118,8 @@ internal sealed partial class SetupController
         {
             var prior = Volatile.Read(ref pendingMode);
             var notice = EdgeNotice.Read(data, author.Device, edges,
-                prior?.Generation == desk.Change && prior.From.Alive ? prior.Notice : null, Environment.TickCount64);
+                prior?.Generation == desk.Change && prior.From.Peer == from.Peer && prior.From.Alive
+                    ? prior.Notice : null, Environment.TickCount64);
             if (notice == null) return;
             var next = new PendingMode(from, desk.Change, notice);
             if (ReferenceEquals(Interlocked.CompareExchange(ref pendingMode, next, prior), prior)) return;

@@ -202,6 +202,59 @@ public sealed class ScreenEdgeSyncTests
     }
 
     [TestMethod]
+    public async Task OnlyTheCurrentControlledMemberCanTightenTheRuleBeforeSettingsArrive()
+    {
+        using var pcs = new Network(3, testEdges: true);
+        await pcs.Join(1);
+        await pcs.Join(2);
+        var local = pcs[0];
+        var original = MachineStuff.desMachineID;
+        const ID first = (ID)42, second = (ID)43;
+        using var remote = new MouseWithoutBorders.Class.TcpSk(true, null, MouseWithoutBorders.Class.SocketStatus.Connected,
+            pcs[1].Book.Name) { MachineId = (uint)first };
+        using var other = new MouseWithoutBorders.Class.TcpSk(true, null, MouseWithoutBorders.Class.SocketStatus.Connected,
+            pcs[2].Book.Name) { MachineId = (uint)second };
+        using var outside = new MouseWithoutBorders.Class.TcpSk(true, null, MouseWithoutBorders.Class.SocketStatus.Connected,
+            "outsider") { MachineId = (uint)first };
+        var link = new LiteLink(null, remote, new PacketWindow(), 0);
+        var otherLink = new LiteLink(null, other, new PacketWindow(), 0);
+        var unknown = new LiteLink(null, outside, new PacketWindow(), 0);
+        try
+        {
+            MachineStuff.desMachineID = first;
+            pcs[1].EditEdges(activation: 2, now: 200);
+            pcs[2].EditEdges(activation: 3, now: 100);
+            var ctrl = EdgeAccess.Notice(pcs[1].Edges);
+            var shift = EdgeAccess.Notice(pcs[2].Edges);
+            local.ReceiveModeNotice(otherLink, shift);
+            local.ReceiveModeNotice(unknown, ctrl);
+            Assert.IsTrue(local.PermitsEdge(0));
+            local.ReceiveModeNotice(link, ctrl);
+            Assert.IsFalse(local.PermitsEdge(0));
+            Assert.IsFalse(local.PermitsEdge(2));
+            Assert.IsTrue(local.PermitsEdge(1));
+            Assert.AreEqual(1, local.Edges.Activation, "A fast notice must not save a preference.");
+            MachineStuff.desMachineID = second;
+            Assert.IsTrue(local.PermitsEdge(0));
+            local.ReceiveModeNotice(otherLink, shift);
+            Assert.IsFalse(local.PermitsEdge(1), "A previous PC's fast clock must not suppress the current PC's notice.");
+            Assert.IsTrue(local.PermitsEdge(2));
+            local.ForgetModeNotice(link);
+            Assert.IsFalse(local.PermitsEdge(0));
+            local.ForgetModeNotice(otherLink);
+            Assert.IsTrue(local.PermitsEdge(0));
+            MachineStuff.desMachineID = first;
+            local.ReceiveModeNotice(link, ctrl);
+            pcs.EdgePeersOnline = true;
+            await pcs[1].SyncEdgesAsync().WaitAsync(pcs.Token);
+            await pcs.Until(() => local.Edges.Activation == 2);
+            Assert.IsTrue(local.PermitsEdge(0), "Normal saved rules now take over from the notice.");
+            Assert.IsFalse(EdgeAccess.Allows(local.Edges.Activation, 0));
+        }
+        finally { MachineStuff.desMachineID = original; }
+    }
+
+    [TestMethod]
     public async Task EachNewSwitchRuleGetsOneAttemptDuringBackoff()
     {
         using var pcs = new Network(2, testEdges: true);
