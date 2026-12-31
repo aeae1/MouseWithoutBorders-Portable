@@ -132,6 +132,7 @@ internal static partial class DragDrop
             IntPtr h = Helper.HelperWindow;
             if (h != IntPtr.Zero)
             {
+                long probe = DragLabMetrics.Now;
                 long captureStart = Environment.TickCount64;
                 ForgetRemoteTarget(h);
                 _ = Interlocked.Exchange(ref dragDropStep05ExCalledByIpc, 0);
@@ -162,6 +163,7 @@ internal static partial class DragDrop
                     // if (GetText(h).Length > 1) break;
                 }
                 LastCaptureMs = Environment.TickCount64 - captureStart;
+                if (DragLabMetrics.Active is { Sending: true } run && run.Started >= probe) run.Probe(probe);
             }
             else
             {
@@ -192,7 +194,11 @@ internal static partial class DragDrop
 
     internal static void OfferAccepted(int id)
     {
-        if (offeredFiles == id) IsDragging = false;
+        if (offeredFiles == id)
+        {
+            if (DragLabMetrics.Active is { Sending: true } run && run.Offer == id) run.End("Accepted");
+            IsDragging = false;
+        }
     }
 
     internal static void RejectSelection(string reason)
@@ -292,36 +298,45 @@ internal static partial class DragDrop
         Logger.LogDebug("DragDropStep08: ClipboardDragDrop Received. machine with drag file was set");
     }
 
-    internal static void DragDropStep08_2(DATA package)
+    internal static void DragDropStep08_2(DATA package, DragLabOptions test = null)
     {
         if (package.Des == Common.MachineID && !Common.RunOnLogonDesktop && !Common.RunOnScrSaverDesktop)
         {
-            if (!TryBeginDrop(package, Environment.TickCount64, out int offer, out var released)) return;
+            if (!TryBeginDrop(package, Environment.TickCount64, out int offer, out var released, test ?? DragLabOptions.Default)) return;
             if (released.HasValue)
             {
                 DragDropStep10(package.Src, offer, released.Value);
                 return;
             }
             var source = MachineStuff.MachinePool.TryFindMachineByID(package.Src);
-            if (offer != 0 && source.Count > 0 && IsIncomingOffer(offer)) DurableTransfers.Preview(source[0].Name.Trim(), package.Src, offer);
+            var run = DragLab.For(package.Src);
+            if (run is { Sending: false, Options.RequestsDetails: true } && run.Offer == offer && source.Count > 0 && IsIncomingOffer(offer))
+                DurableTransfers.Preview(source[0].Name.Trim(), run);
             SchedulePreview();
             Logger.LogDebug("DragDropStep08_2: ClipboardDragDropOperation Received. IsDropping set");
         }
     }
 
     private static int previewPending;
+    private static long previewQueued;
+    private static DragLabRun previewRun;
 
     private static void SchedulePreview()
     {
         var form = Common.MainForm;
         if (form == null || form.IsDisposed || !form.IsHandleCreated) return;
         if (Interlocked.Exchange(ref previewPending, 1) != 0) return;
+        previewRun = DragLabMetrics.Active;
+        previewQueued = DragLabMetrics.Now;
         try
         {
             form.BeginInvoke(new Action(() =>
             {
                 // MoveImage reads the latest position. Never coalesce button events.
+                var run = previewRun;
+                long queued = previewQueued;
                 Volatile.Write(ref previewPending, 0);
+                run?.Ui(queued);
                 TransferDragVisual.MoveImage();
             }));
         }
@@ -332,7 +347,7 @@ internal static partial class DragDrop
     {
         if (wParam == WM.WM_MOUSEMOVE && IsDropping)
         {
-            SchedulePreview();
+            if (!DragLab.Invisible) SchedulePreview();
         }
         else if (wParam == WM.WM_LBUTTONUP && (pendingReturn != null || IsDropping || IsDragging))
         {
@@ -384,6 +399,7 @@ internal static partial class DragDrop
     internal static void DragDropStep11()
     {
         CancelPendingReturn();
+        DragLabMetrics.End("Returned");
         Logger.LogDebug("DragDropStep11: Mouse drag coming back, canceling drag/drop");
         SendClipboardBeatDragDropEnd();
         IsDropping = false;
@@ -397,6 +413,7 @@ internal static partial class DragDrop
     internal static void DragDropStep12(ID peer = ID.NONE)
     {
         CancelPendingReturn(peer);
+        if (DragLabMetrics.Active is { Sending: false } run) run.End("Left");
         Logger.LogDebug("DragDropStep12: ClipboardDragDropEnd received");
         IsDropping = false;
         Clipboard.LastIDWithClipboardData = ID.NONE;
@@ -432,6 +449,7 @@ internal static partial class DragDrop
         // desMachineID = current drop machine
         // newDesMachineID = new drop machine
 
+        DragLabMetrics.End("Switched");
         // 1. Cancelling dropping in current drop machine
         if (MachineStuff.dropMachineID == Common.MachineID)
         {
@@ -478,6 +496,7 @@ internal static partial class DragDrop
                 MachineName = Common.MachineName,
                 Machine2 = (ID)(IsDragging ? offeredFiles : incomingFiles),
                 Machine3 = (ID)QueuedFileTransfer.Marker };
+            if (IsDragging) DragLab.StartSending(offeredFiles, packet.Des);
         }
         Common.SkSend(packet, null, false);
     }

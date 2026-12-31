@@ -31,6 +31,7 @@ internal static partial class DragDrop
                 RemoteDrag.NewPress();
                 if (IsDragging && offeredFiles != 0 && offeredFiles == lastRemoteOffer)
                 {
+                    if (DragLabMetrics.Active is { Sending: true } previous) previous.End("New press");
                     IsDragging = false;
                     Clipboard.LastDragDropFile = null;
                 }
@@ -102,6 +103,7 @@ internal static partial class DragDrop
 
     private static void ClearCancelledDrag(Action hide)
     {
+        DragLabMetrics.End("Cancelled");
         if (IsDragging && offeredFiles != 0) QueuedFileTransfer.RevokeOffer(offeredFiles);
         pendingReturn = null;
         returningHere = false;
@@ -158,6 +160,7 @@ internal static partial class DragDrop
             pendingReturn = null;
             returningHere = false;
             cancelledDrags.Clear(); consumeLeftUp = consumeRightUp = dragCancelledUntilPress = false;
+            DragLabMetrics.End("Reset");
             IsDragging = IsDropping = MouseDown = false; offeredFiles = incomingFiles = 0; incomingFileSource = ID.NONE;
         }
     }

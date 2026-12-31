@@ -17,7 +17,7 @@ namespace MouseWithoutBorders.UnitTests.Core;
 public sealed class PortableWireTests
 {
     // Use real encrypted streams without starting the global listeners or hooks.
-    private static void WithLoopback(Action<SocketStuff, TcpSk, TcpSk, Socket> check)
+    internal static void WithLoopback(Action<SocketStuff, TcpSk, TcpSk, Socket> check)
     {
         var settings = Setting.Values;
         string? oldKey = Encryption.MyKey;

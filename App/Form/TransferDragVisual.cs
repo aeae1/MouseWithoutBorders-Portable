@@ -69,8 +69,11 @@ internal sealed class TransferDragVisual : System.Windows.Forms.Form
 
     internal static void MoveImage()
     {
-        if (MouseWithoutBorders.Core.DragDrop.CurrentPreview is not { } key) { HideImage(); return; }
-        ForOffer(key).ShowAt(Cursor.Position);
+        if (DragLab.Invisible || MouseWithoutBorders.Core.DragDrop.CurrentPreview is not { } key) { HideImage(); return; }
+        var view = ForOffer(key);
+        var run = DragLab.For(key.Source);
+        view.ShowAt(Cursor.Position);
+        if (view.Visible) run?.Preview();
     }
 
     // Keep the frame inside the active monitor. Flip on a constrained axis
@@ -108,6 +111,7 @@ internal sealed class TransferDragVisual : System.Windows.Forms.Form
             Location = origin;
             moves++;
             slowestMove = Math.Max(slowestMove, Now - before);
+            DragLabMetrics.Active?.Move(before);
         }
         if (dirty || !Visible) PaintLayer();
         if (!Visible && !renderFailed) Show();
@@ -122,7 +126,7 @@ internal sealed class TransferDragVisual : System.Windows.Forms.Form
 
     internal static void HideImage()
     {
-        if (current == null || MouseWithoutBorders.Core.DragDrop.IsDropping) return;
+        if (current == null || (MouseWithoutBorders.Core.DragDrop.IsDropping && !DragLab.Invisible)) return;
         if (current.Visible) current.Hide();
         if (current.identity != null) current.ClearSelection();
     }
@@ -133,14 +137,15 @@ internal sealed class TransferDragVisual : System.Windows.Forms.Form
         current = null;
     }
 
-    internal static void SetFiles(ID source, int offer, TransferPreviewItem[] selection)
+    internal static void SetFiles(ID source, int offer, TransferPreviewItem[] selection, int total = 0)
     {
         if (MouseWithoutBorders.Core.DragDrop.CurrentPreview != (source, offer) || selection == null || selection.Length == 0) return;
-        if (selection.Length > QueuedFileTransfer.MaxFiles || selection.Any(p => p == null || !TransferJournal.ValidName(p.Name))) return;
+        if (total == 0) total = selection.Length;
+        if (DragLab.Invisible || total < selection.Length || total > QueuedFileTransfer.MaxFiles || selection.Any(p => p == null || !TransferJournal.ValidName(p.Name))) return;
         var view = ForOffer((source, offer));
         view.metadataMs = (long)Ms(Now - view.started);
         view.items = DragPreviewSelection.Representatives(selection);
-        view.count = selection.Length;
+        view.count = total;
         view.caption = view.count == 1 ? selection[0].Name : view.count + " items";
         view.dirty = true;
         if (view.Visible) view.PaintLayer();
@@ -156,7 +161,7 @@ internal sealed class TransferDragVisual : System.Windows.Forms.Form
             BeginInvoke(new Action(() =>
             {
                 System.Threading.Volatile.Write(ref refreshPending, 0);
-                if (!IsDisposed && Visible && identity != null && identity == MouseWithoutBorders.Core.DragDrop.CurrentPreview)
+                if (!IsDisposed && Visible && !DragLab.Invisible && identity != null && identity == MouseWithoutBorders.Core.DragDrop.CurrentPreview)
                     PaintLayer();
             }));
         }
@@ -177,6 +182,7 @@ internal sealed class TransferDragVisual : System.Windows.Forms.Form
             LayeredDragWindow.Update(handle, origin, bitmap);
             frames++;
             slowestRender = Math.Max(slowestRender, Now - before);
+            DragLabMetrics.Active?.Paint(before);
         }
         catch (Exception error)
         {

@@ -7,7 +7,7 @@ using MouseWithoutBorders.Class;
 
 namespace MouseWithoutBorders.Core;
 
-internal sealed class LiteLink
+internal sealed partial class LiteLink
 {
     // The legacy receiver consumes Hi without changing state. The three
     // integers in its spare payload are a versioned probe, echo and UDP port.
@@ -203,8 +203,14 @@ internal sealed class LiteLink
     internal void Control(DATA packet)
     {
         if (packet.Md.dwFlags == ClipboardInline.Tag) { inlineReader.Receive(tcp, this, packet); return; }
+        if (packet.Md.dwFlags == DragLabCompact.Tag)
+        {
+            DragLabCompact.Receive(tcp, this, packet, labCapable, DragLab.CompactReceived);
+            return;
+        }
         if (packet.Src != Peer || packet.Des != Common.MachineID) return;
         var data = packet.Md;
+        if (data.dwFlags == DragLab.Tag) { ReadTest(data); return; }
         if (data.dwFlags == EdgeAccess.KeysTag)
         {
             if (data.X == -1 && data.Y == 1 && data.WheelDelta == 0) { EdgeKeysCapable = true; return; }
@@ -295,18 +301,31 @@ internal sealed class LiteLink
 
     internal void Receive(DATA packet, TcpDragReader reader = null)
     {
+        var run = InputQueue.Move(packet) && packet.Src == Peer ? DragLab.For(Peer) : null;
+        run?.Arrived(false);
+        long wait = run == null ? 0 : DragLabMetrics.Now;
         ReadOnlySpan<DATA> following = default;
         if (reader != null && TcpDragReader.AbsoluteMove(packet) && packet.Src == Peer && packet.Des == Common.MachineID)
         {
             bool ready;
-            lock (Received.Gate) ready = Alive && Received.CanCombineDrag(tcp);
+            lock (Received.Gate)
+            {
+                run?.Gate(wait);
+                ready = Alive && Received.CanCombineDrag(tcp);
+            }
             // Socket reads must never hold the input gate used by disconnect and UDP.
             if (ready) following = reader.TakeFollowing(packet);
+            if (run != null)
+            {
+                foreach (var move in following) run.Arrived(false);
+                wait = DragLabMetrics.Now;
+            }
         }
 
         lock (Received.Gate)
         {
             if (!Alive) return;
+            run?.Gate(wait);
             if (following.IsEmpty || !Received.CanCombineDrag(tcp))
             {
                 // A standby stream may have changed the held state during read-ahead.
@@ -315,11 +334,13 @@ internal sealed class LiteLink
                     if (Alive && Received.Accept(next.Id, true)) DeliverAccepted(next);
                 return;
             }
+            long combined = run == null ? 0 : Received.DragCombined;
             foreach (var move in Received.AcceptDrag(packet, following))
             {
                 if (!Alive) break;
                 DeliverAccepted(move);
             }
+            run?.Combined((int)(Received.DragCombined - combined));
         }
     }
 
@@ -331,7 +352,7 @@ internal sealed class LiteLink
         if (packet.Type is PackageType.Mouse or PackageType.Keyboard &&
             packet.Des != Common.MachineID && packet.Des != ID.ALL) return;
         if (packet.Type != PackageType.HideMouse) Received.Drag.Interrupt();
-        bool followed = Received.Motion.Checkpoint(tcp, packet, now, out var position);
+        bool followed = Received.Motion.Checkpoint(tcp, packet, now, out var position, DragLab.For(Peer));
         if (packet.Type is PackageType.Mouse or PackageType.Keyboard)
         {
             LinkMetrics.Input(packet.Type);
@@ -356,7 +377,9 @@ internal sealed class LiteLink
         if (drag) Received.LastDragPosition = packet.Md;
         bool measure = drag || (DragDrop.IsDropping && TcpDragReader.AbsoluteMove(packet));
         double start = measure ? ProbeHistory.Clock : 0;
+        var lab = InputQueue.Move(packet) ? DragLab.For(Peer) : null;
         deliver(packet, tcp);
+        lab?.Applied();
         if (measure)
             Received.DragDelivery.Record(Environment.TickCount64, (int)Math.Round(ProbeHistory.Clock - start));
         if (followed && Alive) DeliverMotion(position);
@@ -364,11 +387,15 @@ internal sealed class LiteLink
 
     private void ReceiveMotion(int epoch, MOUSEDATA point)
     {
+        var run = DragLab.For(Peer);
+        run?.Arrived(true);
+        long wait = run == null ? 0 : DragLabMetrics.Now;
         lock (Received.Gate)
         {
+            run?.Gate(wait);
             if (!Alive || !InputQueue.Absolute(point)) return;
             if (!CanReceiveMotion) { Interlocked.Increment(ref Received.DisabledPositions); return; }
-            if (Received.Motion.Position(tcp, epoch, point, Environment.TickCount64)) DeliverMotion(point);
+            if (Received.Motion.Position(tcp, epoch, point, Environment.TickCount64, run)) DeliverMotion(point);
         }
     }
 
@@ -381,7 +408,9 @@ internal sealed class LiteLink
         LinkMetrics.Input(PackageType.Mouse);
         bool measure = DragDrop.IsDropping;
         double start = measure ? ProbeHistory.Clock : 0;
+        var run = DragLab.For(Peer);
         Receiver.Deliver(new DATA { Type = PackageType.Mouse, Des = Common.MachineID, Src = Peer, Md = point }, tcp);
+        run?.Applied();
         if (measure)
             Received.DragDelivery.Record(Environment.TickCount64, (int)Math.Round(ProbeHistory.Clock - start));
     }
@@ -418,6 +447,8 @@ internal sealed class LiteLink
                 now = Environment.TickCount64;
                 if (item.Reset) { ReleaseRemote(item.Packet); continue; }
                 if (item.Release) { Checkpoint(); ReleaseRemote(null, hide: false); continue; }
+                if (item.LabQueued != 0 && DragLab.For(Peer) is { } sample && sample.Started <= item.LabQueued)
+                    sample.SendQueue(item.LabQueued);
                 long age = now - item.Queued;
                 Interlocked.Exchange(ref maxDelay, age);
                 peaks.Record(now, (int)System.Math.Min(age, int.MaxValue));
@@ -489,6 +520,8 @@ internal sealed class LiteLink
             owner.TcpSend(tcp, new DATA { Type = PackageType.Hi, Des = Peer,
                 Md = new MOUSEDATA { dwFlags = EdgeCue.Tag, X = -1, Y = 1, WheelDelta = 2 } });
             owner.TcpSend(tcp, new DATA { Type = PackageType.Hi, Des = Peer, Md = EdgeAccess.Announcement });
+            owner.TcpSend(tcp, new DATA { Type = PackageType.Hi, Des = Peer, Md = DragLab.Announcement });
+            labAnnounced = true;
             advertisedOrder = true;
         }
         SendEdgeKeys(refresh: true);
@@ -552,6 +585,7 @@ internal sealed class LiteLink
     {
         if (latest == null) return;
         owner.TcpSend(tcp, latest);
+        DragLab.For(Peer)?.Sent(false);
         txEpoch = latest.Id;
         latest = null;
         lastCheckpoint = Environment.TickCount64;
@@ -566,10 +600,13 @@ internal sealed class LiteLink
         // Assign in dequeue order. Two simultaneous producers can enter the
         // queue in the reverse of the order in which they created their events.
         packet.Id = Interlocked.Increment(ref Package.PackageID);
+        var run = InputQueue.Move(packet) && packet.Des == Peer ? DragLab.For(Peer) : null;
         if (InputQueue.Move(packet) && packet.Des == Peer && buttons == 0 && InputQueue.Absolute(packet.Md)
+            && !DragLab.ForceTcp(run)
             && UdpReady && !Setting.Values.MoveMouseRelatively
             && motion?.Move(txEpoch, packet.Md) == true)
         {
+            run?.Sent(true);
             latest = packet;
             latestAt = now;
             Interlocked.Increment(ref Received.UdpSent);
@@ -597,7 +634,9 @@ internal sealed class LiteLink
         }
         if (packet.Type == PackageType.Hi && packet.Md.dwFlags == ClipboardProtocol.Offer && packet.Md.Y > 0)
             protocol.SendingOffer(packet.Md);
-        owner.TcpSend(tcp, packet);
+        if (packet.Type == PackageType.ClipboardDragDropOperation) SendOffer(packet);
+        else owner.TcpSend(tcp, packet);
+        run?.Sent(false);
         if (InputQueue.Move(packet)) Interlocked.Exchange(ref Received.LastMotionSent, -now);
     }
 }

@@ -10,14 +10,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest/download/MouseWithoutBorders.exe"><strong>Download MouseWithoutBorders.exe for Windows x64</strong></a><br>
-  Version 1.5.5 · One EXE · .NET 10 included<br>
+  <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.6-rc.1/MouseWithoutBorders.exe"><strong>Download MouseWithoutBorders.exe for Windows x64</strong></a><br>
+  Experimental 1.5.6-rc.1 · One EXE · .NET 10 included<br>
   <a href="#getting-started">Setup</a> ·
   <a href="#everyday-use">Everyday use</a> ·
   <a href="#screen-edges">Screen Edges</a> ·
   <a href="#updating">Updating</a> ·
-  <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest">Release notes</a> ·
-  <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest/download/MouseWithoutBorders.exe.sha256">SHA-256</a>
+  <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/releases/tag/mwb-v1.5.6-rc.1">Release notes</a> ·
+  <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.6-rc.1/MouseWithoutBorders.exe.sha256">SHA-256</a>
 </p>
 
 <p align="center">
@@ -27,11 +27,29 @@
 
 Copy a link on your desktop, slide the pointer over to your laptop, and paste it. Drag a folder back the same way. Each PC keeps its own screen and apps.
 
+## Drag Lab · experimental
+
+Run this build on both PCs. Finish transfers and exit the previous version first. Keep each PC’s own preferences file and a copy of the [stable EXE](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest) for switching back.
+
+Open **Settings → Drag Lab** on the PC that holds the files. Each choice takes effect on the next drag from that PC and resets when you exit. For comparable results, start on the PC with your physical mouse and drag to its neighbor.
+
+| Test | What changes |
+| --- | --- |
+| A · Original | Fetch the normal preview over a new connection. Start with both sliders at zero. |
+| B · Generic preview | Skip the request. Show the generic file card with its cancel hint. |
+| C · Compact preview | Send the name or a few file types and the item count over the existing encrypted connection. |
+| D · TCP pointer | Use TCP for pointer movement during the drag. Keep the normal preview. |
+| E · No preview | Fetch details as usual and hide the card. Right-click still cancels. |
+
+In A, D and E, **Extra data** adds up to 4,096 KiB of dummy bytes to the preview response. **Delay** holds the details for up to 2,000 ms after the response arrives. Try one at a time. Neither slider changes file contents. B and C bypass both controls.
+
+Move in circles for a few seconds after crossing. Right-click to cancel before releasing the left button. A normal release can start a real transfer. Use **Copy selected** on each PC to compare the same offer number. The largest movement gap includes any pause you make. Reports are local and omit filenames, paths and pointer coordinates.
+
 ## Getting started
 
 ### Choose how to run it
 
-[Download the EXE](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest/download/MouseWithoutBorders.exe) on each PC and connect them to the same trusted network. You don’t need to install PowerToys or .NET separately.
+[Download the EXE](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.6-rc.1/MouseWithoutBorders.exe) on each PC and connect them to the same trusted network. You don’t need to install PowerToys or .NET separately.
 
 When you first open the EXE, you’ll see two choices.
 
@@ -189,7 +207,7 @@ Waiting alone won’t switch PCs. When the pointer rests, the glow holds its las
 
 ### Sharing settings
 
-Install 1.5.5 on each PC. New members adopt the group’s settings. The switching mode, wrap, corner blocking, resistance, glow and color sync automatically. The newest edit to each setting wins, including offline changes. Keep the PCs’ clocks accurate. **General** settings and keyboard shortcuts stay local.
+Use the same build on each PC. New members adopt the group’s settings. The switching mode, wrap, corner blocking, resistance, glow and color sync automatically. The newest edit to each setting wins, including offline changes. Keep the PCs’ clocks accurate. **General** settings and keyboard shortcuts stay local.
 
 The former **Off** switching mode becomes **Always** on upgrade. The old toggle shortcut no longer disables switching. When upgrading from 1.4.9, Light push becomes Light and Firm push becomes Strong.
 

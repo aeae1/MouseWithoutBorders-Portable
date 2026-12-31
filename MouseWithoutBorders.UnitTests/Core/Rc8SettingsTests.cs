@@ -581,6 +581,101 @@ public sealed class Rc8SettingsTests
         Assert.IsFalse(view.Controls["newerConnections"]!.Enabled);
     }
 
+    private static void CheckDragLab(TabControl tabs, int scale, Action<TabPage, Control, string> inspect)
+    {
+        var tab = tabs.TabPages["dragLabTab"]!;
+        var page = tab.Controls["dragLab"]!;
+        Assert.AreEqual("Drag Lab", tab.Text);
+        T Find<T>(string name) where T : Control => (T)page.Controls[name]!;
+        var mode = Find<ComboBox>("dragMode");
+        var data = Find<NumericUpDown>("dragPayload");
+        var delay = Find<NumericUpDown>("dragDelay");
+        var dataSlider = Find<TrackBar>("dragPayloadSlider");
+        var delaySlider = Find<TrackBar>("dragDelaySlider");
+        var history = Find<ListView>("dragHistory");
+        var summary = Find<Label>("dragSummary");
+        var copy = Find<Button>("copyDrag");
+        var copyAll = Find<Button>("copyDrags");
+        var clear = Find<Button>("clearDrags");
+        var reset = Find<Button>("resetDragTest");
+        var before = DragLab.Options;
+        try
+        {
+            DragLabMetrics.Clear();
+            tabs.SelectedTab = tab;
+            Application.DoEvents();
+            var size = tabs.ClientSize;
+            reset.PerformClick();
+            Assert.AreEqual(DragLabOptions.Default, DragLab.Options);
+            Assert.AreEqual(5, mode.Items.Count);
+            Assert.AreEqual(4096, dataSlider.Maximum);
+            Assert.AreEqual(2000m, delay.Maximum);
+            dataSlider.Value = 4096;
+            delay.Value = 2000;
+            Assert.AreEqual(4096m, data.Value);
+            Assert.AreEqual(2000, delaySlider.Value);
+            foreach (var test in Enum.GetValues<DragLabMode>())
+            {
+                mode.SelectedIndex = (int)test;
+                Application.DoEvents();
+                bool enabled = test is DragLabMode.Original or DragLabMode.Tcp or DragLabMode.Invisible;
+                foreach (var control in new Control[] { data, dataSlider, delay, delaySlider })
+                    Assert.AreEqual(enabled, control.Enabled, control.Name);
+                Assert.AreEqual(new DragLabOptions(test, enabled ? 4096 : 0, enabled ? 2000 : 0), DragLab.Options);
+                Assert.AreEqual(size, tabs.ClientSize);
+                foreach (Control item in page.Controls)
+                {
+                    Assert.IsTrue(item.Visible && item.Width > 0 && item.Height > 0 && page.ClientRectangle.Contains(item.Bounds),
+                        $"Drag Lab {item.Name} {item.Text} at {scale}% is {item.Bounds} in {page.ClientRectangle}");
+                    if (item is Button or TrackBar or ComboBox or NumericUpDown)
+                        Assert.IsFalse(string.IsNullOrEmpty(item.AccessibleDescription), item.Name);
+                }
+            }
+            Assert.IsTrue(history.Height >= history.Font.Height * 3, $"Drag history too short at {scale}%.");
+            Assert.IsFalse(copy.Enabled || copyAll.Enabled || clear.Enabled);
+            tabs.SelectedTab = tabs.TabPages[1];
+            // Only synthetic diagnostic samples appear in the settings preview.
+            var first = DragLabMetrics.Begin(17, true, (ID)42, DragLab.Options);
+            first.Hook();
+            first.Sent(true);
+            first.End("Cancelled");
+            var second = DragLabMetrics.Begin(18, false, (ID)42, DragLabOptions.Default);
+            second.Preview();
+            second.Metadata();
+            second.Arrived(false);
+            second.Applied();
+            inspect(tab, page, "drag-lab");
+            Assert.AreEqual(2, history.Items.Count);
+            Assert.IsTrue(copy.Enabled && copyAll.Enabled && clear.Enabled);
+            StringAssert.Contains(summary.Text, "Receiver");
+            history.Items[1].Selected = true;
+            Application.DoEvents();
+            StringAssert.Contains(summary.Text, "Source");
+            reset.PerformClick();
+            Assert.AreEqual(DragLabOptions.Default, DragLab.Options);
+            Assert.AreEqual(2, history.Items.Count);
+            Assert.AreEqual(0m, data.Value);
+            Assert.AreEqual(0m, delay.Value);
+            clear.PerformClick();
+            Assert.AreEqual(1, history.Items.Count);
+            Assert.IsTrue(second.Current);
+            Assert.IsFalse(clear.Enabled);
+            second.End("Dropped");
+            tabs.SelectedTab = tabs.TabPages[1];
+            tabs.SelectedTab = tab;
+            Application.DoEvents();
+            clear.PerformClick();
+            Assert.AreEqual(0, history.Items.Count);
+            Assert.IsFalse(copy.Enabled || copyAll.Enabled || clear.Enabled);
+        }
+        finally
+        {
+            DragLabMetrics.End("Finished");
+            DragLabMetrics.Clear();
+            DragLab.Options = before;
+        }
+    }
+
     private static void CheckScreenEdges(TabControl tabs, int scale, Action<TabPage, Control, string> inspect)
     {
         var page = tabs.TabPages["screenEdgesTab"]!;
@@ -854,6 +949,7 @@ public sealed class Rc8SettingsTests
                     }
                 }
                 CheckScreenEdges(tabs, scalePercent, Inspect);
+                CheckDragLab(tabs, scalePercent, Inspect);
                 Inspect(other, home, "options");
                 Assert.IsFalse(mini.Visible || help.Visible);
                 var originalSize = form.ClientSize;

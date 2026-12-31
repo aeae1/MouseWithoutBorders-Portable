@@ -691,18 +691,22 @@ internal static partial class DurableTransfers
         internal System.Net.EndPoint Local => client.Client.LocalEndPoint;
         internal Stream Input { get; }
         internal Stream Output { get; }
-        internal Connection(string peer, CancellationToken token)
+        internal Connection(string peer, CancellationToken token, DragLabRun run = null)
         {
             token.ThrowIfCancellationRequested();
+            long start = run == null ? 0 : DragLabMetrics.Now;
             client = Clipboard.ConnectToRemoteClipboardSocket(peer, token);
+            run?.Connect(start);
             try
             {
                 session = new FileTransferSession("Transfer connection", 0, true, client.Client);
                 registration = token.Register(session.Cancel);
                 bool push = true; var action = ClipboardPostAction.DurableFiles;
                 string expected = peer;
+                if (run != null) start = DragLabMetrics.Now;
                 if (!Clipboard.ShakeHand(ref peer, client.Client, out Stream output, out Stream input, ref push, ref action)
                     || !string.Equals(expected, peer, StringComparison.OrdinalIgnoreCase)) throw new IOException("MWB couldn’t confirm the connection. Check that both PCs are connected in Settings.");
+                run?.Handshake(start);
                 Input = input; Output = output;
                 client.Client.SendBufferSize = 256 * 1024;
             }
@@ -739,10 +743,10 @@ internal static partial class DurableTransfers
                 PrepareRequestedOffer(peer, message.Offer, output, session.Token);
                 TransferWire.Write(output, new TransferMessage { Op = "Ok" }); return;
             }
-            if (message.Op == "Preview")
+            if (message.Op is "Preview" or DragLab.LoadOp)
             {
-                var preview = QueuedFileTransfer.PreviewItems(message.Offer);
-                TransferWire.Write(output, new TransferMessage { Op = "Ok", Names = preview.Select(p => p.Name).ToArray(), PreviewItems = preview }); return;
+                ServePreview(peer, message, output, session);
+                return;
             }
             if (message.Op == "Declare")
             {
@@ -977,18 +981,87 @@ internal static partial class DurableTransfers
             || (sending && Common.RunWithNoAdminRight && Setting.Values.OneWayClipboardMode)) throw new OperationCanceledException("File sharing is disabled.");
     }
 
-    internal static void Preview(string peer, ID source, int offer)
+    internal static void ServePreview(string peer, TransferMessage message, Stream output, FileTransferSession session)
     {
-        _ = Task.Run(() =>
+        var run = DragLabMetrics.Active;
+        if (run == null || !run.Sending || run.Offer != message.Offer || MachineStuff.MachinePool.ResolveID(peer) != run.Peer)
+            run = null;
+        bool stress = message.Op == DragLab.LoadOp;
+        if (stress && !DragLab.Claim(run, run?.Peer ?? ID.NONE, message.Offer, message.Size))
+            throw new InvalidDataException("Preview test is no longer active.");
+        var preview = QueuedFileTransfer.PreviewItems(message.Offer);
+        int extra = stress && preview.Length != 0 ? message.Size : 0;
+        var json = TransferWire.Encode(new TransferMessage
         {
+            Op = "Ok", Names = preview.Select(p => p.Name).ToArray(), PreviewItems = preview, Size = extra,
+        });
+        run?.Bytes(json.Length, 0);
+        if (extra == 0) { TransferWire.WriteEncoded(output, json); return; }
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        if (!run.RegisterPreview(stop)) return;
+        try
+        {
+            using var close = stop.Token.Register(session.Cancel);
+            TransferWire.WriteEncoded(output, json);
+            DragLab.Payload(output, run, extra, session.Token);
+        }
+        catch (Exception) when (!run.Current || stop.IsCancellationRequested) { }
+        finally { run.UnregisterPreview(stop); }
+    }
+
+    internal static TransferMessage ReadPreview(Stream input, DragLabRun run, CancellationToken token)
+    {
+        var reply = TransferWire.Read(input, out int real);
+        RequireOk(reply);
+        if (reply.Protocol != 2 || reply.Size != run.Options.PayloadKiB * 1024)
+            throw new InvalidDataException("Unexpected preview response.");
+        run.Bytes(real, 0);
+        if (reply.Size > 0) DragLab.Payload(input, run, reply.Size, token);
+        return reply;
+    }
+
+    internal static void Preview(string peer, DragLabRun run)
+    {
+        long queued = DragLabMetrics.Now;
+        _ = Task.Run(async () =>
+        {
+            run.Worker(queued);
+            using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            if (!run.RegisterPreview(stop)) return;
             try
             {
-                var reply = Request(peer, new TransferMessage { Op = "Preview", Offer = offer });
+                int extra = run.Options.PayloadKiB * 1024;
+                byte[] request = TransferWire.Encode(new TransferMessage
+                {
+                    Op = extra == 0 ? "Preview" : DragLab.LoadOp, Offer = run.Offer, Size = extra,
+                });
+                TransferMessage reply;
+                using (var connection = new Connection(peer, stop.Token, run))
+                {
+                    long sent = DragLabMetrics.Now;
+                    TransferWire.WriteEncoded(connection.Output, request);
+                    reply = ReadPreview(connection.Input, run, stop.Token);
+                    run.Reply(sent);
+                }
                 var items = reply.PreviewItems ?? (reply.Names ?? Array.Empty<string>())
                     .Select(name => new TransferPreviewItem { Name = name }).ToArray();
-                Common.DoSomethingInUIThread(() => TransferDragVisual.SetFiles(source, offer, items));
+                if (items.Length == 0) { run.SetNote("No preview details available."); return; }
+                // Vary latency without holding a socket open or sleeping on the UI or input thread.
+                if (run.Options.DelayMs > 0)
+                {
+                    long held = DragLabMetrics.Now;
+                    await Task.Delay(run.Options.DelayMs, stop.Token).ConfigureAwait(false);
+                    run.Delay(held);
+                }
+                DragLab.Details(run, items, items.Length);
             }
-            catch (Exception error) { Logger.LogDebug("Drag preview unavailable: " + error.Message); }
+            catch (Exception error)
+            {
+                if (!run.Current) return;
+                run.SetNote(stop.IsCancellationRequested ? "Preview timed out." : "Preview unavailable.");
+                Logger.LogDebug("Drag preview unavailable: " + error.Message);
+            }
+            finally { run.UnregisterPreview(stop); }
         });
     }
 }

@@ -9,7 +9,7 @@ namespace MouseWithoutBorders.Core;
 // in an input callback. A full reliable queue fails the session closed.
 internal sealed class InputQueue
 {
-    internal readonly record struct Entry(DATA Packet, long Queued, byte[] Inline = null, bool Reset = false, bool Release = false);
+    internal readonly record struct Entry(DATA Packet, long Queued, byte[] Inline = null, bool Reset = false, bool Release = false, long LabQueued = 0);
     private readonly Entry[] entries;
     private int first, count;
     private bool stopped;
@@ -75,13 +75,15 @@ internal sealed class InputQueue
                 int tail = (index + entries.Length - 1) % entries.Length;
                 if (Merge(entries[tail].Packet, snapshot))
                 {
-                    entries[tail] = new(snapshot, entries[tail].Queued);
+                    entries[tail] = new(snapshot, entries[tail].Queued, LabQueued: entries[tail].LabQueued);
+                    DragLab.For(snapshot.Des)?.Combined();
                     Interlocked.Increment(ref combined);
                     return true;
                 }
             }
             if (count == entries.Length) return false;
-            entries[index] = new(snapshot, now, inline, Release: release);
+            entries[index] = new(snapshot, now, inline, Release: release,
+                LabQueued: Move(snapshot) && DragLab.For(snapshot.Des) != null ? DragLabMetrics.Now : 0);
             count++;
             if (count == 1) Monitor.Pulse(entries);
             return true;

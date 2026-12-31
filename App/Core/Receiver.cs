@@ -407,7 +407,7 @@ internal static class Receiver
 
             case PackageType.ClipboardDragDropOperation:
                 Package.PackageReceived.ClipboardDragDrop++;
-                DragDrop.DragDropStep08_2(package);
+                DragDrop.DragDropStep08_2(package, tcp?.Link?.TakeTest(package));
                 break;
 
             case PackageType.ClipboardDragDropEnd:

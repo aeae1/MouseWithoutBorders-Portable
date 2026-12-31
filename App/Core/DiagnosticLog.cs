@@ -65,6 +65,7 @@ internal static class DiagnosticLog
             report.AppendLine($"Edge glow: {main.GlowStatus}");
         if (DragDrop.LastCaptureMs >= 0) report.AppendLine($"Last Explorer drag probe: {DragDrop.LastCaptureMs} ms");
         report.AppendLine($"Drag preview: {TransferDragVisual.Diagnostics}");
+        report.AppendLine("Drag Lab · " + DragLabMetrics.FirstReport());
         report.AppendLine(Helper.GetMiniLog(optionControls));
         report.AppendLine();
         AppendNetwork(report, Common.Sk?.Hub.Active ?? Array.Empty<LiteLink>(), ConnectionActivity.Current.Snapshot(),

@@ -86,10 +86,12 @@ internal static class TransferWire
         FileTransferEngine.WritePadding(stream, json.Length);
     }
 
-    internal static TransferMessage Read(Stream stream)
+    internal static TransferMessage Read(Stream stream) => Read(stream, out _);
+
+    internal static TransferMessage Read(Stream stream, out int payloadBytes)
     {
         byte[] header = new byte[64]; stream.ReadExactly(header);
-        int size = BitConverter.ToInt32(header, 4);
+        int size = payloadBytes = BitConverter.ToInt32(header, 4);
         if (BitConverter.ToInt32(header, 0) != 0x3542574d || size < 2 || size > MaxMessageBytes || header.Skip(8).Any(b => b != 0))
             throw new InvalidDataException("Unsupported transfer protocol. Use compatible releases on both PCs.");
         byte[] json = new byte[size]; stream.ReadExactly(json);

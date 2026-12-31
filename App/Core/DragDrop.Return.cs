@@ -46,6 +46,7 @@ internal static partial class DragDrop
                 (Common.Sk?.Hub is { } current && !ReferenceEquals(current, owner)) ||
                 owner.Connected(peer)) return;
 
+            DragLab.For(peer)?.End("Disconnected");
             if (pendingReturn?.Source == peer) pendingReturn = null;
             if (!IsDropping || incomingFileSource != peer) return;
 
@@ -63,7 +64,7 @@ internal static partial class DragDrop
     // Serialize both orders of the race. Either the offer arms the preview
     // and the physical release finishes it, or the offer consumes the saved
     // release directly. Never redraw, move the cursor or synthesize a click.
-    internal static bool TryBeginDrop(DATA packet, long now, out int offer, out Drop? released)
+    internal static bool TryBeginDrop(DATA packet, long now, out int offer, out Drop? released, DragLabOptions test = null)
     {
         offer = packet.Machine3 == (ID)QueuedFileTransfer.Marker ? (int)packet.Machine2 : 0;
         released = null;
@@ -94,6 +95,7 @@ internal static partial class DragDrop
             dragCancelledUntilPress = false;
             returningHere = tagged;
             PreviewStartedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (test != null && offer > 0) DragLabMetrics.Begin(offer, false, packet.Src, test);
             incomingFiles = offer;
             incomingFileSource = packet.Src;
             MachineStuff.dropMachineID = Common.MachineID;
@@ -120,6 +122,7 @@ internal static partial class DragDrop
                 return false;
             }
             bool receive = IsDropping;
+            DragLabMetrics.End("Released");
             incomingFiles = 0;
             returningHere = IsDropping = IsDragging = false;
             Clipboard.LastIDWithClipboardData = ID.NONE;

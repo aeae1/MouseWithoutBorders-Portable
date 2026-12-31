@@ -11,25 +11,26 @@ internal sealed class MotionOrder
     private object stream;
     private int current;
     private (object Stream, int Epoch, MOUSEDATA Point, long At)? pending;
-    private long skipped, recovered;
+    private long skipped, recovered, heldSince;
     internal long Skipped => Interlocked.Read(ref skipped);
     internal long Recovered => Interlocked.Read(ref recovered);
 
-    internal bool Position(object source, int epoch, MOUSEDATA point, long now)
+    internal bool Position(object source, int epoch, MOUSEDATA point, long now, DragLabRun run = null)
     {
         if (epoch == current && (stream == null || ReferenceEquals(source, stream)))
             return true;
 
         if (stream == null || unchecked(epoch - current) > 0)
         {
-            if (pending.HasValue) Interlocked.Increment(ref skipped);
+            if (pending.HasValue) { Interlocked.Increment(ref skipped); run?.Skipped(); }
+            else heldSince = run == null ? 0 : DragLabMetrics.Now;
             pending = (source, epoch, point, now);
         }
-        else Interlocked.Increment(ref skipped);
+        else { Interlocked.Increment(ref skipped); run?.Skipped(); }
         return false;
     }
 
-    internal bool Checkpoint(object source, DATA packet, long now, out MOUSEDATA point)
+    internal bool Checkpoint(object source, DATA packet, long now, out MOUSEDATA point, DragLabRun run = null)
     {
         point = default;
         stream = source;
@@ -43,11 +44,15 @@ internal sealed class MotionOrder
             {
                 pending = null;
                 point = next.Point;
+                if (run != null && heldSince >= run.Started) run.Checkpoint(heldSince);
+                run?.Recovered();
                 Interlocked.Increment(ref recovered);
                 return true;
             }
         }
         pending = null;
+        if (run != null && heldSince >= run.Started) run.Checkpoint(heldSince);
+        run?.Skipped();
         Interlocked.Increment(ref skipped);
         return false;
     }

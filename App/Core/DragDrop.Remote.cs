@@ -187,6 +187,7 @@ internal static partial class DragDrop
                 IsDragging = true;
                 Clipboard.LastDragDropFile = paths[0];
                 MachineStuff.dropMachineID = probe.Src;
+                DragLab.StartSending(offer, probe.Src);
             }
             SendClipboardBeatDragDrop();
             bool tagged = probe.Machine4 == (ID)ReturnDragMarker;

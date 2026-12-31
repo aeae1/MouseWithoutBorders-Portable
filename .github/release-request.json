@@ -1,19 +1,21 @@
 {
-  "tag": "mwb-v1.5.5",
-  "title": "Mouse Without Borders Portable 1.5.5",
-  "prerelease": false,
-  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.5/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.5/MouseWithoutBorders.exe.sha256)\n\nWith **Hold Ctrl** or **Hold Shift**, the edge glow now follows the key on the keyboard you’re using, including when the pointer is on another PC.",
+  "tag": "mwb-v1.5.6-rc.1",
+  "title": "Mouse Without Borders Portable 1.5.6-rc.1 · Drag Lab",
+  "prerelease": true,
+  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.6-rc.1/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.6-rc.1/MouseWithoutBorders.exe.sha256) · [Stable release](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest)\n\nThis experimental build helps trace short pointer stalls while dragging files between PCs. Run it on both PCs. Open **Settings → Drag Lab** on the PC holding the files.",
   "changes": [
-    "Release the selected key to hide the glow. Press it again near a shared edge to bring the glow back without moving the mouse.",
-    "Both left and right Ctrl work for **Hold Ctrl**, and both Shift keys work for **Hold Shift**. If you hold both sides, releasing just one keeps the glow on. Releasing the last one ends the push.",
-    "Changing **Switch at edges** on the remote PC now alerts the controlling PC over the open connection and starts syncing the setting right away. This closes the usual gap that allowed a quick crossing back without the required key."
+    "Choose A for the original preview, B for a generic card without a request, C for compact details on the existing connection, D for TCP pointer movement, or E to hide the card while fetching details.",
+    "In A, D and E, vary extra preview data from 0 to 4,096 KiB and delay details by 0 to 2,000 ms. Both start at zero. The extra bytes are synthetic and stay separate from the file.",
+    "Review the last 32 drags on each PC. Match offer numbers to compare pointer gaps, TCP and UDP traffic, checkpoint waits, connection setup, preview delivery and drawing. Test choices and history reset on exit."
   ],
   "testing": [
-    "All 733 Windows x64 tests passed with no skips. The checks covered stationary pointers, keys held before crossing, quick changes between modes, interrupted sync and encrypted loopback connections. These tests ran on one Windows machine.",
-    "Finish transfers, exit MWB and replace the EXE on each PC. Keep each PC’s own MouseWithoutBorders.prefs.json beside its EXE."
+    "Finish any transfers and exit MWB. Save the stable EXE, then replace it on each PC. Keep each PC’s own preferences file.",
+    "Start with a small local file on the PC with the mouse. In A, try zero load, then 4,096 KiB alone, then 500 ms alone. Keep moving for several seconds after crossing. Right-click before releasing the left button to cancel.",
+    "If a run stutters, copy the matching results on both PCs. Repeat with B and C. Use D or E with the same load to isolate pointer transport or preview drawing."
   ],
   "known_limitations": [
-    "Update every PC to 1.5.5 for both fixes. A slow or interrupted connection can still delay a setting change.",
-    "Windows x64 only. The portable executable is unsigned."
+    "A normal drop still starts a real transfer. In E the cancel hint is hidden with the rest of the card. Right-click still works.",
+    "A pause in physical movement can also cause a large gap. This build measures the issue and does not claim to fix it. D only changes movement sent to another PC and can match A when UDP is already inactive.",
+    "Windows x64 only. This experimental EXE is unsigned."
   ]
 }

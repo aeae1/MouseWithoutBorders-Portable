@@ -29,6 +29,7 @@ internal partial class FrmMatrix
         LayoutPortableSettingsPages();
         AddScreenEdgesTab();
         AddNetworkTab();
+        AddDragLabTab();
         AddPortableSettingsTab();
         AddAboutTab();
         AddFileTransfersButton();
@@ -75,13 +76,16 @@ internal partial class FrmMatrix
                 int width = text.Width + gap * 4;
                 int NeededWidth() => tabs.GetTabRect(tabs.TabCount - 1).Right + gap * 2 + width;
                 int needed = NeededWidth();
-                // The extra tab can exhaust the native strip on a narrow display
-                // at high DPI. Keep the button and every tab accessible even
-                // when Windows limits the form to the width of the desktop.
-                if (needed > Screen.FromControl(this).WorkingArea.Width - (Width - ClientSize.Width))
+                // Give Drag Lab room in the existing window before growing it.
+                if (needed > ClientSize.Width || needed > Screen.FromControl(this).WorkingArea.Width - (Width - ClientSize.Width))
                 {
                     tabPageMain.Text = "Setup";
                     needed = NeededWidth();
+                    if (needed > ClientSize.Width && tabs.Padding.X > 1)
+                    {
+                        tabs.Padding = new Point(1, tabs.Padding.Y);
+                        needed = NeededWidth();
+                    }
                 }
                 if (ClientSize.Width < needed) ClientSize = new Size(needed, ClientSize.Height);
                 if (ClientSize.Width < needed)
