@@ -14,6 +14,7 @@
   Version 1.5.1 · One EXE · .NET 10 included<br>
   <a href="#getting-started">Setup</a> ·
   <a href="#everyday-use">Everyday use</a> ·
+  <a href="#screen-edges">Screen Edges</a> ·
   <a href="#updating">Updating</a> ·
   <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest">Release notes</a> ·
   <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest/download/MouseWithoutBorders.exe.sha256">SHA-256</a>
@@ -78,6 +79,7 @@ If MWB can’t find a PC by name, you can [enter its local IP address](docs/RELE
 ## Everyday use
 
 - **Switch and type.** Move to the other screen, click in a document, and start typing. You can start from either PC.
+- **Crossing by accident?** Try [Light resistance and the edge glow](#screen-edges). You can reach a scroll bar without sliding onto the next PC.
 - **Copy and paste.** Copy text or take a screenshot, move to the other PC, and press **Ctrl+V**.
 - **Jump back home.** If you’d like a shortcut, enable **Return to this PC** in **Settings → General**. Press **Ctrl+Alt+Home** on that keyboard to bring control back.
 
@@ -154,9 +156,28 @@ To [test clipboard sharing](docs/RELEASE_1.2.8.md#clipboard-tests), open **Mini 
 
 ## Screen Edges
 
-Fresh installs start with **None** and the glow off. Choose **Light**, **Medium** or **Strong** to require a deliberate push across the edge. Each uses the same 10 ms minimum push and resets after 50 ms of inactivity. The distance increases from 700 to 1,300 to 2,000 input pixels. The feel depends on your mouse and pointer settings. Waiting at the edge never completes a push.
+New installs use **None** with the glow off. The pointer crosses as soon as it reaches a connected edge. If you sometimes overshoot a scroll bar or a window border, open **Settings → Screen Edges** and try **Light**.
 
-Choosing a strength from **None** enables the soft jade glow. Pick a color or turn off the glow if you prefer. Changing between strengths keeps that choice. Returning to **None** turns the glow off. You can then enable just the glow. When you pause near a connected edge the glow stays visible. Once settled, it holds the last frame until something changes. Approaching the edge adds no pressure.
+<p align="center">
+  <a href="docs/images/screen-edges.png"><img src="docs/images/screen-edges.png" width="730" alt="Screen Edges with Always selected, Light resistance and a jade glow enabled"></a>
+</p>
+
+### Try a push
+
+1. Move toward the next PC. A soft glow appears near the shared edge, even before the pointer touches it.
+2. Stop at the edge. The pointer stays put and the glow stays visible. You can move along the edge without building pressure.
+3. Keep moving the mouse **toward the next PC**. The glow expands as you push, then the pointer crosses. The same gesture works while dragging a file.
+
+Waiting alone won’t switch PCs. When the pointer rests, the glow holds its last frame until something changes.
+
+**Adjust the feel.** If you still cross by accident, increase the distance from **Light** (700 input pixels) to **Medium** (1,300) or **Strong** (2,000). All three use a 10 ms minimum push and reset after 50 ms of inactivity.
+
+**Adjust the glow.** Choosing a strength from **None** turns on the glow. Pick a preset or **Custom…** for a color that stands out on your desktop.
+
+- To keep **resistance only**, clear **Show a glow near the edge**. Changing strengths remembers that choice.
+- To keep **the glow only**, select **None** first, then turn the glow back on.
+
+### Sharing settings
 
 Install 1.5.1 on each PC. New members adopt the group’s settings. The switching mode, wrap, corner blocking, resistance, glow and color sync automatically. The newest edit to each setting wins, including offline changes. Keep the PCs’ clocks accurate. **General** settings and keyboard shortcuts stay local.
 
