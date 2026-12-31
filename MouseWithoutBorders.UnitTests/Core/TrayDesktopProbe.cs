@@ -177,4 +177,54 @@ public sealed class TrayDesktopProbe
             File.WriteAllLines(log,notes);
         }
     }
+
+    [STATestMethod]
+    public void ProfileRapidPreviewMovesOnTheHostedDesktop()
+    {
+        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
+            Environment.GetEnvironmentVariable("MWB_EXPLORER_SMOKE") != "github-hosted" ||
+            Process.GetCurrentProcess().SessionId != NativeMethods.WTSGetActiveConsoleSessionId())
+            Assert.Inconclusive("Requires the disposable Windows runner's active console.");
+        var notes = new List<string>();
+        var log = Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP")!,"mwb-settings-stage-drag-profile.txt");
+        var screen = Screen.PrimaryScreen!.Bounds;
+        try
+        {
+            foreach(int pass in new[] {1,2,3})
+            {
+                MouseWithoutBorders.Core.DragDrop.SetDragForTests((MouseWithoutBorders.Core.ID)42, 100+pass, false);
+                var warmup = Stopwatch.StartNew();
+                TransferDragVisual.MoveImage();
+                warmup.Stop();
+                var view=Application.OpenForms.OfType<TransferDragVisual>().Single();
+                Assert.IsTrue(view.Visible);
+                var meta=Stopwatch.StartNew();
+                TransferDragVisual.SetFiles((MouseWithoutBorders.Core.ID)42, 100+pass, pass==1 ? [new(){ Name="example.gguf" }] : [new(){ Name="folder", IsDirectory=true },new(){ Name="report.txt" },new(){ Name="photo.jpg" }]);
+                meta.Stop();
+                var times=new List<double>();
+                for(int i=0;i<1200;i++)
+                {
+                    var p=new Point(screen.Left+(i*7)%screen.Width,screen.Top+(int)((.49+.49*Math.Sin(i*.044))*screen.Height));
+                    var ts=Stopwatch.GetTimestamp();
+                    view.ShowAt(p);
+                    Application.DoEvents();
+                    times.Add(Stopwatch.GetElapsedTime(ts).TotalMilliseconds);
+                    if(i%4==0) Thread.Sleep(1);
+                }
+                times.Sort();
+                notes.Add($"Pass {pass} @ {screen}. First frame {warmup.Elapsed.TotalMilliseconds:F2} ms, set files {meta.Elapsed.TotalMilliseconds:F2} ms. 1200 ShowAt + DoEvents, median {times[600]:F3} ms, p95 {times[1140]:F3}, p99 {times[1188]:F3}, worst {times.Last():F3}. " + TransferDragVisual.Diagnostics);
+                Assert.IsTrue(view.Visible);
+                MouseWithoutBorders.Core.DragDrop.ResetDragForTests();
+                TransferDragVisual.HideImage();
+                Application.DoEvents();
+                Assert.IsFalse(view.Visible);
+            }
+        }
+        finally
+        {
+            MouseWithoutBorders.Core.DragDrop.ResetDragForTests();
+            TransferDragVisual.Shutdown();
+            File.WriteAllLines(log,notes);
+        }
+    }
 }
