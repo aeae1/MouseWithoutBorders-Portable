@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest/download/MouseWithoutBorders.exe"><strong>Download MouseWithoutBorders.exe for Windows x64</strong></a><br>
-  Version 1.5.3 · One EXE · .NET 10 included<br>
+  Version 1.5.4 · One EXE · .NET 10 included<br>
   <a href="#getting-started">Setup</a> ·
   <a href="#everyday-use">Everyday use</a> ·
   <a href="#screen-edges">Screen Edges</a> ·
@@ -120,6 +120,8 @@ Right-click the tray icon for **Settings**, **File Transfers**, **About**, or **
 
 Drag a file or folder across the screen edge and drop it into an open File Explorer folder. Drop it elsewhere to use the receiving PC’s default folder, initially `Desktop\MouseWithoutBorders`. The original stays where it was.
 
+On the other PC, the preview shows Windows icons and the name or number of items you’re copying. **Right-click to cancel** while you’re still holding the left mouse button. File contents start moving only after you drop. The preview uses the receiving PC’s file-type icons, so they may look different from the ones on the sending PC.
+
 Files you copy in Explorer stay on that PC, even when you move the pointer to another screen. For example, you can paste a screenshot across PCs. To send a saved PNG, drag it over.
 
 <p align="center">
@@ -152,7 +154,7 @@ Open **Settings → Network** to compare response times over the last minute. Ea
   <a href="docs/images/network.png"><img src="docs/images/network.png" width="730" alt="One shared round-trip graph, a row of readings for each PC and recent connections"></a>
 </p>
 
-**Mini Log** has connection errors and detailed readings. You’ll find **Use UDP for pointer movement** in **Settings → General**. [How to read the Network tab](docs/RELEASE_1.2.6.md#reading-the-network-tab)
+**Mini Log** has connection errors and detailed readings. If dragging feels choppy, check the log on both PCs right after the drag. The sending PC records how long Explorer took to identify the selection. The receiving PC records how long it took to move and draw the preview. You’ll find **Use UDP for pointer movement** in **Settings → General**. [How to read the Network tab](docs/RELEASE_1.2.6.md#reading-the-network-tab)
 
 To [measure file transfer speed and input latency](docs/RELEASE_1.2.9.md#transfer-tests), open **Mini Log → Test transfers…** on both PCs and start **Quick test** on one. This optional test can temporarily use most of your network bandwidth.
 
@@ -185,7 +187,7 @@ Waiting alone won’t switch PCs. When the pointer rests, the glow holds its las
 
 ### Sharing settings
 
-Install 1.5.3 on each PC. New members adopt the group’s settings. The switching mode, wrap, corner blocking, resistance, glow and color sync automatically. The newest edit to each setting wins, including offline changes. Keep the PCs’ clocks accurate. **General** settings and keyboard shortcuts stay local.
+Install 1.5.4 on each PC. New members adopt the group’s settings. The switching mode, wrap, corner blocking, resistance, glow and color sync automatically. The newest edit to each setting wins, including offline changes. Keep the PCs’ clocks accurate. **General** settings and keyboard shortcuts stay local.
 
 The former **Off** switching mode becomes **Always** on upgrade. The old toggle shortcut no longer disables switching. When upgrading from 1.4.9, Light push becomes Light and Firm push becomes Strong.
 

@@ -1,18 +1,21 @@
 {
-  "tag": "mwb-v1.5.3",
-  "title": "Mouse Without Borders Portable 1.5.3",
+  "tag": "mwb-v1.5.4",
+  "title": "Mouse Without Borders Portable 1.5.4",
   "prerelease": false,
-  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.3/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.3/MouseWithoutBorders.exe.sha256)\n\nHover over the MWB tray icon to see your PC layout and file transfer progress together, even when the File Transfers window is closed.",
+  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.4/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.4/MouseWithoutBorders.exe.sha256)\n\nDrag files across to another PC to see a preview with Windows icons, a name or item count, and a permanent **Right-click to cancel** hint.",
   "changes": [
-    "**Tray tooltip** shows progress, direction, data remaining, speed and estimated time above the PC names. This PC stays highlighted in your layout.",
-    "**File Transfers** in Settings pulses blue while active and shows speed and ETA under the label when available. The button stays in place as transfers start and finish.",
-    "A blue tray badge marks activity. A red exclamation mark flags a failure without a new notification. Hover to check other transfers or open File Transfers for details."
+    "The preview stays inside the screen as you approach a corner. Long names keep their ending, and a group of files shows up to three icons with the full item count.",
+    "Windows loads file-type icons in the background. Repeated moves reuse the artwork. Previously, new types could stop loading after a long session.",
+    "Delayed replies and hide messages from an earlier preview no longer replace a newer one. Losing the last connection to the sending PC clears its preview.",
+    "The tray tooltip ignores startup events over the desktop and uses the scale of the monitor under the pointer.",
+    "Mini Log now includes drag timing on both PCs to help diagnose intermittent stutter before a drop."
   ],
   "testing": [
+    "All 713 Windows x64 tests passed in validation. Separate desktop checks covered Explorer tray hover and 3,600 simulated preview moves. These checks do not reproduce latency between physical PCs.",
     "Finish transfers, exit MWB and replace the EXE on each PC. Keep each PC’s own MouseWithoutBorders.prefs.json beside its EXE."
   ],
   "known_limitations": [
-    "Speed and ETA are estimates for active files. Queued files are listed separately.",
+    "Icons come from the receiving PC’s Windows file associations. An unknown file type may show a generic icon. The preview does not request file thumbnails.",
     "Windows x64 only. The portable executable is unsigned."
   ]
 }
