@@ -15,11 +15,11 @@ public sealed class EdgeSurfaceTests
 
     private static readonly Rectangle Bounds = new(Point.Empty, Frame);
 
-    private static void Paint(Graphics graphics, EdgeLook look, float pressure, float opacity)
+    private static void Paint(Graphics graphics, EdgeLook look, float pressure, float opacity, Bitmap? stamp = null)
     {
         graphics.Clear(Color.Transparent);
         EdgeEffectArt.Draw(graphics, new PointF(0, Frame.Height / 2), "Left", look,
-            pressure, .7f, .5f, opacity);
+            pressure, .7f, .5f, opacity, stamp: stamp);
     }
 
     [STATestMethod]
@@ -49,12 +49,14 @@ public sealed class EdgeSurfaceTests
     [STATestMethod]
     public void CompareWindowsEdgeRenderingPaths()
     {
-        // Both paths draw identical frames to the same hidden layered HWND.
+        // Compare original and optimized paths at identical pressures
+        // on the same hidden layered HWND.
         // Report costs, without a noisy timing threshold on shared runners.
         using var overlay = new EdgeOverlay();
         var handle = overlay.Handle;
         using var surface = new EdgeSurface(Frame);
         using var image = new Bitmap(Frame.Width, Frame.Height, PixelFormat.Format32bppPArgb);
+        using var reference = EdgeEffectArt.MakeFeather(160);
         var look = EdgeLook.Default;
         const int batches = 10, count = 18;
         var draw = new[] { new List<double>(), new List<double>() };
@@ -72,7 +74,7 @@ public sealed class EdgeSurfaceTests
                 if (mode == 0)
                 {
                     using var graphics = Graphics.FromImage(image);
-                    Paint(graphics, look, pressure, 1f);
+                    Paint(graphics, look, pressure, 1f, reference);
                 }
                 else Paint(surface.Graphics, look, pressure, 1f);
                 long middle = Stopwatch.GetTimestamp();
@@ -87,12 +89,41 @@ public sealed class EdgeSurfaceTests
             }
         }
         var lines = new List<string> { $"Mist, hidden HWND, {Frame}, {count * batches} measured frames each" };
+        // Compare the same final frame over black and white to catch
+        // changes to either color or transparency from the source mask.
+        int peak = 0;
+        long sum = 0;
+        foreach (var backdrop in new[] { Color.White, Color.Black })
+        {
+            using var first = Over(image, backdrop);
+            using var second = Over(surface.Pixels, backdrop);
+            for (int y = 0; y < Frame.Height; y++)
+            for (int x = 0; x < Frame.Width; x++)
+            {
+                var a = first.GetPixel(x, y);
+                var b = second.GetPixel(x, y);
+                int delta = Math.Max(Math.Abs(a.R - b.R), Math.Max(Math.Abs(a.G - b.G), Math.Abs(a.B - b.B)));
+                peak = Math.Max(peak, delta);
+                sum += delta;
+            }
+        }
+        double average = sum / (2.0 * Frame.Width * Frame.Height);
+        lines.Add($"Full push on black and white, maximum channel difference per pixel: mean {average:F3}, peak {peak} / 255.");
+        Assert.IsTrue(average < 2 && peak < 16, lines.Last());
+        static Bitmap Over(Bitmap sample, Color background)
+        {
+            var frame = new Bitmap(sample.Width, sample.Height);
+            using var g = Graphics.FromImage(frame);
+            g.Clear(background);
+            g.DrawImageUnscaled(sample, 0, 0);
+            return frame;
+        }
         for (int mode = 0; mode < 2; mode++)
         {
             Assert.AreEqual(count * batches, draw[mode].Count);
             var total = draw[mode].Order().ToArray();
             int n = total.Length;
-            lines.Add($"{(mode == 0 ? "Copy" : "Reuse")}: median draw + present {total[n / 2]:F1} us, " +
+            lines.Add($"{(mode == 0 ? "160 / copy" : "80 / reuse")}: median draw + present {total[n / 2]:F1} us, " +
                 $"p95 {total[95 * n / 100]:F1} us, median present {present[mode].Order().ElementAt(n / 2):F1} us, " +
                 $"median managed bytes/frame {bytes[mode].Order().ElementAt(n / 2)}");
         }

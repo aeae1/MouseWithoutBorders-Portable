@@ -18,9 +18,10 @@ internal static class EdgeEffectArt
     // size and tint, so moving the pointer never creates new bitmaps.
     [ThreadStatic] private static Bitmap feather;
 
-    private static Bitmap MakeFeather()
+    // This is only the smooth source gradient. The output is drawn at
+    // full resolution. A smaller source cuts per-layer GDI+ tinting work.
+    internal static Bitmap MakeFeather(int size)
     {
-        const int size = 160;
         var pixels = new int[size * size];
         for (int row = 0; row < size; ++row)
         for (int col = 0; col < size; ++col)
@@ -52,7 +53,7 @@ internal static class EdgeEffectArt
     }
 
     internal static void Draw(Graphics g, PointF anchor, string side, EdgeLook look, float pressure,
-        float intensity, float phase, float alpha, float scale = 1f)
+        float intensity, float phase, float alpha, float scale = 1f, Bitmap stamp = null)
     {
         if (look == null || scale <= 0 || alpha <= 0 || look.Opacity <= 0 ||
             !float.IsFinite(pressure) || !float.IsFinite(intensity) || !float.IsFinite(phase) ||
@@ -90,7 +91,7 @@ internal static class EdgeEffectArt
 
             // Scale and color a single-channel mask directly in the target
             // graphics context. Keep subpixel positions as the shapes grow.
-            var mask = feather ??= MakeFeather();
+            var mask = stamp ?? (feather ??= MakeFeather(80));
             using var attributes = new ImageAttributes();
             var matrix = new ColorMatrix();
             var points = new PointF[3];
