@@ -53,7 +53,7 @@ internal static class QueuedFileTransfer
     private static readonly TransferQueue Sends = new();
     private static readonly TransferQueue Receives = new();
     private sealed record SourceFile(string Path, long Length, DateTime Modified, bool IsDirectory = false);
-    private sealed record OfferData(SourceFile[] Files, DateTime Created);
+    private sealed record OfferData(SourceFile[] Files, DateTime Created, CompactPreview Preview);
 
     internal static int Offer(string[] paths)
     {
@@ -75,22 +75,41 @@ internal static class QueuedFileTransfer
             _ = new TransferHeader(info.Length, @"file\" + info.Name).Encode();
             return new SourceFile(info.FullName, info.Length, info.LastWriteTimeUtc);
         }).ToArray();
+        CompactPreview preview = null;
+        try { preview = CompactPreview.Prepare(Describe(files)); }
+        catch (Exception) { /* Preview preparation is optional. Preserve the validated offer. */ }
         lock (Sync)
         {
             foreach (var key in Offers.Where(p => DateTime.UtcNow - p.Value.Created > TimeSpan.FromMinutes(10)).Select(p => p.Key).ToArray()) Offers.Remove(key);
             if (Offers.Count >= MaxOffers) Offers.Remove(Offers.MinBy(p => p.Value.Created).Key);
             int id;
             do { id = RandomNumberGenerator.GetInt32(1, int.MaxValue); } while (Offers.ContainsKey(id));
-            Offers.Add(id, new OfferData(files, DateTime.UtcNow));
+            Offers.Add(id, new OfferData(files, DateTime.UtcNow, preview));
             return id;
         }
     }
 
+    private static TransferPreviewItem[] Describe(SourceFile[] files) =>
+        files.Select(f => new TransferPreviewItem { Name = Path.GetFileName(f.Path), IsDirectory = f.IsDirectory }).ToArray();
+
     internal static TransferPreviewItem[] PreviewItems(int id)
     {
-        lock (Sync) return Offers.TryGetValue(id, out var offer)
-            ? offer.Files.Select(f => new TransferPreviewItem { Name = Path.GetFileName(f.Path), IsDirectory = f.IsDirectory }).ToArray()
-            : Array.Empty<TransferPreviewItem>();
+        SourceFile[] files;
+        lock (Sync) files = Offers.TryGetValue(id, out var offer) ? offer.Files : null;
+        return files == null ? Array.Empty<TransferPreviewItem>() : Describe(files);
+    }
+
+    // Never stall the input writer behind a new selection or cancellation.
+    // The preview shares the offer's identity, expiry and removal paths.
+    internal static CompactPreview TryPreview(int id, DateTime? now = null)
+    {
+        if (id <= 0 || !Monitor.TryEnter(Sync)) return null;
+        try
+        {
+            return Offers.TryGetValue(id, out var offer) && (now ?? DateTime.UtcNow) - offer.Created <= TimeSpan.FromMinutes(10)
+                ? offer.Preview : null;
+        }
+        finally { Monitor.Exit(Sync); }
     }
 
     internal static void RevokeOffer(int id) { lock (Sync) Offers.Remove(id); }

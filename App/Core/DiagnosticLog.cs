@@ -66,6 +66,7 @@ internal static class DiagnosticLog
         if (DragDrop.LastCaptureMs >= 0) report.AppendLine($"Last Explorer drag probe: {DragDrop.LastCaptureMs} ms");
         report.AppendLine($"Drag preview: {TransferDragVisual.Diagnostics}");
         report.AppendLine(Helper.GetMiniLog(optionControls));
+        DragTiming.Append(report);
         report.AppendLine();
         AppendNetwork(report, Common.Sk?.Hub.Active ?? Array.Empty<LiteLink>(), ConnectionActivity.Current.Snapshot(),
             Setting.Values.LiteUdp, Setting.Values.MoveMouseRelatively);

@@ -676,6 +676,41 @@ namespace MouseWithoutBorders.Class
             return rv;
         }
 
+        // One encrypted write, at most 66 ordinary 32-byte packets. Never
+        // queue a fragment behind a key or require a special body read.
+        internal static int TcpSendPreview(TcpSk tcp, LiteLink link, DATA offer, CompactPreview preview)
+        {
+            const int size = Package.PACKAGE_SIZE;
+            Span<byte> batch = stackalloc byte[(2 + PreviewStream.MaxParts) * size];
+            var frame = PreviewStream.Describe(offer, preview);
+            EncodeFrame(frame, batch);
+            EncodeFrame(offer, batch[size..]);
+            int used = 2 * size;
+            if (preview != null)
+            {
+                for (int i = 0; i * PreviewStream.DataBytes < preview.Body.Length; i++)
+                {
+                    PreviewStream.FillPart(frame, preview.Body, i);
+                    EncodeFrame(frame, batch[used..]);
+                    used += size;
+                }
+            }
+            lock (tcp)
+            {
+                if (!link.Alive || !ReferenceEquals(tcp.Link, link)) return -1;
+                if (preview != null && (!link.AcceptsCopies || !Clipboard.CanShare || !Setting.Values.TransferFile))
+                {
+                    // A newly disabled share may still finish the handoff,
+                    // but must never disclose its prepared preview.
+                    EncodeFrame(PreviewStream.Describe(offer, null), batch);
+                    preview = null;
+                    used = 2 * size;
+                }
+                TcpSendData(tcp, batch[..used]);
+                return preview == null ? 0 : preview.Body.Length;
+            }
+        }
+
         // The legacy reader expects a sequence of complete, individually stamped
         // frames through ClipboardDataEnd. Batch only the encrypted stream writes.
         internal static void TcpSendInline(TcpSk tcp, LiteLink link, byte[] payload, bool image)

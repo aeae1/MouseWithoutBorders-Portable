@@ -132,6 +132,7 @@ internal static partial class DragDrop
             IntPtr h = Helper.HelperWindow;
             if (h != IntPtr.Zero)
             {
+                long probe = DragTiming.Now;
                 long captureStart = Environment.TickCount64;
                 ForgetRemoteTarget(h);
                 _ = Interlocked.Exchange(ref dragDropStep05ExCalledByIpc, 0);
@@ -162,6 +163,7 @@ internal static partial class DragDrop
                     // if (GetText(h).Length > 1) break;
                 }
                 LastCaptureMs = Environment.TickCount64 - captureStart;
+                if (DragTiming.Active is { Sending: true } run && run.Started >= probe) run.Probe(probe);
             }
             else
             {
@@ -192,7 +194,12 @@ internal static partial class DragDrop
 
     internal static void OfferAccepted(int id)
     {
-        if (offeredFiles == id) IsDragging = false;
+        lock (cancelSync)
+        {
+            if (offeredFiles != id) return;
+            EndSending("Accepted");
+            IsDragging = false;
+        }
     }
 
     internal static void RejectSelection(string reason)
@@ -266,7 +273,11 @@ internal static partial class DragDrop
         else
         {
             Logger.LogDebug("DragDropStep05: IsDropping == true, change drop machine...");
-            IsDropping = false;
+            lock (cancelSync)
+            {
+                RetirePreview("Switched");
+                IsDropping = false;
+            }
             Common.MainFormVisible = true; // WM_HIDE_DRAG_DROP
             SendDropBegin(); // To dropMachineID set in DragDropStep03
         }
@@ -292,36 +303,47 @@ internal static partial class DragDrop
         Logger.LogDebug("DragDropStep08: ClipboardDragDrop Received. machine with drag file was set");
     }
 
-    internal static void DragDropStep08_2(DATA package)
+    internal static PreviewTicket DragDropStep08_2(DATA package, bool compact = false)
     {
-        if (package.Des == Common.MachineID && !Common.RunOnLogonDesktop && !Common.RunOnScrSaverDesktop)
+        if (package.Des != Common.MachineID || Common.RunOnLogonDesktop || Common.RunOnScrSaverDesktop) return null;
+        if (!TryBeginDrop(package, Environment.TickCount64, out int offer, out var released, compact, out var ticket)) return null;
+        if (released.HasValue)
         {
-            if (!TryBeginDrop(package, Environment.TickCount64, out int offer, out var released)) return;
-            if (released.HasValue)
-            {
-                DragDropStep10(package.Src, offer, released.Value);
-                return;
-            }
-            var source = MachineStuff.MachinePool.TryFindMachineByID(package.Src);
-            if (offer != 0 && source.Count > 0 && IsIncomingOffer(offer)) DurableTransfers.Preview(source[0].Name.Trim(), package.Src, offer);
-            SchedulePreview();
-            Logger.LogDebug("DragDropStep08_2: ClipboardDragDropOperation Received. IsDropping set");
+            DragDropStep10(package.Src, offer, released.Value);
+            return null;
         }
+        SchedulePreview();
+        if (ticket is { Compact: false })
+        {
+            var source = MachineStuff.MachinePool.TryFindMachineByID(package.Src);
+            if (source.Count > 0 && ticket.Current) DurableTransfers.Preview(source[0].Name.Trim(), ticket);
+        }
+        Logger.LogDebug("DragDropStep08_2: ClipboardDragDropOperation Received. IsDropping set");
+        // A standby may publish another visit before the network reader
+        // resumes. Bind subsequent parts to exactly the visit started here.
+        return ticket;
     }
 
     private static int previewPending;
+    private static long previewQueued;
+    private static DragSample previewSample;
 
     private static void SchedulePreview()
     {
         var form = Common.MainForm;
         if (form == null || form.IsDisposed || !form.IsHandleCreated) return;
         if (Interlocked.Exchange(ref previewPending, 1) != 0) return;
+        previewSample = DragTiming.Active;
+        previewQueued = DragTiming.Now;
         try
         {
             form.BeginInvoke(new Action(() =>
             {
                 // MoveImage reads the latest position. Never coalesce button events.
+                var sample = previewSample;
+                long queued = previewQueued;
                 Volatile.Write(ref previewPending, 0);
+                sample?.Ui(queued);
                 TransferDragVisual.MoveImage();
             }));
         }
@@ -386,20 +408,29 @@ internal static partial class DragDrop
         CancelPendingReturn();
         Logger.LogDebug("DragDropStep11: Mouse drag coming back, canceling drag/drop");
         SendClipboardBeatDragDropEnd();
-        IsDropping = false;
-        IsDragging = false;
-        DragMachine = (ID)1;
-        Clipboard.LastIDWithClipboardData = ID.NONE;
-        Clipboard.LastDragDropFile = null;
-        MouseDown = false;
+        lock (cancelSync)
+        {
+            RetirePreview("Returned");
+            EndSending("Returned");
+            IsDropping = false;
+            IsDragging = false;
+            DragMachine = (ID)1;
+            Clipboard.LastIDWithClipboardData = ID.NONE;
+            Clipboard.LastDragDropFile = null;
+            MouseDown = false;
+        }
     }
 
     internal static void DragDropStep12(ID peer = ID.NONE)
     {
         CancelPendingReturn(peer);
         Logger.LogDebug("DragDropStep12: ClipboardDragDropEnd received");
-        IsDropping = false;
-        Clipboard.LastIDWithClipboardData = ID.NONE;
+        lock (cancelSync)
+        {
+            RetirePreview("Left");
+            IsDropping = false;
+            Clipboard.LastIDWithClipboardData = ID.NONE;
+        }
 
         Common.DoSomethingInUIThread(() =>
         {
@@ -436,7 +467,11 @@ internal static partial class DragDrop
         if (MachineStuff.dropMachineID == Common.MachineID)
         {
             // Drag/Drop coming through me
-            IsDropping = false;
+            lock (cancelSync)
+            {
+                RetirePreview("Switched");
+                IsDropping = false;
+            }
         }
         else
         {
@@ -478,6 +513,7 @@ internal static partial class DragDrop
                 MachineName = Common.MachineName,
                 Machine2 = (ID)(IsDragging ? offeredFiles : incomingFiles),
                 Machine3 = (ID)QueuedFileTransfer.Marker };
+            if (IsDragging) BeginSending(offeredFiles, packet.Des);
         }
         Common.SkSend(packet, null, false);
     }

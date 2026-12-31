@@ -17,6 +17,7 @@ internal sealed class LiteLink
     private readonly InputQueue queue = new();
     private readonly HeldInput outgoing = new();
     private readonly ClipboardInline inlineReader = new();
+    internal readonly PreviewStream Previews = new();
     private readonly ClipboardChannel channel = new();
     private readonly ClipboardProtocol protocol = new();
     private volatile bool clipboardV2;
@@ -204,6 +205,7 @@ internal sealed class LiteLink
     {
         if (packet.Md.dwFlags == ClipboardInline.Tag) { inlineReader.Receive(tcp, this, packet); return; }
         if (packet.Src != Peer || packet.Des != Common.MachineID) return;
+        if (Previews.Control(tcp, this, packet)) return;
         var data = packet.Md;
         if (data.dwFlags == EdgeAccess.KeysTag)
         {
@@ -295,18 +297,31 @@ internal sealed class LiteLink
 
     internal void Receive(DATA packet, TcpDragReader reader = null)
     {
+        var sample = InputQueue.Move(packet) && packet.Src == Peer ? DragTiming.For(Peer) : null;
+        sample?.Arrived(false);
+        long wait = sample == null ? 0 : DragTiming.Now;
         ReadOnlySpan<DATA> following = default;
         if (reader != null && TcpDragReader.AbsoluteMove(packet) && packet.Src == Peer && packet.Des == Common.MachineID)
         {
             bool ready;
-            lock (Received.Gate) ready = Alive && Received.CanCombineDrag(tcp);
+            lock (Received.Gate)
+            {
+                sample?.Gate(wait);
+                ready = Alive && Received.CanCombineDrag(tcp);
+            }
             // Socket reads must never hold the input gate used by disconnect and UDP.
             if (ready) following = reader.TakeFollowing(packet);
+            if (sample != null)
+            {
+                foreach (var move in following) sample.Arrived(false);
+                wait = DragTiming.Now;
+            }
         }
 
         lock (Received.Gate)
         {
             if (!Alive) return;
+            sample?.Gate(wait);
             if (following.IsEmpty || !Received.CanCombineDrag(tcp))
             {
                 // A standby stream may have changed the held state during read-ahead.
@@ -356,7 +371,9 @@ internal sealed class LiteLink
         if (drag) Received.LastDragPosition = packet.Md;
         bool measure = drag || (DragDrop.IsDropping && TcpDragReader.AbsoluteMove(packet));
         double start = measure ? ProbeHistory.Clock : 0;
+        var sample = InputQueue.Move(packet) ? DragTiming.For(Peer) : null;
         deliver(packet, tcp);
+        sample?.Applied();
         if (measure)
             Received.DragDelivery.Record(Environment.TickCount64, (int)Math.Round(ProbeHistory.Clock - start));
         if (followed && Alive) DeliverMotion(position);
@@ -364,8 +381,12 @@ internal sealed class LiteLink
 
     private void ReceiveMotion(int epoch, MOUSEDATA point)
     {
+        var sample = DragTiming.For(Peer);
+        sample?.Arrived(true);
+        long wait = sample == null ? 0 : DragTiming.Now;
         lock (Received.Gate)
         {
+            sample?.Gate(wait);
             if (!Alive || !InputQueue.Absolute(point)) return;
             if (!CanReceiveMotion) { Interlocked.Increment(ref Received.DisabledPositions); return; }
             if (Received.Motion.Position(tcp, epoch, point, Environment.TickCount64)) DeliverMotion(point);
@@ -381,7 +402,9 @@ internal sealed class LiteLink
         LinkMetrics.Input(PackageType.Mouse);
         bool measure = DragDrop.IsDropping;
         double start = measure ? ProbeHistory.Clock : 0;
+        var sample = DragTiming.For(Peer);
         Receiver.Deliver(new DATA { Type = PackageType.Mouse, Des = Common.MachineID, Src = Peer, Md = point }, tcp);
+        sample?.Applied();
         if (measure)
             Received.DragDelivery.Record(Environment.TickCount64, (int)Math.Round(ProbeHistory.Clock - start));
     }
@@ -418,6 +441,8 @@ internal sealed class LiteLink
                 now = Environment.TickCount64;
                 if (item.Reset) { ReleaseRemote(item.Packet); continue; }
                 if (item.Release) { Checkpoint(); ReleaseRemote(null, hide: false); continue; }
+                if (item.DragQueued != 0 && DragTiming.For(Peer) is { } sample && sample.Started <= item.DragQueued)
+                    sample.SendQueue(item.DragQueued);
                 long age = now - item.Queued;
                 Interlocked.Exchange(ref maxDelay, age);
                 peaks.Record(now, (int)System.Math.Min(age, int.MaxValue));
@@ -489,6 +514,7 @@ internal sealed class LiteLink
             owner.TcpSend(tcp, new DATA { Type = PackageType.Hi, Des = Peer,
                 Md = new MOUSEDATA { dwFlags = EdgeCue.Tag, X = -1, Y = 1, WheelDelta = 2 } });
             owner.TcpSend(tcp, new DATA { Type = PackageType.Hi, Des = Peer, Md = EdgeAccess.Announcement });
+            owner.TcpSend(tcp, new DATA { Type = PackageType.Hi, Des = Peer, Md = PreviewStream.Announcement });
             advertisedOrder = true;
         }
         SendEdgeKeys(refresh: true);
@@ -552,6 +578,7 @@ internal sealed class LiteLink
     {
         if (latest == null) return;
         owner.TcpSend(tcp, latest);
+        DragTiming.For(Peer)?.Sent(false);
         txEpoch = latest.Id;
         latest = null;
         lastCheckpoint = Environment.TickCount64;
@@ -566,10 +593,12 @@ internal sealed class LiteLink
         // Assign in dequeue order. Two simultaneous producers can enter the
         // queue in the reverse of the order in which they created their events.
         packet.Id = Interlocked.Increment(ref Package.PackageID);
+        var sample = InputQueue.Move(packet) && packet.Des == Peer ? DragTiming.For(Peer) : null;
         if (InputQueue.Move(packet) && packet.Des == Peer && buttons == 0 && InputQueue.Absolute(packet.Md)
             && UdpReady && !Setting.Values.MoveMouseRelatively
             && motion?.Move(txEpoch, packet.Md) == true)
         {
+            sample?.Sent(true);
             latest = packet;
             latestAt = now;
             Interlocked.Increment(ref Received.UdpSent);
@@ -597,7 +626,9 @@ internal sealed class LiteLink
         }
         if (packet.Type == PackageType.Hi && packet.Md.dwFlags == ClipboardProtocol.Offer && packet.Md.Y > 0)
             protocol.SendingOffer(packet.Md);
-        owner.TcpSend(tcp, packet);
+        if (packet.Type == PackageType.ClipboardDragDropOperation) Previews.Send(owner, tcp, this, packet, advertisedOrder);
+        else owner.TcpSend(tcp, packet);
+        sample?.Sent(false);
         if (InputQueue.Move(packet)) Interlocked.Exchange(ref Received.LastMotionSent, -now);
     }
 }

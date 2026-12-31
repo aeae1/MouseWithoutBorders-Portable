@@ -31,6 +31,7 @@ internal static partial class DragDrop
                 RemoteDrag.NewPress();
                 if (IsDragging && offeredFiles != 0 && offeredFiles == lastRemoteOffer)
                 {
+                    EndSending("New press");
                     IsDragging = false;
                     Clipboard.LastDragDropFile = null;
                 }
@@ -102,6 +103,8 @@ internal static partial class DragDrop
 
     private static void ClearCancelledDrag(Action hide)
     {
+        RetirePreview("Cancelled");
+        EndSending("Cancelled");
         if (IsDragging && offeredFiles != 0) QueuedFileTransfer.RevokeOffer(offeredFiles);
         pendingReturn = null;
         returningHere = false;
@@ -147,6 +150,8 @@ internal static partial class DragDrop
             pendingReturn = null;
             returningHere = false;
             cancelledDrags.Clear(); consumeLeftUp = consumeRightUp = dragCancelledUntilPress = false;
+            RetirePreview("Reset");
+            EndSending("Reset");
             IsDragging = sending; IsDropping = !sending;
             offeredFiles = sending ? offer : 0; incomingFiles = sending ? 0 : offer; incomingFileSource = source;
         }
@@ -158,6 +163,8 @@ internal static partial class DragDrop
             pendingReturn = null;
             returningHere = false;
             cancelledDrags.Clear(); consumeLeftUp = consumeRightUp = dragCancelledUntilPress = false;
+            RetirePreview("Reset");
+            EndSending("Reset");
             IsDragging = IsDropping = MouseDown = false; offeredFiles = incomingFiles = 0; incomingFileSource = ID.NONE;
         }
     }

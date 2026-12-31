@@ -257,6 +257,7 @@ namespace MouseWithoutBorders.Class
                     return NativeMethods.CallNextHookEx(hMouseHook, nCode, wParam, lParam);
                 {
                     Event.RealInputEventCount++;
+                    if (wParam == WM.WM_MOUSEMOVE) DragTiming.Active?.Hook();
 
                     if (MachineStuff.NewDesMachineID == Common.MachineID || MachineStuff.NewDesMachineID == ID.ALL)
                     {

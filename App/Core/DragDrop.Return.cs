@@ -46,11 +46,13 @@ internal static partial class DragDrop
                 (Common.Sk?.Hub is { } current && !ReferenceEquals(current, owner)) ||
                 owner.Connected(peer)) return;
 
+            if (DragTiming.For(peer) is { Sending: true } outgoing) outgoing.End("Disconnected");
             if (pendingReturn?.Source == peer) pendingReturn = null;
             if (!IsDropping || incomingFileSource != peer) return;
 
             // Retire this preview only. A late release must not fetch the old
             // offer, and a network event must never synthesize a local click.
+            RetirePreview("Disconnected");
             RememberCancelledDrag(peer, incomingFiles);
             incomingFiles = 0;
             incomingFileSource = ID.NONE;
@@ -63,8 +65,13 @@ internal static partial class DragDrop
     // Serialize both orders of the race. Either the offer arms the preview
     // and the physical release finishes it, or the offer consumes the saved
     // release directly. Never redraw, move the cursor or synthesize a click.
-    internal static bool TryBeginDrop(DATA packet, long now, out int offer, out Drop? released)
+    internal static bool TryBeginDrop(DATA packet, long now, out int offer, out Drop? released) =>
+        TryBeginDrop(packet, now, out offer, out released, false, out _);
+
+    internal static bool TryBeginDrop(DATA packet, long now, out int offer, out Drop? released,
+        bool compact, out PreviewTicket ticket)
     {
+        ticket = null;
         offer = packet.Machine3 == (ID)QueuedFileTransfer.Marker ? (int)packet.Machine2 : 0;
         released = null;
         lock (cancelSync)
@@ -91,12 +98,14 @@ internal static partial class DragDrop
                 Clipboard.LastIDWithClipboardData = ID.NONE;
                 return true;
             }
+            RetirePreview("Replaced");
             dragCancelledUntilPress = false;
             returningHere = tagged;
             PreviewStartedAt = System.Diagnostics.Stopwatch.GetTimestamp();
             incomingFiles = offer;
             incomingFileSource = packet.Src;
             MachineStuff.dropMachineID = Common.MachineID;
+            if (offer > 0) ticket = preview = new PreviewTicket(packet.Src, offer, compact);
             IsDropping = true;
             // Publish the preview state before retiring the probe. The hook
             // tests for a pending return first, so it cannot miss both.
@@ -120,6 +129,8 @@ internal static partial class DragDrop
                 return false;
             }
             bool receive = IsDropping;
+            RetirePreview("Released");
+            EndSending("Released");
             incomingFiles = 0;
             returningHere = IsDropping = IsDragging = false;
             Clipboard.LastIDWithClipboardData = ID.NONE;

@@ -666,9 +666,9 @@ internal static partial class DurableTransfers
     private static TransferMessage Request(string peer, TransferMessage message, CancellationToken token = default) =>
         RequestEncoded(peer, TransferWire.Encode(message), token);
 
-    private static TransferMessage RequestEncoded(string peer, byte[] payload, CancellationToken token)
+    private static TransferMessage RequestEncoded(string peer, byte[] payload, CancellationToken token, DragSample timing = null)
     {
-        using var connection = new Connection(peer, token);
+        using var connection = new Connection(peer, token, timing);
         TransferWire.WriteEncoded(connection.Output, payload);
         var reply = ReadReply(connection.Input);
         if (reply.Protocol != 2) throw new InvalidDataException("File transfer versions are incompatible. Update both PCs.");
@@ -691,18 +691,22 @@ internal static partial class DurableTransfers
         internal System.Net.EndPoint Local => client.Client.LocalEndPoint;
         internal Stream Input { get; }
         internal Stream Output { get; }
-        internal Connection(string peer, CancellationToken token)
+        internal Connection(string peer, CancellationToken token, DragSample timing = null)
         {
             token.ThrowIfCancellationRequested();
+            long start = timing == null ? 0 : DragTiming.Now;
             client = Clipboard.ConnectToRemoteClipboardSocket(peer, token);
+            timing?.Connect(start);
             try
             {
                 session = new FileTransferSession("Transfer connection", 0, true, client.Client);
                 registration = token.Register(session.Cancel);
                 bool push = true; var action = ClipboardPostAction.DurableFiles;
                 string expected = peer;
+                if (timing != null) start = DragTiming.Now;
                 if (!Clipboard.ShakeHand(ref peer, client.Client, out Stream output, out Stream input, ref push, ref action)
                     || !string.Equals(expected, peer, StringComparison.OrdinalIgnoreCase)) throw new IOException("MWB couldn’t confirm the connection. Check that both PCs are connected in Settings.");
+                timing?.Handshake(start);
                 Input = input; Output = output;
                 client.Client.SendBufferSize = 256 * 1024;
             }
@@ -977,18 +981,33 @@ internal static partial class DurableTransfers
             || (sending && Common.RunWithNoAdminRight && Setting.Values.OneWayClipboardMode)) throw new OperationCanceledException("File sharing is disabled.");
     }
 
-    internal static void Preview(string peer, ID source, int offer)
+    // Older peers and relayed offers retain the original request path.
+    // This timeout and socket belong to the preview only, never to a drop.
+    internal static void Preview(string peer, DragDrop.PreviewTicket ticket)
     {
         _ = Task.Run(() =>
         {
+            using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            if (!ticket.Attach(stop)) return;
             try
             {
-                var reply = Request(peer, new TransferMessage { Op = "Preview", Offer = offer });
+                CheckPolicy(false);
+                var request = TransferWire.Encode(new TransferMessage { Op = "Preview", Offer = ticket.Offer });
+                var reply = RequestEncoded(peer, request, stop.Token, ticket.Timing);
+                stop.Token.ThrowIfCancellationRequested();
+                RequireOk(reply);
                 var items = reply.PreviewItems ?? (reply.Names ?? Array.Empty<string>())
                     .Select(name => new TransferPreviewItem { Name = name }).ToArray();
-                Common.DoSomethingInUIThread(() => TransferDragVisual.SetFiles(source, offer, items));
+                if (items.Length == 0) ticket.Timing.Path("Generic");
+                else ticket.Details(items, items.Length);
             }
-            catch (Exception error) { Logger.LogDebug("Drag preview unavailable: " + error.Message); }
+            catch (Exception error)
+            {
+                if (!ticket.Current) return;
+                ticket.Timing.Path(stop.IsCancellationRequested ? "Timed out" : "Generic");
+                Logger.LogDebug("Drag preview unavailable: " + error.Message);
+            }
+            finally { ticket.Detach(stop); }
         });
     }
 }

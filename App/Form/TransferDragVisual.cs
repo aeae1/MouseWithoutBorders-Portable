@@ -70,7 +70,10 @@ internal sealed class TransferDragVisual : System.Windows.Forms.Form
     internal static void MoveImage()
     {
         if (MouseWithoutBorders.Core.DragDrop.CurrentPreview is not { } key) { HideImage(); return; }
-        ForOffer(key).ShowAt(Cursor.Position);
+        var view = ForOffer(key);
+        var sample = DragTiming.For(key.Source);
+        view.ShowAt(Cursor.Position);
+        if (view.Visible && sample?.Offer == key.Offer) sample.Preview();
     }
 
     // Keep the frame inside the active monitor. Flip on a constrained axis
@@ -108,6 +111,7 @@ internal sealed class TransferDragVisual : System.Windows.Forms.Form
             Location = origin;
             moves++;
             slowestMove = Math.Max(slowestMove, Now - before);
+            DragTiming.Active?.Move(before);
         }
         if (dirty || !Visible) PaintLayer();
         if (!Visible && !renderFailed) Show();
@@ -133,14 +137,15 @@ internal sealed class TransferDragVisual : System.Windows.Forms.Form
         current = null;
     }
 
-    internal static void SetFiles(ID source, int offer, TransferPreviewItem[] selection)
+    internal static void SetFiles(ID source, int offer, TransferPreviewItem[] selection, int total = 0)
     {
         if (MouseWithoutBorders.Core.DragDrop.CurrentPreview != (source, offer) || selection == null || selection.Length == 0) return;
-        if (selection.Length > QueuedFileTransfer.MaxFiles || selection.Any(p => p == null || !TransferJournal.ValidName(p.Name))) return;
+        if (total == 0) total = selection.Length;
+        if (total < selection.Length || total > QueuedFileTransfer.MaxFiles || selection.Any(p => p == null || !TransferJournal.ValidName(p.Name))) return;
         var view = ForOffer((source, offer));
         view.metadataMs = (long)Ms(Now - view.started);
         view.items = DragPreviewSelection.Representatives(selection);
-        view.count = selection.Length;
+        view.count = total;
         view.caption = view.count == 1 ? selection[0].Name : view.count + " items";
         view.dirty = true;
         if (view.Visible) view.PaintLayer();
@@ -177,6 +182,7 @@ internal sealed class TransferDragVisual : System.Windows.Forms.Form
             LayeredDragWindow.Update(handle, origin, bitmap);
             frames++;
             slowestRender = Math.Max(slowestRender, Now - before);
+            DragTiming.Active?.Paint(before);
         }
         catch (Exception error)
         {

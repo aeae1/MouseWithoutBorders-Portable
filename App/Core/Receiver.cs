@@ -407,7 +407,8 @@ internal static class Receiver
 
             case PackageType.ClipboardDragDropOperation:
                 Package.PackageReceived.ClipboardDragDrop++;
-                DragDrop.DragDropStep08_2(package);
+                if (tcp?.Link is { } endpoint) endpoint.Previews.ReceiveOffer(tcp, endpoint, package);
+                else DragDrop.DragDropStep08_2(package);
                 break;
 
             case PackageType.ClipboardDragDropEnd:
