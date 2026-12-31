@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using MouseWithoutBorders.Core;
+using MouseWithoutBorders.Class;
 
 namespace MouseWithoutBorders.UnitTests.Core;
 
@@ -59,6 +60,59 @@ public sealed class EdgeFeedbackTests
             Assert.AreEqual(CueKind.Cancel, events[^1].Cue.Kind);
         }
         finally { EdgeFeedback.Sink = saved; EdgeLab.Clear(); }
+    }
+
+    [TestMethod]
+    public void PeerFeedbackRequiresNegotiationAndUsesTheExactExitAtCorners()
+    {
+        var saved = EdgeFeedback.Sink;
+        var look = EdgeLook.Current;
+        var seen = new List<(ID Desktop, EdgeCue Cue)>();
+        var settings = Setting.Values;
+        string dir = Directory.CreateTempSubdirectory("edge-fx-").FullName;
+        try
+        {
+            string prefs = Path.Combine(dir, "prefs.json");
+            PortableApplication.SaveInitialSettings(prefs, PortableApplication.AppModePortable);
+            Setting.Values = new MouseWithoutBorders.Class.Settings(
+                new Microsoft.PowerToys.Settings.UI.Library.SettingsUtils(prefs), false);
+            Setting.Values.PauseInstantSaving = true;
+            Setting.Values.MachineId = (int)Here;
+            EdgeLook.Current = EdgeLook.Default;
+            EdgeFeedback.Sink = (id, cue) => seen.Add((id, cue));
+            using var socket = new TcpSk(true, null, SocketStatus.Connected, "Lab") { MachineId = (uint)There };
+            var link = new LiteLink(null, socket, new PacketWindow(), 0);
+            void Send(int x, int y, ID sender = There) => link.Control(new DATA
+            {
+                Type = PackageType.Hi, Src = sender, Des = Common.MachineID,
+                Md = new MOUSEDATA { dwFlags = EdgeCue.Tag, X = x, Y = y },
+            });
+            var pressure = new EdgeCue(CueKind.Push, "Right", 0, 65, 82, 10, 58).Encode(10);
+            Send(pressure.X, pressure.Y);
+            Send(-1, 1, Here);
+            Assert.IsFalse(link.EdgeCapable);
+            Assert.AreEqual(0, seen.Count);
+            Send(-1, 1);
+            Assert.IsTrue(link.EdgeCapable);
+            Send(pressure.X, pressure.Y);
+            Assert.AreEqual(65, seen.Single().Cue.Percent);
+            Assert.AreEqual(Common.MachineID, seen.Single().Desktop);
+            EdgeLook.Current = look with { Enabled = false };
+            Send(pressure.X, pressure.Y);
+            Assert.AreEqual(1, seen.Count);
+            EdgeFeedback.Cross(There, Here, new Point(68, 0), EdgeCue.ExitFromFlag(EdgeCue.ExitFlag("Right")));
+            Assert.AreEqual("Right", seen[^2].Cue.Side);
+            Assert.AreEqual("Left", seen[^1].Cue.Side);
+            Assert.AreEqual(0, seen[^1].Cue.Along);
+            Assert.IsNull(EdgeCue.ExitFromFlag(0));
+        }
+        finally
+        {
+            EdgeFeedback.Sink = saved;
+            EdgeLook.Current = look;
+            Setting.Values = settings;
+            Directory.Delete(dir, true);
+        }
     }
 
     [TestMethod]

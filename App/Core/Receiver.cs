@@ -191,7 +191,8 @@ internal static class Receiver
                                     lastXY.X,
                                     lastXY.Y));
 
-                                Common.SendNextMachine(package.Src, target, p);
+                                Common.SendNextMachine(package.Src, target, p,
+                                    tcp?.Link?.EdgeCapable == true && source != null ? EdgeCue.ExitFlag(source.RelativePush.ExitSide) : 0);
                             }
                         }
                         else
@@ -222,7 +223,8 @@ internal static class Receiver
 
                 if (package.Src == Common.DesMachineID && Event.IsSwitchingByMouseEnabled())
                 {
-                    Event.PrepareToSwitchToMachine((ID)package.Md.WheelDelta, new Point(package.Md.X, package.Md.Y));
+                    Event.PrepareToSwitchToMachine((ID)package.Md.WheelDelta, new Point(package.Md.X, package.Md.Y),
+                        tcp?.Link?.EdgeCapable == true ? EdgeCue.ExitFromFlag(package.Md.dwFlags) : null);
                 }
 
                 break;

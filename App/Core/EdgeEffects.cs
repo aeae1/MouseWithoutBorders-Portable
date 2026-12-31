@@ -55,8 +55,19 @@ internal readonly record struct EdgeCue(CueKind Kind, string Side, int Along, in
         "Right" => "Left", "Left" => "Right", "Top" => "Bottom", _ => "Top",
     };
 
-    // Relative mode returns an existing universal arrival point to the
-    // controller. At corners, use the closest edge to that point.
+    // NextMachine has no mouse buttons. Only between EFX1 peers, its
+    // unused flags identify the true source edge even at an exact corner.
+    internal static int ExitFlag(string side) => side switch
+    {
+        "Left" => 1, "Right" => 2, "Top" => 3, "Bottom" => 4, _ => 0,
+    };
+
+    internal static string ExitFromFlag(int flag) => flag switch
+    {
+        1 => "Left", 2 => "Right", 3 => "Top", 4 => "Bottom", _ => null,
+    };
+
+    // Fallback for a relative handoff sent by a build without effects.
     internal static string FromArrival(Point p)
     {
         int nearest = Math.Min(Math.Min(p.X, 65535 - p.X), Math.Min(p.Y, 65535 - p.Y));

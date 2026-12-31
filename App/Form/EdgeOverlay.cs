@@ -161,7 +161,9 @@ internal sealed class EdgeDisplay : IDisposable
             }
             latest = null;
             if (overlay is { Visible: true }) overlay.Hide();
-            if (mailbox.SleepIfEmpty()) clock.Stop();
+            // Keep one timer interval after forwarding too. Otherwise a
+            // remote-only push could wake the window once per mouse report.
+            if (count == 0 && mailbox.SleepIfEmpty()) clock.Stop();
         }
         catch (Exception)
         {
