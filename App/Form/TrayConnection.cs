@@ -67,7 +67,7 @@ internal sealed class TrayConnection
 
     // 8D Round. Draw both states on the same 16-unit grid. Only the inner
     // stroke changes. Supersampling keeps the sub-pixel green rim at 100% DPI.
-    internal static Bitmap Draw(int size, bool connected, bool dark)
+    internal static Bitmap Draw(int size, bool connected, bool dark, TransferSignal signal = TransferSignal.Idle)
     {
         using var large = new Bitmap(size * 4, size * 4, PixelFormat.Format32bppPArgb);
         using (Graphics g = Graphics.FromImage(large))
@@ -91,6 +91,7 @@ internal sealed class TrayConnection
             if (connected) Arrow(fill, true);
             g.FillRectangle(eyes, 5.5f, 1.5f, 2, 2);
             g.FillRectangle(eyes, 8.5f, 1.5f, 2, 2);
+            if (signal != TransferSignal.Idle) DrawBadge(g, dark, signal == TransferSignal.Failed);
         }
         var bitmap = new Bitmap(size, size, PixelFormat.Format32bppArgb);
         using var output = Graphics.FromImage(bitmap);
@@ -100,9 +101,35 @@ internal sealed class TrayConnection
         return bitmap;
     }
 
-    internal static Icon CreateIcon(int size, bool connected, bool dark)
+    private static void DrawBadge(Graphics g, bool dark, bool failed)
     {
-        using var bitmap = Draw(size, connected, dark);
+        using var path = new GraphicsPath();
+        path.AddArc(6, 7.3f, 3.8f, 3.8f, 180, 90);
+        path.AddArc(11.85f, 7.3f, 3.8f, 3.8f, 270, 90);
+        path.AddArc(11.85f, 11.85f, 3.8f, 3.8f, 0, 90);
+        path.AddArc(6, 11.85f, 3.8f, 3.8f, 90, 90);
+        path.CloseFigure();
+        using var badge = new SolidBrush(failed ? Color.FromArgb(226, 27, 52) : Color.FromArgb(8, 122, 213));
+        using var rim = new Pen(dark ? Color.FromArgb(18, 32, 37) : Color.White, .7f);
+        using var ink = new Pen(Color.White, failed ? 1.55f : 1.1f)
+            { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+        g.FillPath(badge, path);
+        g.DrawPath(rim, path);
+        if (failed)
+        {
+            g.DrawLine(ink, 10.85f, 9.25f, 10.85f, 11.85f);
+            g.FillEllipse(Brushes.White, 10.05f, 13, 1.6f, 1.6f);
+        }
+        else
+        {
+            g.DrawLines(ink, new PointF[] { new(8, 10.25f), new(13.65f, 10.25f), new(12.2f, 8.9f) });
+            g.DrawLines(ink, new PointF[] { new(13.65f, 12.8f), new(8, 12.8f), new(9.45f, 14.15f) });
+        }
+    }
+
+    internal static Icon CreateIcon(int size, bool connected, bool dark, TransferSignal signal = TransferSignal.Idle)
+    {
+        using var bitmap = Draw(size, connected, dark, signal);
         IntPtr handle = bitmap.GetHicon();
         try { return (Icon)Icon.FromHandle(handle).Clone(); }
         finally { NativeMethods.DestroyIcon(handle); }
@@ -112,6 +139,9 @@ internal sealed class TrayConnection
 internal partial class FrmScreen
 {
     private readonly TrayConnection trayConnection = new();
+    private readonly TrayHover hover = new();
+    private TransferSignal traySignal;
+    private bool trayDark, useShellText;
     private LiteLink[] trayLinks;
     private Icon statusIcon;
     private bool trayStyleChanged = true;
@@ -133,12 +163,16 @@ internal partial class FrmScreen
         foreach (var link in links) if (link.Alive) alive++;
         bool previous = trayConnection.Connected;
         bool connected = trayConnection.Update(alive != 0, Environment.TickCount64);
-        if (trayStyleChanged || previous != connected)
+        var activity = TransferCenter.Activity;
+        if (trayStyleChanged || previous != connected || traySignal != activity.Signal)
         {
+            if (trayStyleChanged) hover.Dismiss();
             trayStyleChanged = false;
+            traySignal = activity.Signal;
+            trayDark = TrayConnection.DarkTaskbar();
             try
             {
-                Icon replacement = TrayConnection.CreateIcon(SystemInformation.SmallIconSize.Width, connected, TrayConnection.DarkTaskbar());
+                Icon replacement = TrayConnection.CreateIcon(SystemInformation.SmallIconSize.Width, connected, trayDark, traySignal);
                 var old = statusIcon;
                 statusIcon = replacement;
                 NotifyIcon.Icon = replacement;
@@ -146,6 +180,30 @@ internal partial class FrmScreen
             }
             catch (Exception error) { Logger.Log(error); }
         }
+
+        if (!useShellText)
+        {
+            if (!myDesktopNotActive && NotifyIcon.Text.Length != 0) SetTrayIconText(string.Empty);
+            if (!hover.Armed) return;
+            try
+            {
+                if (!hover.Poll(MainMenu.Visible || !NotifyIcon.Visible || myDesktopNotActive ||
+                    Common.RunOnLogonDesktop || Common.RunOnScrSaverDesktop)) return;
+                var desk = SetupController.Current?.Book.Desk;
+                hover.Present(new TrayDesk(Common.MachineName, desk?.Slots() ?? MachineStuff.MachineMatrix,
+                    desk?.TwoRows ?? !Setting.Values.MatrixOneRow,
+                    links.Where(link => link.Alive).Select(link => link.ConnectedName).ToArray()), activity, trayDark);
+                return;
+            }
+            catch (Exception error)
+            {
+                // A failed custom hover must never interrupt the desktop timer.
+                hover.Dismiss();
+                Logger.Log(error);
+                useShellText = true;
+            }
+        }
+
         if (!force && trayLinks == links && trayAlive == alive) return;
         trayLinks = links;
         trayAlive = alive;

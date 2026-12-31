@@ -12,8 +12,9 @@ internal sealed partial class TransferCenter
 {
     // A failed drop can lack a job and even a window. Store only the latest
     // problem and let the normal UI refresh pick it up without activating MWB.
-    private static string pendingFailure;
-    private string displayedFailure;
+    private sealed record FailureNotice(string Text, bool TransferError);
+    private static FailureNotice pendingFailure;
+    private FailureNotice displayedFailure;
     internal static bool HasTransferWarning => Volatile.Read(ref pendingFailure) != null;
 
     internal static bool NeedsAttention => HasTransferWarning || DurableTransfers.RecoveryError.Length != 0 ||
@@ -21,12 +22,13 @@ internal sealed partial class TransferCenter
         DurableTransfers.Preparations.Any(p => !p.Hidden && p.Error.Length > 0) ||
         current?.clipboard.Entries.Values.Any(e => e.Finished && !e.Succeeded && e.Row.Error?.Length > 0) == true;
 
-    internal static void ReportFailure(string message)
+    internal static void ReportFailure(string message, bool transferError = true)
     {
         if (string.IsNullOrWhiteSpace(message)) return;
         string text = message.Replace('\r', ' ').Replace('\n', ' ').Trim();
         if (text.Length > 300) text = text[..299] + "…";
-        if (text != Volatile.Read(ref pendingFailure)) Interlocked.Exchange(ref pendingFailure, text);
+        var notice = new FailureNotice(text, transferError);
+        if (notice != Volatile.Read(ref pendingFailure)) Interlocked.Exchange(ref pendingFailure, notice);
     }
 
     private readonly TableLayoutPanel failureBanner = new()
@@ -69,7 +71,7 @@ internal sealed partial class TransferCenter
         var message = Volatile.Read(ref pendingFailure);
         if (ReferenceEquals(displayedFailure, message)) return;
         displayedFailure = message;
-        failureText.Text = message ?? "";
+        failureText.Text = message?.Text ?? "";
         failureBanner.Visible = message != null;
     }
 }

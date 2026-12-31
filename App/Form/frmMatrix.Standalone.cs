@@ -36,15 +36,16 @@ internal partial class FrmMatrix
         ConfigurePortableMachineTiles();
     }
 
+    private TransferButton transfers;
+
     private void AddFileTransfersButton()
     {
         var tabs = tabControlSetting;
-        var transfers = new Button
+        transfers = new TransferButton(this, toolTip)
         {
             Name = "showFileTransfers", Text = "File Transfers", UseVisualStyleBackColor = true,
             Anchor = AnchorStyles.Top | AnchorStyles.Right, TabIndex = tabs.TabIndex + 1,
         };
-        toolTip.SetToolTip(transfers, "Show or restore the transfer window.");
         transfers.Click += (_, _) => TransferCenter.Review();
 
         // Reserve space on the right using the actual native tab rectangles.
@@ -71,7 +72,7 @@ internal partial class FrmMatrix
             {
                 int gap = Math.Max(4, Font.Height / 3);
                 var text = TextRenderer.MeasureText(transfers.Text, transfers.Font);
-                int width = text.Width + gap * 3;
+                int width = text.Width + gap * 4;
                 int NeededWidth() => tabs.GetTabRect(tabs.TabCount - 1).Right + gap * 2 + width;
                 int needed = NeededWidth();
                 // The extra tab can exhaust the native strip on a narrow display
@@ -86,7 +87,7 @@ internal partial class FrmMatrix
                 if (ClientSize.Width < needed)
                 {
                     tabPageMain.Text = "Setup";
-                    tabs.Padding = new Point(1, 3);
+                    tabs.Padding = new Point(1, tabs.Padding.Y);
                     gap = 2;
                     width = text.Width + 4;
                 }
@@ -96,7 +97,12 @@ internal partial class FrmMatrix
             }
             finally { arranging = false; }
         }
+        // Reserve both lines once, keeping the same page area even while idle.
         tabs.Padding = new Point(4, 3);
+        int originalTop = tabs.DisplayRectangle.Top;
+        tabs.Padding = new Point(4, 3 + Math.Max(4, Font.Height / 3));
+        int extra = tabs.DisplayRectangle.Top - originalTop;
+        if (extra > 0) ClientSize = new Size(ClientSize.Width, ClientSize.Height + extra);
         Controls.Add(transfers);
         transfers.BringToFront();
         tabs.SizeChanged += (_, _) => Arrange();

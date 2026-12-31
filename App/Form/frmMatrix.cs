@@ -361,6 +361,7 @@ namespace MouseWithoutBorders
             }
 
 #if PORTABLE_SINGLE_FILE
+            transfers?.RefreshActivity();
             Setup?.Poll();
             keyNotMatchedMachines = RefreshMatrixConnections();
 #else

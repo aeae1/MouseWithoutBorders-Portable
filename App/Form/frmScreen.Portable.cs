@@ -14,6 +14,14 @@ internal partial class FrmScreen
 {
     private void InitializePortableMenu()
     {
+        NotifyIcon.Text = string.Empty;
+        NotifyIcon.MouseMove += (_, _) =>
+        {
+            if (!useShellText && !MainMenu.Visible) hover.Move();
+        };
+        NotifyIcon.MouseDown += (_, _) => hover.Dismiss();
+        NotifyIcon.Disposed += (_, _) => hover.Dispose();
+        MainMenu.Opening += (_, _) => hover.Dismiss();
         MainMenu.Items.Clear();
         MainMenu.Items.Add(menuMachineMatrix);
         var stopAll = new ToolStripMenuItem("Stop controlling all PCs") { Visible = false };
@@ -31,8 +39,7 @@ internal partial class FrmScreen
         MainMenu.Opening += (_, _) =>
         {
             int paused = DurableTransfers.PausedCount;
-            transfers.Text = TransferCenter.NeedsAttention ? "File Transfers (needs attention)" :
-                paused > 0 ? $"File Transfers ({paused} paused)" : "File Transfers";
+            transfers.Text = paused > 0 ? $"File Transfers ({paused} paused)" : "File Transfers";
         };
         var received = new ToolStripMenuItem("Open last received folder") { Visible = false };
         received.Click += (_, _) => TransferExplorer.Open(new TransferLocation(TransferExplorer.LastFolder), this);

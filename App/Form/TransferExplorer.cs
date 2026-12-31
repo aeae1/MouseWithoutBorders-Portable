@@ -120,7 +120,7 @@ internal static class TransferExplorer
         {
             Logger.Log("Open transfer folder: " + error.Message);
             string message = "Could not open this folder. Check that it is still available.\n\n" + location.Folder;
-            if (automatic) TransferCenter.ReportFailure(message);
+            if (automatic) TransferCenter.ReportFailure(message, transferError: false);
             else MessageBox.Show(owner, message, "Mouse Without Borders", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }

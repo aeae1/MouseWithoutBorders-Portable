@@ -81,6 +81,19 @@ internal sealed class ClipboardTransfers
     private readonly List<FileTransferSession[]> batches = new();
     internal bool HasItems => Entries.Count > 0;
     internal bool HasNew => Entries.Count > retained.Count;
+
+    internal void ReadProgress(List<TransferProgress> items)
+    {
+        if (!HasNew) return;
+        foreach (var entry in Entries.Values)
+        {
+            if (retained.Contains(entry.Row.Id)) continue;
+            if (!entry.Finished) TransferProgress.Add(items, entry.Row);
+            else if (!entry.Succeeded && entry.Row.Error?.Length > 0)
+                items.Add(new(entry.Row.Id, entry.Row.Peer, entry.Row.Sending, "Error"));
+        }
+    }
+
     internal bool HasFinished => Entries.Values.Any(s => s.Live == null);
     internal bool Unfinished => Entries.Values.Any(s => !s.Finished);
     internal bool CanCancel => Entries.Values.Any(s => s.Live?.Snapshot.CanCancel == true);
