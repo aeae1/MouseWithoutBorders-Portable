@@ -101,13 +101,14 @@ namespace MouseWithoutBorders.Class
                 _settings = settings;
                 _properties = settings.Properties;
                 // A settings watcher cannot impersonate a committed group change.
-                // While running, only the setup controller owns these four fields.
+                // While running, only the setup controller owns these fields.
                 if (previous != null && SetupController.Current != null)
                 {
                     _properties.SecurityKey.Value = previous.SecurityKey.Value;
                     _properties.MachineMatrixString = previous.MachineMatrixString;
                     _properties.MatrixOneRow = previous.MatrixOneRow;
                     _properties.PortableSetup = previous.PortableSetup;
+                    _properties.ScreenEdges = previous.ScreenEdges;
                 }
                 PublishInputFlags();
                 _lastDocument = document;
@@ -141,22 +142,42 @@ namespace MouseWithoutBorders.Class
             get { lock (_loadingSettingsLock) return _properties.PortableSetup; }
         }
 
-        internal void SaveSetup(SetupBook book)
+        internal EdgeOptions ReadEdges(Guid device)
+        {
+            lock (_loadingSettingsLock)
+                return EdgeOptions.Load(_properties.ScreenEdges, _properties.EdgeResistance, device);
+        }
+
+        internal void SaveEdges(EdgeOptions edges)
+        {
+            lock (_loadingSettingsLock)
+            {
+                string previous = _properties.ScreenEdges;
+                _properties.ScreenEdges = JsonSerializer.Serialize(edges);
+                try { SaveSettingsSynchronously(); }
+                catch { _properties.ScreenEdges = previous; throw; }
+            }
+        }
+
+        internal void SaveSetup(SetupBook book) => SaveSetup(book, null);
+
+        internal void SaveSetup(SetupBook book, EdgeOptions edges)
         {
             string metadata = JsonSerializer.Serialize(book);
             lock (_loadingSettingsLock)
             {
                 var before = (_properties.SecurityKey.Value, _properties.MachineMatrixString,
-                    _properties.MatrixOneRow, _properties.PortableSetup);
+                    _properties.MatrixOneRow, _properties.PortableSetup, _properties.ScreenEdges);
                 _properties.SecurityKey.Value = book.Key;
                 _properties.MachineMatrixString = book.Desk.Slots().ToList();
                 _properties.MatrixOneRow = !book.Desk.TwoRows;
                 _properties.PortableSetup = metadata;
+                if (edges != null) _properties.ScreenEdges = JsonSerializer.Serialize(edges);
                 try { SaveSettingsSynchronously(); }
                 catch
                 {
                     (_properties.SecurityKey.Value, _properties.MachineMatrixString,
-                        _properties.MatrixOneRow, _properties.PortableSetup) = before;
+                        _properties.MatrixOneRow, _properties.PortableSetup, _properties.ScreenEdges) = before;
                     throw;
                 }
                 PublishInputFlags();

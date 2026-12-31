@@ -1,16 +1,18 @@
 // Licensed under the MIT license.
 using System;
 using System.Diagnostics;
+using System.Drawing;
 using System.Threading;
 
 namespace MouseWithoutBorders.Core;
 
-internal enum EdgeMode { Original, Distance, Twin, Light, Firm, Heavy, DoubleTap, Wall, Sky }
+internal enum EdgeMode { Original, Distance, Twin, Light, Firm, Heavy, DoubleTap, Wall, Sky, None }
 
 internal sealed record EdgeProfile(EdgeMode Mode, int Pixels, int DurationMs, int ResetMs)
 {
     internal static EdgeProfile Default(EdgeMode mode) => mode switch
     {
+        EdgeMode.None => new(mode, 0, 0, 0),
         EdgeMode.Original => new(mode, 0, 0, 180),
         EdgeMode.Distance => new(mode, 100, 0, 180),
         EdgeMode.Twin => new(mode, 120, 150, 300),
@@ -27,8 +29,8 @@ internal sealed record EdgeProfile(EdgeMode Mode, int Pixels, int DurationMs, in
 internal readonly record struct EdgeReading(long Id, EdgeMode Mode, string Side, string Path, string Reason,
     bool Active, bool Allowed, int Distance, int Goal, int DurationMs, int ResetMs, int ElapsedMs, int Reports, int Progress);
 
-// Local to this process. No settings writes or network traffic. The UI polls
-// completed decisions and the current gesture rather than receiving mouse events.
+// The input thread reads immutable snapshots. Persistence and group
+// synchronization stay outside the mouse hook and the pressure engine.
 internal static class EdgeLab
 {
     private const int Capacity = 32;
@@ -36,15 +38,13 @@ internal static class EdgeLab
     private readonly record struct Slot(EdgeReading Value, long Deadline, int Epoch);
     private static readonly Slot[] History = new Slot[Capacity];
     // Use the same epoch as 1.4.9's TickCount64 while keeping finer timing
-    // for experimental presets. Gesture state never spans a profile change.
+    // for short pushes. Gesture state never spans a profile change.
     private static readonly long Origin = Environment.TickCount64;
     private static readonly long Start = Stopwatch.GetTimestamp();
-    // Options and Edge Lab share these session-only presets. Keep the old
-    // comparison algorithms out of the selector and out of portable preferences.
-    internal static readonly string[] PresetNames = ["Light", "Medium", "Strong"];
-    private static readonly EdgeMode[] Modes = [EdgeMode.Light, EdgeMode.Firm, EdgeMode.Heavy];
-    private static readonly EdgeProfile[] Session = Array.ConvertAll(Modes, EdgeProfile.Default);
-    internal static readonly EdgeProfile Startup = Session[0];
+    internal static readonly string[] PresetNames = ["None", "Light", "Medium", "Strong"];
+    private static readonly EdgeMode[] Modes = [EdgeMode.None, EdgeMode.Light, EdgeMode.Firm, EdgeMode.Heavy];
+    private static readonly EdgeProfile[] Presets = Array.ConvertAll(Modes, EdgeProfile.Default);
+    internal static readonly EdgeProfile Startup = Presets[0];
     private static volatile EdgeProfile current = Startup;
     private static long serial;
     private static int epoch;
@@ -55,23 +55,20 @@ internal static class EdgeLab
 
     internal static int SelectedPreset => Array.IndexOf(Modes, Current.Mode);
 
-    internal static string PresetName(EdgeMode mode)
+    internal static void ApplySettings(int level, bool glow, int rgb)
     {
-        int index = Array.IndexOf(Modes, mode);
-        return index >= 0 ? PresetNames[index] : mode.ToString();
-    }
+        if ((uint)level >= Presets.Length) throw new ArgumentOutOfRangeException(nameof(level));
+        if ((uint)rgb > 0xFFFFFF) throw new ArgumentOutOfRangeException(nameof(rgb));
 
-    internal static void SelectPreset(int index)
-    {
-        if ((uint)index < Session.Length && index != SelectedPreset) Current = Session[index];
-    }
-
-    internal static void EditPreset(EdgeProfile profile)
-    {
-        int index = Array.IndexOf(Modes, profile.Mode);
-        if (index < 0) throw new ArgumentOutOfRangeException(nameof(profile));
-        Session[index] = profile;
-        Current = profile;
+        lock (Gate)
+        {
+            // A color change or a replay from a reconnect must never discard a push.
+            if (current != Presets[level]) Current = Presets[level];
+            var color = Color.FromArgb(255, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
+            var look = EdgeLook.Current;
+            if (look.Color != color || look.Enabled != glow)
+                EdgeLook.Current = EdgeLook.Default with { Color = color, Enabled = glow };
+        }
     }
 
     internal static EdgeProfile Current
@@ -82,7 +79,7 @@ internal static class EdgeLab
             ArgumentNullException.ThrowIfNull(value);
             lock (Gate)
             {
-                // Preserve older timeouts in the history when a user tweaks a slider.
+                // Preserve older timeouts in the history when resistance changes.
                 long now = Now;
                 foreach (ref Slot slot in History.AsSpan())
                 {

@@ -16,7 +16,6 @@ internal partial class FrmMatrix
 {
     private OptionSheet optionsPage, shortcutsPage;
     private CheckBox stayFullscreen, automaticUdp, openReceived, automaticTransferClose;
-    private ComboBox edgeResistance;
     private Button shortcutButton, resetReceivingFolder;
     private Label shortcutHint;
     private ComboBox[] shortcutChoices;
@@ -74,6 +73,15 @@ internal partial class FrmMatrix
             owner.SetOptionTip(box, defaultOn ? "On" : "Off", tip);
             box.AccessibleDescription = owner.toolTip.GetToolTip(box);
             return box;
+        }
+
+        // Screen Edges has a contextual default. The dot follows the
+        // selected resistance level even after a manual glow override.
+        internal void SetDefault(CheckBox box, bool on)
+        {
+            if (defaults[box] == on) return;
+            defaults[box] = on;
+            Invalidate();
         }
 
         internal Label Choice(ComboBox combo, string text, string initial, string tip)
@@ -155,7 +163,7 @@ internal partial class FrmMatrix
         tabPageOther.SuspendLayout();
         try
         {
-            tabPageOther.Text = "Options";
+            tabPageOther.Text = "General";
             tabPageOther.Padding = Padding.Empty;
             tabPageOther.BackColor = SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(248, 247, 245);
             groupBoxOtherOptions.Visible = groupBoxShortcuts.Visible = false;
@@ -200,7 +208,7 @@ internal partial class FrmMatrix
     private void UpdateOptionDependencies()
     {
         bool edges = comboBoxEasyMouseOption.Text != "Off";
-        edgeResistance.Enabled = checkBoxCircle.Enabled = checkBoxBlockMouseAtCorners.Enabled = stayFullscreen.Enabled = edges;
+        checkBoxCircle.Enabled = checkBoxBlockMouseAtCorners.Enabled = stayFullscreen.Enabled = edges;
         automaticUdp.Enabled = !checkBoxMouseMoveRelatively.Checked;
         bool files = checkBoxShareClipboard.Checked && checkBoxTransferFile.Checked;
         receivingFolderPath.Enabled = resetReceivingFolder.Enabled = openReceived.Enabled = automaticTransferClose.Enabled = files;
@@ -222,16 +230,11 @@ internal partial class FrmMatrix
 
     private void ConfigureOptions(OptionSheet page)
     {
-        var mouse = page.Caption("Mouse and screen edges", true);
+        var mouse = page.Caption("Mouse and keyboard", true);
         comboBoxEasyMouseOption.TextChanged -= ComboBoxEasyMouseOption_TextChanged;
         ListChoices(comboBoxEasyMouseOption, ActivationText, "Always", "Hold Ctrl", "Hold Shift", "Off");
         var activation = page.Choice(comboBoxEasyMouseOption, "Switch at edges", "Always",
             "Move across an edge to switch PCs. You can require Ctrl or Shift, or turn edge switching off and use a keyboard shortcut.");
-        edgeResistance = new ComboBox { Name = "edgeResistance" };
-        var levels = EdgeLab.PresetNames;
-        ListChoices(edgeResistance, levels[Math.Max(0, EdgeLab.SelectedPreset)], levels);
-        var resistance = page.Choice(edgeResistance, "Edge resistance", "Light",
-            "Choose how far to push after reaching the edge. Light starts at 700 px, Medium at 1,300 px and Strong at 2,000 px. Tune the preset in Edge Lab. Resets on exit.");
         var wrap = page.Check(checkBoxCircle, "Wrap around the layout", false,
             "Move past the last PC in a row to continue on the first PC at the opposite edge.");
         var corners = page.Check(checkBoxBlockMouseAtCorners, "Block switching near corners", false,
@@ -248,7 +251,7 @@ internal partial class FrmMatrix
         var fallback = page.Check(checkBoxDrawMouse, "Show a fallback cursor", true,
             "Draw a replacement pointer if Windows reports an invisible cursor. Turn this off if an app hides its pointer on purpose.");
         var relative = page.Check(checkBoxMouseMoveRelatively, "Use relative mouse movement", false,
-            "Send movement instead of screen positions. Try this if movement feels uneven. Relative movement uses TCP and the remote PC’s own edge resistance.");
+            "Send movement instead of screen positions. Try this if movement feels uneven. Relative movement uses TCP. The PC you leave measures the push at its edge.");
         automaticUdp = Preference(page, "automaticUdp", "Use UDP for pointer movement", true,
             "Use UDP for ordinary pointer movement when available. MWB falls back to TCP automatically. Clicks, drags, typing, scrolling and relative movement use TCP.",
             () => Setting.Values.LiteUdp, value => Setting.Values.SetLiteUdp(value));
@@ -282,16 +285,9 @@ internal partial class FrmMatrix
             () => Setting.Values.ShowClipNetStatus, value => Setting.Values.SetBackgroundNotifications(value));
         var footer = page.Add(new Panel { Name = "optionsDivider", BackColor = SystemColors.ControlLight });
         var legend = page.Legend("defaultLegend");
-        var saves = page.Caption("Edge Lab settings last until MWB exits.");
+        var saves = page.Caption("Changes are saved on this PC only.");
         saves.TextAlign = ContentAlignment.MiddleCenter;
-        saves.ForeColor = SystemInformation.HighContrast ? SystemColors.ControlText : Color.FromArgb(14, 96, 78);
-        page.VisibleChanged += (_, _) =>
-        {
-            if (page.Visible) edgeResistance.SelectedIndex = EdgeLab.SelectedPreset;
-        };
-        saves.Cursor = Cursors.Hand;
-        saves.Click += (_, _) => tabControlSetting.SelectedTab = tabControlSetting.TabPages["edgeLabTab"];
-        toolTip.SetToolTip(saves, "Open Edge Lab to tune the resistance preset and edge effects. Other options save automatically.");
+        toolTip.SetToolTip(saves, "General preferences apply to this PC. Screen Edges settings are shared with your group.");
         shortcutButton = page.Add(new Button { Name = "keyboardShortcutsButton", Text = "Keyboard shortcuts…" });
         shortcutButton.Click += (_, _) => ShowShortcutPage(true);
         SetOptionTip(shortcutButton, "Shortcuts off", "Assign keys for switching, reconnecting or controlling several PCs. Return to this PC works independently.");
@@ -309,12 +305,6 @@ internal partial class FrmMatrix
                 });
             UpdateOptionDependencies();
         };
-        edgeResistance.SelectedIndexChanged += (_, _) =>
-        {
-            int selected = edgeResistance.SelectedIndex;
-            if (selected >= 0 && selected != EdgeLab.SelectedPreset)
-                EdgeLab.SelectPreset(selected);
-        };
         relative.CheckedChanged += (_, _) => UpdateOptionDependencies();
         clipboard.CheckedChanged += (_, _) => UpdateOptionDependencies();
         files.CheckedChanged += (_, _) => UpdateOptionDependencies();
@@ -331,14 +321,10 @@ internal partial class FrmMatrix
             sharing.SetBounds(right, top, col, row);
             int field = Math.Max(row, comboBoxEasyMouseOption.PreferredHeight + 2);
             int choice = Math.Min(col / 2, 7 * f);
-            void PlaceChoice(Label label, ComboBox combo)
-            {
-                label.SetBounds(inset, y, col - choice, field);
-                combo.SetBounds(inset + col - choice, y + (field - combo.PreferredHeight) / 2, choice, combo.PreferredHeight);
-                y += field;
-            }
-            PlaceChoice(activation, comboBoxEasyMouseOption);
-            PlaceChoice(resistance, edgeResistance);
+            activation.SetBounds(inset, y, col - choice, field);
+            comboBoxEasyMouseOption.SetBounds(inset + col - choice, y + (field - comboBoxEasyMouseOption.PreferredHeight) / 2,
+                choice, comboBoxEasyMouseOption.PreferredHeight);
+            y += field;
             foreach (var box in pointer)
             {
                 box.SetBounds(inset + gutter, y, col - gutter, row);
@@ -444,9 +430,9 @@ internal partial class FrmMatrix
         shortcutHint = page.Caption("");
         shortcutHint.Name = "shortcutHint";
         shortcutHint.Padding = new Padding(6, 1, 6, 1);
-        var back = page.Add(new Button { Name = "backToOptions", Text = "Back to Options" });
+        var back = page.Add(new Button { Name = "backToOptions", Text = "Back to General" });
         back.Click += (_, _) => ShowShortcutPage(false);
-        toolTip.SetToolTip(back, "Return to Options. Changes are saved automatically.");
+        toolTip.SetToolTip(back, "Return to General. Changes are saved automatically.");
         var legend = page.Legend("shortcutLegend");
         page.Arrange = () =>
         {

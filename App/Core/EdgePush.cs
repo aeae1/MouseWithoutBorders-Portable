@@ -9,6 +9,10 @@ namespace MouseWithoutBorders.Core;
 internal struct EdgePush
 {
     private enum Side { None, Left, Right, Top, Bottom }
+    private static string Name(Side edge) => edge switch
+    {
+        Side.Top => "Top", Side.Bottom => "Bottom", Side.Left => "Left", _ => "Right",
+    };
     private Side side;
     private ID origin, destination;
     private int level, epoch, credit, activeMs;
@@ -81,7 +85,7 @@ internal struct EdgePush
         EdgeLab.Publish(reading, deadline, epoch);
         // Send the same gated percentage used by diagnostics. Movement
         // energy can brighten the artwork, never advance a crossing.
-        if (!allowed && EdgeFeedback.Sink is { } send && epoch == EdgeLab.Epoch)
+        if (!allowed && EdgeLook.Current.Enabled && EdgeFeedback.Sink is { } send && epoch == EdgeLab.Epoch)
         {
             long at = EdgeLab.Now;
             int remaining = active ? (int)Math.Clamp(deadline - at, 0, 1000) : 0;
@@ -152,6 +156,14 @@ internal struct EdgePush
             return false;
         }
         if (Active && (side != edge || destination != to)) Cancel("Target changed", now);
+        // None bypasses the threshold, including for an upgrade with an old
+        // nonzero 1.4.9 preference. Retain the true edge for the arrival glow.
+        if (mode == EdgeMode.None)
+        {
+            this = default;
+            ExitSide = Name(edge);
+            return true;
+        }
         bool tap = mode == EdgeMode.DoubleTap;
         int previousAlong = along;
         along = EdgeCue.Fraction(edge is Side.Left or Side.Right, bounds, x, y);
@@ -169,8 +181,7 @@ internal struct EdgePush
             int reset = mode == EdgeMode.Original ? 180 : tap ? 0 : Math.Max(1, options.ResetMs);
             start = now;
             deadline = now + (tap ? time : reset);
-            string name = side switch { Side.Top => "Top", Side.Bottom => "Bottom", Side.Left => "Left", _ => "Right" };
-            reading = new EdgeReading(EdgeLab.NextId(), mode, name, path, "", true, false, 0, goal, time, reset, 0, 0, 0);
+            reading = new EdgeReading(EdgeLab.NextId(), mode, Name(side), path, "", true, false, 0, goal, time, reset, 0, 0, 0);
             if (goal == 0) return Report("No resistance", false, true);
             return Report(tap ? "First tap" : "Contact");
         }

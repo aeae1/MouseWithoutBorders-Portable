@@ -42,8 +42,9 @@ internal sealed partial class SetupController
         }
         var controller = new SetupController(state, settings.TcpPort, settings.SaveSetup, OnCommitted,
             () => Common.Sk?.Hub.Active.Where(link => link.Alive).Select(link => link.ConnectedName).ToArray() ?? [],
-            DialAsync, OnAllowedNetwork);
+            DialAsync, OnAllowedNetwork, settings.ReadEdges(state.Device), settings.SaveSetup, settings.SaveEdges);
         Current = controller;
+        controller.PublishEdges(controller.Edges);
         Activate(state);
         RefreshMachines(state);
         if (message.Length > 0) controller.Note(message, true);

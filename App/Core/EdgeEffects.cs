@@ -4,15 +4,13 @@ using System.Drawing;
 
 namespace MouseWithoutBorders.Core;
 
-// These are local, in-memory preferences. Neither editing nor previewing
-// a look touches the pressure engine, the key, or the portable settings file.
-internal enum EdgeStyle { Mist, Haze, Frost, Plume, Silk, Veil, Orbit, Pearl, Eclipse, Comet, Prism, Beacon }
-
-internal sealed record EdgeLook(EdgeStyle Style, Color Color, int Length, int Depth, int Opacity, int Speed,
+// The overlay always uses centered Mist. Only visibility and RGB vary
+// across user choices. Reading a snapshot does not touch the settings file.
+internal sealed record EdgeLook(Color Color, int Length, int Depth, int Opacity, int Speed,
     int Fade, bool Enabled, bool Pulse, bool ShowArrival, bool ShowExit, int Approach)
 {
-    internal static readonly EdgeLook Default = new(EdgeStyle.Mist, System.Drawing.Color.FromArgb(153, 222, 36),
-        191, 120, 100, 100, 139, true, true, true, false, 268);
+    internal static readonly EdgeLook Default = new(System.Drawing.Color.FromArgb(0, 205, 185),
+        245, 120, 100, 16, 201, false, true, true, false, 212);
     private static volatile EdgeLook current = Default;
     internal static EdgeLook Current
     {
@@ -185,6 +183,8 @@ internal static class EdgeFeedback
 
     internal static void Cross(ID previous, ID target, Point point, string exit)
     {
+        // Disabled means no animation wake-ups or cosmetic network traffic.
+        if (!EdgeLook.Current.Enabled) return;
         var send = Sink;
         if (send == null || previous == target || (uint)point.X > 65535 || (uint)point.Y > 65535) return;
         exit ??= EdgeCue.FromArrival(point);

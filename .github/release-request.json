@@ -1,25 +1,20 @@
 {
-  "tag": "mwb-v1.5.0-rc.5",
-  "title": "Mouse Without Borders Portable 1.5.0-rc.5 · Edge Lab",
-  "prerelease": true,
-  "summary": "[Download the experimental Windows x64 EXE](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.0-rc.5/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.0-rc.5/MouseWithoutBorders.exe.sha256)\n\nTry three edge resistance settings and twelve edge effects in **Settings → Edge Lab**. Stable remains 1.4.9.",
+  "tag": "mwb-v1.5.0",
+  "title": "Mouse Without Borders Portable 1.5.0",
+  "prerelease": false,
+  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.0/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.0/MouseWithoutBorders.exe.sha256)\n\nChoose how hard to push through a screen edge and see a soft glow as you approach. Your paired PCs share these choices automatically.",
   "changes": [
-    "Choose Light (700 px), Medium (1,300 px) or Strong (2,000 px) in Options or Edge Lab. All three start with a 10 ms minimum push and 50 ms idle reset. Light is selected at launch.",
-    "The default lime Mist is 191 px long and 120 px deep. The glow stays visible when resting within 268 px of a connected edge. A pause still resets pressure. Moving closer never contributes push distance or time.",
-    "Mist now keeps the highlight and shadow centered at the pointer. Try Haze for a shadow-free glow, Frost for a bright center, Plume for a longer inward reach or Silk for a thin glow along the edge.",
-    "The live edge reuses its drawing surface, including near corners. The large preview refreshes more often and the small swatches animate in batches.",
-    "Machine Setup uses **Make this PC discoverable** for the existing two-minute discovery window.",
-    "Adjust sliders or type exact values. Reset restores the chosen preset. Lab edits last until you exit MWB. They do not replace your normal resistance choice.",
-    "Inspect the live meter and up to 32 attempts. Freeze pauses the display only. Copy results puts plain text on the clipboard, which can sync to paired PCs."
+    "**Settings → Screen Edges** brings together None, Light, Medium and Strong. Fresh installations start with None and the glow off. Existing Light push and Firm push preferences carry over as Light and Strong.",
+    "Selecting a strength from None turns on the Mist glow. Pick a preset or custom color, hide the glow without changing resistance, or enable it on its own. Jade is the default.",
+    "The glow stays near the pointer while you rest by a connected edge. Only outward motion at the edge builds pressure.",
+    "Paired PCs share resistance, glow and color. A new member adopts the group’s choices. After reconnecting, the most recent edit to each setting wins. General preferences remain local.",
+    "Machine Setup now says **Make this PC discoverable**. The two-minute discovery window is unchanged."
   ],
   "testing": [
-    "Finish transfers, exit MWB and use a separate folder with this EXE and a copy of that PC’s own MouseWithoutBorders.prefs.json. Keep the stable EXE. Use the experimental build on both PCs to test both keyboards and relative movement.",
-    "Run this build on both PCs to see exit and arrival effects in both directions. Each screen uses its own visual settings.",
-    "Pause near the edge and directly on it. Compare normal movement, diagonals, rapid returns and file drags. Unplugging or disconnecting a peer should clear its glow.",
-    "Adjust Approach from 0 to 500 px. A setting of 0 shows the effect only at contact. Close Settings to continue testing or exit the experimental app before going back to stable."
+    "Finish transfers, exit MWB and replace the EXE on each PC. Keep each PC’s own MouseWithoutBorders.prefs.json beside its EXE."
   ],
   "known_limitations": [
-    "Experimental and unsigned. Movement thresholds are based on MWB input, so the feel depends on hardware and pointer settings. Test on a trusted private network.",
-    "In normal movement mode the PC with the physical mouse controls both directions. In relative mode the PC being left evaluates the push, so match presets on both PCs."
+    "Update all PCs to 1.5.0 to sync Screen Edges. Keep Windows clocks accurate so offline edits are ordered correctly.",
+    "Windows x64 only. The portable executable is unsigned."
   ]
 }

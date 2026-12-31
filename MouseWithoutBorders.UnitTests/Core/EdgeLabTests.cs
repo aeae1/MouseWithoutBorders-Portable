@@ -14,11 +14,13 @@ public sealed class EdgeLabTests
     private static readonly string[] Paths = ["local", "remote", "relative"];
     private static readonly (int X, int Y)[] Directions = [(-1, 0), (1, 0), (0, -1), (0, 1)];
     private EdgeProfile saved = null!;
+    private EdgeLook savedLook = null!;
 
     [TestInitialize]
     public void Begin()
     {
         saved = EdgeLab.Current;
+        savedLook = EdgeLook.Current;
         EdgeLab.Clear();
     }
 
@@ -26,6 +28,7 @@ public sealed class EdgeLabTests
     public void End()
     {
         EdgeLab.Current = saved;
+        EdgeLook.Current = savedLook;
         EdgeLab.Clear();
     }
 
@@ -49,6 +52,7 @@ public sealed class EdgeLabTests
                 path == "local" ? null : delta, ms, path);
         }
 
+        public string? ExitSide => push.ExitSide;
         public void Back(long ms, int px) => Assert.IsFalse(Move(ms, -px, to: ID.NONE));
         public void Cancel() => push.Cancel();
     }
@@ -157,19 +161,82 @@ public sealed class EdgeLabTests
     }
 
     [TestMethod]
+    [DataRow(0)]
+    [DataRow(1)]
+    [DataRow(2)]
+    public void NoneIsImmediateRegardlessOfLegacyResistanceOrGlow(int legacy)
+    {
+        foreach (bool glow in new[] { false, true })
+        {
+            EdgeLab.ApplySettings(0, glow, 0x00CDB9);
+            Assert.AreEqual(EdgeLab.Startup, EdgeLab.Current);
+            Assert.AreEqual(0, EdgeLab.SelectedPreset);
+            Assert.AreEqual(glow, EdgeLook.Current.Enabled);
+            foreach (string path in Paths)
+            foreach (var (dx, dy) in Directions)
+            {
+                var p = new Pointer(path, dx, dy);
+                Assert.IsFalse(p.Move(0, 0, to: ID.NONE, stable: legacy));
+                Assert.IsFalse(p.Move(1, 0, to: Here, stable: legacy));
+                Assert.IsTrue(p.Move(2, 0, stable: legacy));
+                Assert.AreEqual(dx < 0 ? "Left" : dx > 0 ? "Right" : dy < 0 ? "Top" : "Bottom", p.ExitSide);
+                Assert.IsTrue(p.Move(3, 4000, stable: legacy));
+            }
+            Assert.AreEqual(0, EdgeLab.Read().Length);
+        }
+    }
+
+    [TestMethod]
+    public void ReplaysAndGlowEditsRetainPressureButChangingStrengthClearsIt()
+    {
+        EdgeLab.ApplySettings(1, true, 0x00CDB9);
+        int epoch = EdgeLab.Epoch;
+        var p = new Pointer();
+        Assert.IsFalse(p.Move(0, 0));
+        Assert.IsFalse(p.Move(10, 699));
+        EdgeLab.ApplySettings(1, true, 0x002345);
+        Assert.AreEqual(Color.FromArgb(0, 35, 69), EdgeLook.Current.Color);
+        EdgeLab.ApplySettings(1, false, 0x002345);
+        var applied = EdgeLook.Current;
+        Assert.IsFalse(applied.Enabled);
+        EdgeLab.ApplySettings(1, false, 0x002345);
+        Assert.AreSame(applied, EdgeLook.Current);
+        Assert.AreEqual(epoch, EdgeLab.Epoch);
+        Assert.IsTrue(p.Move(11, 1));
+        Assert.IsFalse(p.Move(20, 0));
+        Assert.IsFalse(p.Move(30, 699));
+        EdgeLab.ApplySettings(2, false, 0x002345);
+        Assert.AreNotEqual(epoch, EdgeLab.Epoch);
+        Assert.IsFalse(p.Move(40, 2000));
+        Assert.IsFalse(p.Move(50, 1299));
+        Assert.IsTrue(p.Move(51, 1));
+    }
+
+    [TestMethod]
+    public void InvalidSettingsCannotChangeEitherSnapshot()
+    {
+        EdgeLab.ApplySettings(1, true, 0x123456);
+        var look = EdgeLook.Current;
+        int epoch = EdgeLab.Epoch;
+        foreach (var (level, rgb) in new[] { (-1, 0), (4, 0), (0, -1), (3, 0x1000000) })
+            Assert.ThrowsException<ArgumentOutOfRangeException>(() => EdgeLab.ApplySettings(level, false, rgb));
+        Assert.AreSame(look, EdgeLook.Current);
+        Assert.AreEqual(epoch, EdgeLab.Epoch);
+    }
+
+    [TestMethod]
     public void ThreePresetsDifferOnlyInOutwardDistanceAndResetAfterFiftyMilliseconds()
     {
-        CollectionAssert.AreEqual(new[] { "Light", "Medium", "Strong" }, EdgeLab.PresetNames);
-        Assert.AreEqual(new EdgeProfile(EdgeMode.Light, 700, 10, 50), EdgeLab.Startup);
+        CollectionAssert.AreEqual(new[] { "None", "Light", "Medium", "Strong" }, EdgeLab.PresetNames);
+        Assert.AreEqual(new EdgeProfile(EdgeMode.None, 0, 0, 0), EdgeLab.Startup);
         EdgeMode[] modes = [EdgeMode.Light, EdgeMode.Firm, EdgeMode.Heavy];
         int[] distances = [700, 1300, 2000];
         for (int index = 0; index < modes.Length; ++index)
         {
-            EdgeLab.SelectPreset(index);
+            EdgeLab.ApplySettings(index + 1, true, 0x00CDB9);
             int distance = distances[index];
             Assert.AreEqual(new EdgeProfile(modes[index], distance, 10, 50), EdgeLab.Current);
-            Assert.AreEqual(index, EdgeLab.SelectedPreset);
-            Assert.AreEqual(EdgeLab.PresetNames[index], EdgeLab.PresetName(modes[index]));
+            Assert.AreEqual(index + 1, EdgeLab.SelectedPreset);
             foreach (string path in Paths)
             foreach (var (dx, dy) in Directions)
             {
@@ -344,7 +411,7 @@ public sealed class EdgeLabTests
     }
 
     [TestMethod]
-    public void ChangingTheSliderOrPresetWhilePushingDiscardsProgress()
+    public void ChangingDistanceOrPresetWhilePushingDiscardsProgress()
     {
         EdgeLab.Current = EdgeProfile.Default(EdgeMode.Distance);
         var p = new Pointer();

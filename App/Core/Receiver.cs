@@ -169,8 +169,8 @@ internal static class Receiver
                             // In relative mode only the receiver knows the real position.
                             // Keep its gesture under the existing per-peer input gate.
                             var profile = EdgeLab.Current;
-                            int resistance = Setting.Values.EdgeResistance;
-                            bool immediate = profile.Mode == EdgeMode.Original && resistance == 0;
+                            int resistance = profile.Mode == EdgeMode.Original ? Setting.Values.EdgeResistance : 0;
+                            bool immediate = profile.Mode == EdgeMode.None;
                             bool allowed = !p.IsEmpty;
                             if (source != null && (allowed || source.RelativePush.Active))
                             {

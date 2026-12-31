@@ -18,8 +18,8 @@ internal sealed partial class SetupController
     private const byte Manual = 1, Members = 2;
     private sealed record Request(string Op, Guid From, Guid To, Guid Change,
         SetupHello Hello = null, DeskProposal Plan = null, long Serial = 0, bool KeyChanged = false,
-        DeskPeer[] Roster = null, Guid Invitation = default);
-    private sealed record Reply(string Status, SetupHello Hello = null, DeskProposal Plan = null, Guid[] Active = null);
+        DeskPeer[] Roster = null, Guid Invitation = default, EdgeOptions Edges = null);
+    private sealed record Reply(string Status, SetupHello Hello = null, DeskProposal Plan = null, Guid[] Active = null, EdgeOptions Edges = null);
     private readonly SemaphoreSlim clients = new(6, 6);
     private TcpListener listener;
     private long serial;
@@ -141,6 +141,10 @@ internal sealed partial class SetupController
                 original.Desk.Secret != book.Desk.Secret) return;
             switch (request.Op)
             {
+                case "edges1":
+                    var merged = ReceiveEdges(original, sender.Device, request.Change, request.Edges);
+                    if (merged != null) await Send(channel, new("edges1", Edges: merged), ct);
+                    return;
                 case "status":
                     var desk = book.Desk;
                     var committed = desk.Generation == request.Change && desk.Secret == original.Desk.Secret &&
@@ -293,6 +297,7 @@ internal sealed partial class SetupController
             {
                 lock (gate) if (editing || leaving) Announce();
                 await RecoverAsync();
+                lock (gate) if (!exchangeQueued) QueueEdges();
             }
         }
         catch (OperationCanceledException) { }

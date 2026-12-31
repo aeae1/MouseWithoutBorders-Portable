@@ -13,28 +13,32 @@ namespace MouseWithoutBorders.UnitTests.Core;
 [DoNotParallelize]
 public sealed class EdgeFeedbackTests
 {
+    private static readonly EdgeLook EnabledLook = EdgeLook.Default with { Enabled = true };
     private const ID Here = (ID)17, There = (ID)22;
     private static readonly MyRectangle Desktop = new() { Left = -1600, Top = -300, Right = 1200, Bottom = 900 };
 
     [TestMethod]
-    public void LaunchAndResetUseSelectedLightValues()
+    public void FreshLaunchUsesNoResistanceAndKeepsJadeMistReadyButDisabled()
     {
-        var expected = new EdgeProfile(EdgeMode.Light, 700, 10, 50);
-        Assert.AreEqual(expected, EdgeLab.Startup);
-        Assert.AreEqual(expected, EdgeProfile.Default(EdgeMode.Light));
+        Assert.AreEqual(new EdgeProfile(EdgeMode.None, 0, 0, 0), EdgeLab.Startup);
+        Assert.AreEqual(new EdgeLook(Color.FromArgb(0, 205, 185),
+            245, 120, 100, 16, 201, false, true, true, false, 212), EdgeLook.Default);
     }
 
     [TestMethod]
     public void MeterUsesConfirmedCreditAndWaitsForHandoffBeforeFlashing()
     {
         var saved = EdgeFeedback.Sink;
+        var look = EdgeLook.Current;
         var events = new List<(ID Desktop, EdgeCue Cue)>();
         try
         {
+            EdgeLook.Current = EnabledLook;
             EdgeFeedback.Sink = (id, cue) => events.Add((id, cue));
             var push = new EdgePush();
+            var light = EdgeProfile.Default(EdgeMode.Light);
             long now = EdgeLab.Now;
-            bool Move(int dt, int extra, int y = 300) => push.Allow(EdgeLab.Startup, 0, Here, There,
+            bool Move(int dt, int extra, int y = 300) => push.Allow(light, 0, Here, There,
                 Desktop, 1199 + extra, y, null, now + dt);
             Assert.IsFalse(Move(0, 12000));
             Assert.AreEqual(0, events.Single().Cue.Percent);
@@ -60,7 +64,30 @@ public sealed class EdgeFeedbackTests
             Assert.IsFalse(Move(74, -1));
             Assert.AreEqual(CueKind.Cancel, events[^1].Cue.Kind);
         }
-        finally { EdgeFeedback.Sink = saved; EdgeLab.Clear(); }
+        finally { EdgeFeedback.Sink = saved; EdgeLook.Current = look; EdgeLab.Clear(); }
+    }
+
+    [TestMethod]
+    public void DisablingGlowSkipsLocalAndPeerCuesWithoutChangingTheThreshold()
+    {
+        var saved = EdgeFeedback.Sink;
+        var look = EdgeLook.Current;
+        try
+        {
+            EdgeLook.Current = EdgeLook.Default;
+            int sent = 0;
+            EdgeFeedback.Sink = (_, _) => sent++;
+            var push = new EdgePush();
+            var light = EdgeProfile.Default(EdgeMode.Light);
+            bool Move(long time, int outward) => push.Allow(light, 0, Here, There, Desktop,
+                1199 + outward, 300, null, time);
+            Assert.IsFalse(Move(0, 1));
+            Assert.IsFalse(Move(10, 699));
+            Assert.IsTrue(Move(11, 1));
+            EdgeFeedback.Cross(Here, There, new Point(80, 32768), push.ExitSide);
+            Assert.AreEqual(0, sent);
+        }
+        finally { EdgeFeedback.Sink = saved; EdgeLook.Current = look; EdgeLab.Clear(); }
     }
 
     [TestMethod]
@@ -79,14 +106,14 @@ public sealed class EdgeFeedbackTests
                 new Microsoft.PowerToys.Settings.UI.Library.SettingsUtils(prefs), false);
             Setting.Values.PauseInstantSaving = true;
             Setting.Values.MachineId = (int)Here;
-            EdgeLook.Current = EdgeLook.Default;
+            EdgeLook.Current = EnabledLook;
             EdgeFeedback.Sink = (id, cue) => seen.Add((id, cue));
             using var socket = new TcpSk(true, null, SocketStatus.Connected, "Lab") { MachineId = (uint)There };
             var link = new LiteLink(null, socket, new PacketWindow(), 0);
-            void Send(int x, int y, ID sender = There) => link.Control(new DATA
+            void Send(int x, int y, ID sender = There, int sync = 0) => link.Control(new DATA
             {
                 Type = PackageType.Hi, Src = sender, Des = Common.MachineID,
-                Md = new MOUSEDATA { dwFlags = EdgeCue.Tag, X = x, Y = y },
+                Md = new MOUSEDATA { dwFlags = EdgeCue.Tag, X = x, Y = y, WheelDelta = sync },
             });
             var pressure = new EdgeCue(CueKind.Push, "Right", 0, 65, 82, 10, 58).Encode(10);
             Send(pressure.X, pressure.Y);
@@ -95,12 +122,18 @@ public sealed class EdgeFeedbackTests
             Assert.AreEqual(0, seen.Count);
             Send(-1, 1);
             Assert.IsTrue(link.EdgeCapable);
+            Assert.IsFalse(link.EdgeSyncCapable);
+            Send(-1, 1, Here, 1);
+            Assert.IsFalse(link.EdgeSyncCapable);
+            Send(-1, 1, There, 1);
+            Assert.IsTrue(link.EdgeSyncCapable);
             Send(pressure.X, pressure.Y);
             Assert.AreEqual(65, seen.Single().Cue.Percent);
             Assert.AreEqual(Common.MachineID, seen.Single().Desktop);
             EdgeLook.Current = look with { Enabled = false };
             Send(pressure.X, pressure.Y);
             Assert.AreEqual(1, seen.Count);
+            EdgeLook.Current = EnabledLook;
             EdgeFeedback.Cross(There, Here, new Point(68, 0), EdgeCue.ExitFromFlag(EdgeCue.ExitFlag("Right")));
             Assert.AreEqual("Right", seen[^2].Cue.Side);
             Assert.AreEqual("Left", seen[^1].Cue.Side);
@@ -133,7 +166,7 @@ public sealed class EdgeFeedbackTests
             Assert.IsTrue(desktop.Contains(p));
             int ratio = EdgeCue.Fraction(side is "Left" or "Right", Desktop, p.X, p.Y);
             Assert.IsTrue(Math.Abs(along - ratio) < 32);
-            var box = EdgeOverlay.RegionFor(desktop, p, side, EdgeLook.Default);
+            var box = EdgeOverlay.RegionFor(desktop, p, side, EnabledLook);
             Assert.IsTrue(desktop.Contains(box) && box.Contains(p));
         }
         Assert.IsFalse(EdgeCue.TryDecode(-1, 1, 0, out _));
@@ -167,7 +200,7 @@ public sealed class EdgeFeedbackTests
     [TestMethod]
     public void ExpiryAndIndividualSwitchesNeverCreatePhantomProgress()
     {
-        var look = EdgeLook.Default with { ShowExit = true, Fade = 280 };
+        var look = EnabledLook with { ShowExit = true, Fade = 280 };
         var cue = new EdgeCue(CueKind.Push, "Bottom", 100, 24, 90, 1000, 58);
         Assert.AreEqual(1f, cue.Alpha(look, 1058));
         Assert.IsTrue(cue.Alpha(look, 1080) is > 0 and < 1);
@@ -209,10 +242,10 @@ public sealed class EdgeFeedbackTests
     public void ApproachHasNoPressureAndNeverCountsAsAnAttempt()
     {
         var before = EdgeLab.Read(long.MaxValue);
-        var look = EdgeLook.Default;
+        var look = EnabledLook;
         var all = Side.Left | Side.Right | Side.Top | Side.Bottom;
         foreach (bool peer in new[] { false, true })
-        foreach (int distance in new[] { 1, 20, 119, 120, 121, 267, 268, 269, 500, 501 })
+        foreach (int distance in new[] { 1, 20, 119, 120, 121, 211, 212, 213, 500, 501 })
         foreach (var (side, x, y) in new[] {
             ("Left", -1600 + distance, 300), ("Right", 1199 - distance, 300),
             ("Top", 0, -300 + distance), ("Bottom", 0, 899 - distance) })
@@ -254,7 +287,7 @@ public sealed class EdgeFeedbackTests
         Assert.AreEqual(1, box.Drain(batch, out var last));
         Assert.AreEqual(5119L, last.Value.At);
         Assert.AreEqual(contact, batch[0].Cue);
-        var look = EdgeLook.Default;
+        var look = EnabledLook;
         var rest = contact with { Percent = 0, Energy = 0, ApproachPx = 23 };
         var arrival = contact with { Kind = CueKind.Arrival };
         Assert.AreEqual(contact, EdgeHover.Frame(contact, rest, look, 5120).Value);
@@ -271,10 +304,10 @@ public sealed class EdgeFeedbackTests
     [TestMethod]
     public void ApproachingAndTouchingRemainVisibleAcrossThousandsOfIdleFrames()
     {
-        var look = EdgeLook.Default;
+        var look = EnabledLook;
         var history = EdgeLab.Read(long.MaxValue);
         foreach (bool peer in new[] { false, true })
-        foreach (int distance in new[] { 0, 1, 55, 119, 267, 268 })
+        foreach (int distance in new[] { 0, 1, 55, 119, 211, 212 })
         {
             Point? point = new Point(1199 - distance, 27);
             bool connected = true;
@@ -316,7 +349,7 @@ public sealed class EdgeFeedbackTests
     [TestMethod]
     public void AfterTheFiftyMillisecondResetPressureSettlesToAVisibleContact()
     {
-        var look = EdgeLook.Default;
+        var look = EnabledLook;
         var rest = new EdgeCue(CueKind.Push, "Left", 1234, 0, 0, 100, 150);
         var push = rest with { Percent = 84, Energy = 85, Hold = 50 };
         int previous = 84;
@@ -341,14 +374,14 @@ public sealed class EdgeFeedbackTests
         using var overlay = new EdgeOverlay();
         var desktop = SystemInformation.VirtualScreen;
         var cue = new EdgeCue(CueKind.Push, "Right", 32768, 74, 60, 0, 90);
-        overlay.Render(cue with { ApproachPx = 60, Percent = 0 }, EdgeLook.Default, 1, desktop);
+        overlay.Render(cue with { ApproachPx = 60, Percent = 0 }, EnabledLook, 1, desktop);
         Assert.IsTrue(overlay.Visible);
-        overlay.Render(cue, EdgeLook.Default, 1, desktop);
+        overlay.Render(cue, EnabledLook, 1, desktop);
         Assert.IsTrue(overlay.Visible);
         const int flags = 0x08000000 | 0x20 | 0x80 | 0x80000 | 8;
         Assert.AreEqual(flags, WindowFlags(overlay.Handle, -20) & flags);
         Assert.AreNotSame(overlay, System.Windows.Forms.Form.ActiveForm);
-        overlay.Render(cue with { Kind = CueKind.Cancel }, EdgeLook.Default, 8, desktop);
+        overlay.Render(cue with { Kind = CueKind.Cancel }, EnabledLook, 8, desktop);
         Assert.IsFalse(overlay.Visible);
     }
 }

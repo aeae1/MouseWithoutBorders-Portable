@@ -72,8 +72,8 @@ internal static class Event
             // Check if easy mouse setting is enabled.
             bool isEasyMouseEnabled = IsSwitchingByMouseEnabled();
             var profile = EdgeLab.Current;
-            int resistance = Setting.Values.EdgeResistance;
-            bool immediate = profile.Mode == EdgeMode.Original && resistance == 0;
+            int resistance = profile.Mode == EdgeMode.Original ? Setting.Values.EdgeResistance : 0;
+            bool immediate = profile.Mode == EdgeMode.None;
 
             if (isEasyMouseEnabled && Common.Sk != null && (Common.DesMachineID == Common.MachineID || !Setting.Values.MoveMouseRelatively) && e.dwFlags == WM.WM_MOUSEMOVE)
             {

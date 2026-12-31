@@ -2,487 +2,255 @@
 #if PORTABLE_SINGLE_FILE
 using System;
 using System.Drawing;
-using System.Text;
+using System.Drawing.Drawing2D;
 using System.Windows.Forms;
-using MouseWithoutBorders.Class;
 using MouseWithoutBorders.Core;
 
 namespace MouseWithoutBorders;
 
 internal partial class FrmMatrix
 {
-    private void AddEdgeLabTab()
+    private static readonly (string Name, int Rgb)[] EdgeColors =
+    [
+        ("Jade", 0x00CDB9), ("Sky", 0x2BA6FF), ("Violet", 0xAA77FF), ("Rose", 0xFF5287),
+        ("Amber", 0xFFA926), ("Lime", 0x99DE24), ("White", 0xFFFFFF),
+    ];
+
+    private static Color EdgeTint(int rgb) => Color.FromArgb(255, rgb >> 16, (rgb >> 8) & 255, rgb & 255);
+
+    private sealed class EdgeColorButton : Button
     {
-        var tab = new TabPage { Name = "edgeLabTab", Text = "Edge Lab", BackColor = tabPageOther.BackColor };
-        tab.Controls.Add(new EdgeLabView(toolTip) { Dock = DockStyle.Fill });
-        tabControlSetting.TabPages.Add(tab);
+        internal int Rgb;
+        internal bool Chosen;
+
+        internal EdgeColorButton()
+        {
+            FlatStyle = FlatStyle.Flat;
+            FlatAppearance.BorderSize = 0;
+            Cursor = Cursors.Hand;
+            DoubleBuffered = ResizeRedraw = true;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(BackColor);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float d = Math.Min(Width, Height) - 6;
+            if (d <= 6) return;
+            float x = (Width - d) / 2, y = (Height - d) / 2;
+            var tint = EdgeTint(Rgb);
+            using var fill = new SolidBrush(Enabled ? tint : Color.FromArgb(100, tint));
+            Color border = !Enabled ? SystemColors.ControlLight : Chosen
+                ? (SystemInformation.HighContrast ? SystemColors.Highlight : Color.FromArgb(0, 102, 80))
+                : SystemColors.ControlDark;
+            using var ring = new Pen(border, Chosen ? Math.Max(2, d / 11) : 1);
+            float inset = Math.Max(2, d / 12);
+            g.FillEllipse(fill, x + inset, y + inset, d - inset * 2, d - inset * 2);
+            g.DrawEllipse(ring, x, y, d, d);
+            if (Chosen)
+            {
+                var ink = !Enabled ? SystemColors.GrayText :
+                    tint.R * 299 + tint.G * 587 + tint.B * 114 >= 128000 ? Color.Black : Color.White;
+                using var tick = new Pen(ink, Math.Max(1.5f, d / 12));
+                g.DrawLines(tick, new PointF[] { new(x + d * .29f, y + d * .50f), new(x + d * .45f, y + d * .66f),
+                    new(x + d * .73f, y + d * .34f) });
+            }
+            if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(ClientRectangle, -1, -1));
+        }
     }
 
-    // Keep experimental tuning out of the user's portable preferences. The page
-    // can be destroyed and recreated while a different PC owns the pointer.
-    private sealed class EdgeLabView : Panel
+    private void AddScreenEdgesTab()
     {
-        private static Color Jade => SystemInformation.HighContrast ? SystemColors.ControlText : Color.FromArgb(14, 96, 78);
-        private static Color Faint => SystemInformation.HighContrast ? SystemColors.ControlText : Color.FromArgb(80, 93, 90);
-        private static Color Pale => SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(227, 241, 236);
-        private readonly ToolTip tips;
-        private readonly Timer clock = new() { Interval = 85 };
-        private readonly Label title, help, recent, foot;
-        private readonly ComboBox mode;
-        private readonly Button defaults, clear, copy, older, newer, effects;
-        private EdgeEffectsWindow studio;
-        private readonly CheckBox freeze;
-        private readonly TrackBar[] sliders = new TrackBar[3];
-        private readonly NumericUpDown[] numbers = new NumericUpDown[3];
-        private readonly Label[] captions = new Label[3], units = new Label[3];
-        private readonly LabCanvas meter, history;
-        private bool updating, arranging;
-        private EdgeReading[] rows = [];
-        private int offset;
-        private const int PageSize = 4;
-        private long restoreNote;
-        private Font heading;
+        var tab = new TabPage { Name = "screenEdgesTab", Text = "Screen Edges", BackColor = tabPageOther.BackColor };
+        var page = new OptionSheet(this, "screenEdges");
+        tab.Controls.Add(page);
+        tabControlSetting.TabPages.Insert(tabControlSetting.TabPages.IndexOf(tabPageOther) + 1, tab);
+        var heading = page.Caption("Edge resistance", true);
+        var level = page.Add(new ComboBox { Name = "edgeResistance", AccessibleName = heading.Text });
+        ListChoices(level, "None", EdgeLab.PresetNames);
+        var hint = page.Caption("");
+        hint.Name = "edgeResistanceHint";
+        SetOptionTip(level, "None", "Choose how far to push past the edge to switch PCs. None switches immediately. "
+            + "Turning resistance on also enables the glow. You can turn the glow off separately.");
+        level.AccessibleDescription = toolTip.GetToolTip(level);
+        toolTip.SetToolTip(heading, level.AccessibleDescription);
+        toolTip.SetToolTip(hint, level.AccessibleDescription);
 
-        private sealed class LabCanvas : Panel
+        var divider = page.Add(new Panel { BackColor = SystemColors.ControlLight });
+        var effects = page.Caption("Edge glow", true);
+        var glow = page.Check(new CheckBox { Name = "edgeGlow" }, "Show a glow near the edge", false,
+            "The glow turns on when you enable resistance. Choose your own preference at any strength.");
+        var detail = page.Caption("");
+        detail.Name = "edgeGlowHint";
+        var label = page.Caption("Color", true);
+        label.ForeColor = SystemColors.ControlText;
+        var colors = new EdgeColorButton[EdgeColors.Length];
+        for (int i = 0; i < EdgeColors.Length; i++)
         {
-            internal LabCanvas()
-            {
-                DoubleBuffered = true;
-                ResizeRedraw = true;
-                AccessibleRole = AccessibleRole.StaticText;
-            }
+            var (name, rgb) = EdgeColors[i];
+            var button = colors[i] = page.Add(new EdgeColorButton { Name = "edgeColor" + i, Rgb = rgb });
+            SetOptionTip(button, "Jade", $"Use {name} (#{rgb:X6}) for the edge glow.");
+            button.AccessibleDescription = toolTip.GetToolTip(button);
         }
-
-        internal EdgeLabView(ToolTip tips)
+        var custom = page.Add(new Button { Name = "edgeCustomColor", Text = "Custom…" });
+        var chip = page.Add(new Panel { Name = "edgeCustomSample", BorderStyle = BorderStyle.FixedSingle });
+        var selected = page.Caption("");
+        selected.Name = "edgeColorName";
+        foreach (var control in new Control[] { label, custom, chip, selected })
+            SetOptionTip(control, "Jade", "Choose one of the presets or click Custom to pick a different glow color.");
+        var bottom = page.Add(new Panel { BackColor = SystemColors.ControlLight });
+        var status = page.Caption("");
+        status.Name = "edgeStatus";
+        var general = page.Add(new LinkLabel { Name = "edgeGeneralLink", TextAlign = ContentAlignment.MiddleRight,
+            LinkBehavior = LinkBehavior.HoverUnderline, Text = "Switching settings in General" });
+        if (!SystemInformation.HighContrast) general.LinkColor = Color.FromArgb(8, 107, 149);
+        general.LinkClicked += (_, _) =>
         {
-            this.tips = tips;
-            Name = "edgeLabView";
-            DoubleBuffered = true;
-            ResizeRedraw = true;
-            SuspendLayout();
-            title = Caption("Test preset", true);
-            effects = ActionButton("edgeEffects", "Edge effects…",
-                "Preview twelve effects and choose how far from the edge the glow begins. Changes last until you exit MWB.", OpenStudio);
-            mode = Add(new ComboBox { Name = "edgeMode", DropDownStyle = ComboBoxStyle.DropDownList,
-                AccessibleName = "Edge resistance preset", MaxDropDownItems = EdgeLab.PresetNames.Length });
-            mode.Items.AddRange(EdgeLab.PresetNames);
-            Tip(mode, "Light (default) takes 700 px of outward travel, Medium 1,300 px and Strong 2,000 px. Changes also apply in Options until you exit MWB.");
-            defaults = ActionButton("edgeDefaults", "Reset", "Restore this preset’s starting values. Other presets keep their settings.",
-                () =>
-                {
-                    EdgeLab.EditPreset(EdgeProfile.Default(EdgeLab.Current.Mode));
-                    RefreshPreset();
-                });
-            help = Caption("");
-            help.Name = "edgeExplanation";
-            help.ForeColor = Faint;
-            string[] ids = ["edgeDistance", "edgeDuration", "edgeResetTime"];
-            for (int i = 0; i < 3; i++)
-            {
-                int slot = i;
-                captions[i] = Caption("");
-                sliders[i] = Add(new TrackBar { Name = ids[i], TickStyle = TickStyle.None, AutoSize = false,
-                    BackColor = SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(248, 247, 245) });
-                numbers[i] = Add(new NumericUpDown { Name = ids[i] + "Value", TextAlign = HorizontalAlignment.Right });
-                units[i] = Caption(i == 0 ? "px" : "ms");
-                sliders[i].ValueChanged += (_, _) => Tune(slot, FromSlider(slot, sliders[slot].Value));
-                numbers[i].ValueChanged += (_, _) => Tune(slot, (int)numbers[slot].Value);
-            }
+            tabControlSetting.SelectedTab = tabPageOther;
+            if (shortcutsPage.Visible) ShowShortcutPage(false);
+            comboBoxEasyMouseOption.Focus();
+        };
+        SetOptionTip(general, "Always", "Choose when this PC can switch at screen edges.");
 
-            meter = Add(new LabCanvas { Name = "edgeMeter", AccessibleName = "Edge pressure", BackColor = Pale });
-            meter.Paint += (_, e) => DrawMeter(e.Graphics);
-            Tip(meter, "Shows the latest eligible contact. Travel counts outward movement after contact. Reports counts input samples. A pass means the resistance check allowed a handoff. It does not confirm a connection.");
-
-            recent = Caption("Recent attempts", true);
-            freeze = Add(new CheckBox { Name = "edgeFreeze", Text = "Freeze", UseVisualStyleBackColor = true });
-            Tip(freeze, "Pause this display to inspect or copy results. New attempts are still measured. Default is off.");
-            freeze.CheckedChanged += (_, _) => { offset = 0; RefreshResults(true); };
-            newer = ActionButton("edgeNewer", "‹", "Show newer attempts.", () => Page(-1));
-            older = ActionButton("edgeOlder", "›", "Show older attempts. Browsing freezes the display.", () => Page(1));
-            clear = ActionButton("edgeClear", "Clear", "Clear the in-memory results and resume the display. Your preset stays selected.", () =>
-            {
-                EdgeLab.Clear();
-                offset = 0;
-                freeze.Checked = false;
-                restoreNote = 0;
-                RefreshResults(true);
-            });
-            copy = ActionButton("edgeCopy", "Copy results", "Copy the current preset and all captured rows as plain text. Includes no PC names or keys. Clipboard sharing may send the text to your paired PCs.", CopyResults);
-            history = Add(new LabCanvas { Name = "edgeHistory", AccessibleName = "Recent edge attempts" });
-            history.Paint += (_, e) => DrawHistory(e.Graphics);
-            Tip(history, "Newest first. Local is movement on this PC. Remote is the virtual pointer controlled from here. Relative is movement received here from the other PC. Copy results for the exact settings on each attempt.");
-            foot = Caption("");
-            foot.Name = "edgeNote";
-            foot.ForeColor = Faint;
-            mode.SelectedIndexChanged += (_, _) =>
-            {
-                if (updating || mode.SelectedIndex < 0) return;
-                EdgeLab.SelectPreset(mode.SelectedIndex);
-                RefreshPreset();
-            };
-            clock.Tick += (_, _) => RefreshResults(false);
-            VisibleChanged += (_, _) =>
-            {
-                clock.Enabled = Visible;
-                if (Visible) RefreshPreset();
-            };
-            Sync();
-            RefreshResults(true);
-            ResumeLayout(true);
-        }
-
-        private void OpenStudio()
+        bool loading = false, customSample = false;
+        (int Level, bool Glow, int Rgb, string Activation, bool Grouped)? displayed = null;
+        void RefreshChoices()
         {
-            if (studio == null || studio.IsDisposed)
-            {
-                studio = new EdgeEffectsWindow();
-                studio.Show(FindForm());
-            }
-            else
-            {
-                if (studio.WindowState == FormWindowState.Minimized) studio.WindowState = FormWindowState.Normal;
-                studio.Activate();
-            }
-        }
-
-        private T Add<T>(T control) where T : Control
-        {
-            control.AutoSize = false;
-            control.TabIndex = Controls.Count;
-            Controls.Add(control);
-            return control;
-        }
-
-        private Label Caption(string text, bool bold = false)
-        {
-            var c = Add(new Label { Text = text, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false, AutoEllipsis = true });
-            if (bold) c.ForeColor = Jade;
-            return c;
-        }
-
-        private void Tip(Control c, string text)
-        {
-            tips.SetToolTip(c, text);
-            c.AccessibleDescription = text;
-        }
-
-        private Button ActionButton(string name, string text, string explanation, Action click)
-        {
-            var c = Add(new Button { Name = name, Text = text, UseVisualStyleBackColor = true });
-            c.Click += (_, _) => click();
-            Tip(c, explanation);
-            return c;
-        }
-
-        private void RefreshPreset()
-        {
-            restoreNote = 0;
-            Sync();
-            RefreshResults(true);
-        }
-
-        // Give the original 1–400 px range about half of the track. Above
-        // 400 px each slider step adds 10 px. The number box stays exact.
-        private const int FineDistance = 400;
-        private const int MaxDistance = 4000;
-        private static int FromSlider(int slot, int position) =>
-            slot == 0 && position > FineDistance ? FineDistance + (position - FineDistance) * 10 : position;
-        private static int ToSlider(int slot, int value) =>
-            slot == 0 && value > FineDistance ? FineDistance + (value - FineDistance) / 10 : value;
-
-        private void Tune(int i, int value)
-        {
-            if (updating || !sliders[i].Enabled) return;
-            var p = EdgeLab.Current;
-            var next = i switch
-            {
-                0 => p with { Pixels = value },
-                1 => p with { DurationMs = value },
-                _ => p with { ResetMs = value },
-            };
-            if (p == next) return;
-            updating = true;
+            if (loading || level.DroppedDown || page.IsDisposed) return;
+            var current = EdgePreferences.Current;
+            string activation = ActivationText;
+            bool off = activation == "Off", grouped = SetupController.Current?.Book.Grouped == true;
+            var next = (current.Level, current.Glow, current.Rgb, activation, grouped);
+            if (displayed == next) return;
+            loading = true;
             try
             {
-                sliders[i].Value = ToSlider(i, value);
-                numbers[i].Value = value;
-                EdgeLab.EditPreset(next);
-            }
-            finally { updating = false; }
-            restoreNote = 0;
-            RefreshResults(true);
-        }
+                level.SelectedIndex = current.Level;
+                hint.Text = current.Level switch { 0 => "Instant crossing", 1 => "Short push", 2 => "Longer push", _ => "Longest push" };
+                heading.Enabled = level.Enabled = hint.Enabled = effects.Enabled = glow.Enabled = detail.Enabled = !off;
+                bool resistance = current.Level != 0;
+                glow.Checked = current.Glow;
+                page.SetDefault(glow, resistance);
+                detail.Text = resistance ? "It grows as you push toward the next PC." : "You can use the glow with instant crossing.";
+                SetOptionTip(glow, resistance ? "On" : "Off",
+                    "The glow defaults to off with None and on when you enable resistance. Changing strength keeps your choice.");
+                glow.AccessibleDescription = toolTip.GetToolTip(glow);
+                toolTip.SetToolTip(detail, glow.AccessibleDescription);
+                toolTip.SetToolTip(effects, glow.AccessibleDescription);
 
-        private void Sync()
-        {
-            if (updating) return;
-            updating = true;
-            try
-            {
-                var p = EdgeLab.Current;
-                var start = EdgeProfile.Default(p.Mode);
-                mode.SelectedIndex = EdgeLab.SelectedPreset;
-                help.Text = "Push past the edge to switch PCs. Strong takes more travel than Medium or Light.";
-                Tip(help, help.Text);
-                Row(0, "Distance", 1, MaxDistance, p.Pixels, start.Pixels,
-                    "Outward travel after contact, from 1 to 4,000 px. Above 400 px the slider moves in 10 px steps. Type a number for exact control.");
-                Row(1, "Min. push", 10, 1200, p.DurationMs, start.DurationMs,
-                    "Minimum push time. Waiting without outward movement never switches PCs.");
-                Row(2, "Idle reset", 1, 500, p.ResetMs, start.ResetMs,
-                    "Longest gap between outward movements, from 1 to 500 ms. At 1 ms, a 2 ms gap resets your push. Increase this if attempts keep timing out.");
-            }
-            finally { updating = false; }
-        }
-
-        private void Row(int i, string text, int min, int max, int value, int initial, string explanation)
-        {
-            captions[i].Text = text;
-            var s = sliders[i];
-            var n = numbers[i];
-            n.Minimum = s.Minimum = 0;
-            s.Maximum = ToSlider(i, max);
-            n.Maximum = max;
-            s.Minimum = min;
-            n.Minimum = s.Minimum;
-            s.LargeChange = Math.Max(1, s.Maximum / 20);
-            s.SmallChange = 1;
-            n.Value = Math.Clamp(value, s.Minimum, max);
-            s.Value = ToSlider(i, (int)n.Value);
-            s.AccessibleName = text;
-            n.AccessibleName = text + " in " + units[i].Text;
-            string tooltip = $"{explanation} Default for this preset is {initial} {units[i].Text}.";
-            Tip(captions[i], tooltip);
-            Tip(s, tooltip);
-            Tip(n, tooltip);
-            Tip(units[i], tooltip);
-        }
-
-        private void Page(int delta)
-        {
-            int next = offset + PageSize * delta;
-            if (next < 0 || next >= rows.Length) return;
-            freeze.Checked = true;
-            offset = next;
-            RefreshResults(true);
-        }
-
-        private void RefreshResults(bool force)
-        {
-            if (!freeze.Checked)
-            {
-                var data = EdgeLab.Read();
-                if (!data.AsSpan().SequenceEqual(rows))
+                bool active = current.Glow && !off;
+                label.Enabled = custom.Enabled = selected.Enabled = active;
+                string name = "Custom";
+                for (int i = 0; i < colors.Length; i++)
                 {
-                    rows = data;
-                    offset = 0;
-                    force = true;
+                    var button = colors[i];
+                    button.Enabled = active;
+                    button.Chosen = button.Rgb == current.Rgb;
+                    if (button.Chosen) name = EdgeColors[i].Name;
+                    button.AccessibleName = EdgeColors[i].Name + (button.Chosen ? ", selected" : "");
+                    button.Invalidate();
                 }
+                selected.Text = $"{name}  ·  #{current.Rgb:X6}";
+                customSample = name == "Custom" && active;
+                chip.Visible = customSample;
+                chip.BackColor = EdgeTint(current.Rgb);
+                string hold = activation is "Hold Shift" or "Hold Ctrl" ? activation + " to switch. " : "";
+                status.Text = off ? "Edge switching is off on this PC." : hold + (grouped
+                    ? "Changes save and sync with your group." : "Changes are saved on this PC.");
+                general.Text = off ? "Enable switching in General" : "Switching settings in General";
+                toolTip.SetToolTip(status, grouped
+                    ? "Resistance, glow and color sync with the group. When PCs reconnect, the newest edit to each setting wins."
+                    : "These settings are saved in this PC’s preferences.");
+                displayed = next;
+                page.PerformLayout();
             }
-            if (Environment.TickCount64 >= restoreNote)
-            {
-                var activation = ActivationText;
-                string note = activation != "Always"
-                    ? activation == "Off" ? "Switch at edges is off. Enable it in Options to try this preset." :
-                        activation + " as you push. Change Switch at edges in Options."
-                    : Setting.Values.MoveMouseRelatively ? "Relative movement uses the other PC’s preset on the way back."
-                    : "Applies immediately on this PC. Lab settings reset when MWB exits.";
-                if (foot.Text != note) foot.Text = note;
-            }
-            if (!force) return;
-            copy.Enabled = clear.Enabled = rows.Length > 0;
-            newer.Enabled = offset > 0;
-            older.Enabled = offset + PageSize < rows.Length;
-            recent.Text = rows.Length <= PageSize ? "Recent attempts" :
-                $"Attempts {offset + 1}–{Math.Min(offset + PageSize, rows.Length)} of {rows.Length}";
-            meter.AccessibleDescription = rows.Length == 0 ? "Waiting for input" :
-                $"{rows[0].Side} edge, {rows[0].Reason}. {rows[0].Progress} percent, {rows[0].Distance} pixels in {rows[0].ElapsedMs} milliseconds.";
-            meter.Invalidate();
-            history.Invalidate();
+            finally { loading = false; }
         }
 
-        private void CopyResults()
+        void Save(Action change)
         {
-            var p = EdgeLab.Current;
-            var b = new StringBuilder("MWB 1.5.0-rc.5 · Edge Lab\n");
-            b.AppendLine($"{EdgeLab.PresetName(p.Mode)} · Switch at edges = {ActivationText} · Relative = {Setting.Values.MoveMouseRelatively}");
-            b.AppendLine($"Selected target = {p.Pixels} px / {p.DurationMs} ms / idle {p.ResetMs} ms");
-            b.AppendLine("Attempt\tMode\tEdge\tInput\tTravel_px\tGoal_px\tMin_push_ms\tReset_ms\tElapsed_ms\tReports\tProgress_%\tResult");
-            foreach (var r in rows)
-            {
-                b.AppendLine($"{r.Id}\t{EdgeLab.PresetName(r.Mode)}\t{r.Side}\t{r.Path}\t{r.Distance}\t{r.Goal}\t{r.DurationMs}\t{r.ResetMs}\t{r.ElapsedMs}\t{r.Reports}\t{r.Progress}\t{r.Reason}");
-            }
+            if (loading) return;
             try
             {
-                System.Windows.Forms.Clipboard.SetText(b.ToString());
-                foot.Text = $"Copied {rows.Length} attempts. You can paste them into a message.";
+                if (ActivationText != "Off") change();
             }
-            catch (System.Runtime.InteropServices.ExternalException)
-            {
-                foot.Text = "The clipboard is busy. Try copying again.";
-            }
-            restoreNote = Environment.TickCount64 + 3200;
+            catch (Exception error) { SettingsError(error); }
+            finally { displayed = null; RefreshChoices(); }
         }
 
-        private static void Print(Graphics g, string text, Font font, Color color, Rectangle r, bool center = false)
+        void SaveLevel()
         {
-            if (r.Width <= 0 || r.Height <= 0) return;
-            TextRenderer.DrawText(g, text, font, r, color, TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter |
-                TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis |
-                (center ? TextFormatFlags.HorizontalCenter : TextFormatFlags.Left));
+            int index = level.SelectedIndex;
+            if (index >= 0 && index != displayed?.Level) Save(() => EdgePreferences.SetLevel(index));
         }
-
-        private void DrawMeter(Graphics g)
+        // Arrowing through an open list is provisional. Only broadcast a
+        // committed choice, or a keyboard change made with the list closed.
+        level.SelectionChangeCommitted += (_, _) => SaveLevel();
+        level.SelectedIndexChanged += (_, _) => { if (!level.DroppedDown) SaveLevel(); };
+        level.DropDownClosed += (_, _) => RefreshChoices();
+        glow.CheckedChanged += (_, _) => Save(() => EdgePreferences.SetGlow(glow.Checked));
+        foreach (var color in colors) color.Click += (_, _) => Save(() => EdgePreferences.SetColor(color.Rgb));
+        custom.Click += (_, _) =>
         {
-            int width = meter.ClientSize.Width, height = meter.ClientSize.Height;
-            int margin = Font.Height * 2 / 3, w = width - 2 * margin;
-            if (w <= 0 || height < 5) return;
-            int row = (height - margin) / 6;
-            bool any = rows.Length != 0;
-            var r = any ? rows[0] : default;
-            Color ink = SystemColors.ControlText;
-            string label = freeze.Checked ? "Frozen" : !any ? "Live pressure" : r.Active ? "Live push" : "Last attempt";
-            Print(g, label + (any ? "  ·  " + EdgeLab.PresetName(r.Mode) : ""), heading ?? Font, Jade,
-                new Rectangle(margin, margin / 2, w * 2 / 3, row));
-            Print(g, any ? $"{r.Progress}%" : "0%", heading ?? Font, Jade,
-                new Rectangle(margin + w * 2 / 3, margin / 2, w / 3, row), true);
-            int y = margin / 2 + row;
-            Print(g, any ? $"{r.Path}  ·  {r.Side} edge" : "Push toward a connected PC.", Font, ink,
-                new Rectangle(margin, y, w, row));
+            int original = EdgePreferences.Current.Rgb;
+            using var picker = new ColorDialog { FullOpen = true, Color = EdgeTint(original) };
+            if (picker.ShowDialog(this) != DialogResult.OK) return;
+            int rgb = picker.Color.ToArgb() & 0xffffff;
+            if (rgb != original) Save(() => EdgePreferences.SetColor(rgb));
+        };
+
+        // Network updates publish immutable preferences. Only the visible page
+        // checks them, and repainting the controls must never emit another edit.
+        var refresh = new System.Windows.Forms.Timer(components) { Interval = 250 };
+        refresh.Tick += (_, _) => RefreshChoices();
+        page.VisibleChanged += (_, _) =>
+        {
+            if (Disposing || IsDisposed) return;
+            refresh.Enabled = page.Visible;
+            if (page.Visible) RefreshChoices();
+        };
+        RegisterDisabledOptionTips(page);
+        page.Arrange = () =>
+        {
+            int f = page.Font.Height, gap = Math.Max(4, f / 2), x = f;
+            int width = page.ClientSize.Width - 2 * x;
+            if (width < 1) return;
+            int column = width / 4, field = width * 3 / 10, right = x + column;
+            int row = Math.Max(f + 2 * gap, level.PreferredHeight + 2);
+            int line = Math.Max(1, f / 14), y = f;
+            heading.SetBounds(x, y, column, row);
+            level.SetBounds(right, y + (row - level.PreferredHeight) / 2, field, level.PreferredHeight);
+            hint.SetBounds(right + field + gap, y, width - column - field - gap, row);
+            y += row + f;
+            divider.SetBounds(x, y, width, line);
+            y += f;
+            effects.SetBounds(x, y, column - f, row);
+            glow.SetBounds(right, y, width - column, row);
+            int indent = right + 2 * f, space = width - column - 2 * f;
+            detail.SetBounds(indent, y + row, space, row);
+            y += 2 * row + gap;
+            label.SetBounds(indent, y, space, row);
             y += row;
-            int h = Math.Max(3, row / 3);
-            using var track = new SolidBrush(SystemInformation.HighContrast ? SystemColors.ControlDark : Color.FromArgb(191, 219, 208));
-            using var fill = new SolidBrush(SystemInformation.HighContrast ? SystemColors.Highlight : Color.FromArgb(0, 113, 88));
-            g.FillRectangle(track, margin, y + (row - h) / 2, w, h);
-            if (any) g.FillRectangle(fill, margin, y + (row - h) / 2, w * Math.Clamp(r.Progress, 0, 100) / 100, h);
-            y += row;
-            string status = any ? r.Reason : "Waiting for an edge";
-            Print(g, status, heading ?? Font, any && r.Allowed ? Jade : ink, new Rectangle(margin, y, w, row), true);
-            y += row;
-            int cell = width / 3;
-            void Metric(int pos, string caption, int amount)
-            {
-                Print(g, any ? amount.ToString() : "—", heading ?? Font, ink, new Rectangle(cell * pos, y, cell, row), true);
-                Print(g, caption, Font, Faint, new Rectangle(cell * pos, y + row, cell, row), true);
-            }
-            Metric(0, "Travel px", r.Distance);
-            Metric(1, "Time ms", r.ElapsedMs);
-            Metric(2, "Reports", r.Reports);
-        }
+            int button = Math.Min(space / 3, TextRenderer.MeasureText(custom.Text, page.Font).Width + 2 * gap);
+            int pitch = Math.Max(1, Math.Min(f * 5 / 2, (space - button - gap) / colors.Length));
+            int size = Math.Max(1, Math.Min(f * 2, pitch - 1));
+            for (int i = 0; i < colors.Length; i++)
+                colors[i].SetBounds(indent + i * pitch, y, size, size);
+            custom.SetBounds(indent + colors.Length * pitch + gap, y, button, size);
+            y += Math.Max(row, size) + gap;
+            chip.SetBounds(indent, y + gap / 2, f, f);
+            int sample = customSample ? f + gap : 0;
+            selected.SetBounds(indent + sample, y, space - sample, f + gap);
 
-        private void DrawHistory(Graphics g)
-        {
-            int w = history.ClientSize.Width, h = history.ClientSize.Height;
-            int row = h / (PageSize + 1);
-            if (row < 1) return;
-            int[] x = [1, 14, 25, 38, 52, 63, 73, 100];
-            string[] labels = ["Mode", "Edge", "Input", "Travel", "Time", "Push", "Result"];
-            using var shade = new SolidBrush(SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(235, 239, 237));
-            g.FillRectangle(shade, 0, 0, w, row);
-            void Cell(int index, int line, string value, Color color)
-            {
-                int a = w * x[index] / 100;
-                Print(g, value, Font, color, new Rectangle(a, line * row, w * x[index + 1] / 100 - a - 2, row));
-            }
-            for (int i = 0; i < labels.Length; i++) Cell(i, 0, labels[i], Faint);
-            if (rows.Length == 0)
-            {
-                Print(g, "Push against an active edge to record your first attempt.", Font, Faint,
-                    new Rectangle(0, row, w, h - row), true);
-            }
-            for (int i = 0; i < PageSize && i + offset < rows.Length; i++)
-            {
-                var r = rows[i + offset];
-                int n = i + 1;
-                var ink = SystemColors.ControlText;
-                if (i > 0) g.DrawLine(SystemPens.ControlLight, 0, n * row, w, n * row);
-                Cell(0, n, EdgeLab.PresetName(r.Mode), Jade);
-                Cell(1, n, r.Side, ink);
-                Cell(2, n, r.Path, ink);
-                Cell(3, n, $"{r.Distance} px", ink);
-                Cell(4, n, $"{r.ElapsedMs} ms", ink);
-                Cell(5, n, $"{r.Progress}%", ink);
-                Cell(6, n, r.Reason, r.Allowed ? Jade : ink);
-            }
-        }
-
-        protected override void OnFontChanged(EventArgs e)
-        {
-            base.OnFontChanged(e);
-            if (title != null) UpdateHeading();
-        }
-
-        private void UpdateHeading()
-        {
-            var previous = heading;
-            heading = new Font(Font, FontStyle.Bold);
-            title.Font = recent.Font = heading;
-            previous?.Dispose();
-        }
-
-        protected override void OnLayout(LayoutEventArgs e)
-        {
-            if (arranging) return;
-            arranging = true;
-            try
-            {
-                base.OnLayout(e);
-                if (foot == null || ClientSize.Width < 180 || ClientSize.Height < 140) return;
-                if (heading == null) UpdateHeading();
-                int f = Font.Height, margin = Math.Max(5, f * 2 / 3), gap = Math.Max(3, f / 3);
-                int width = ClientSize.Width - 2 * margin, height = ClientSize.Height;
-                int col = width * 52 / 100, right = margin + col + margin;
-                int row = Math.Max(mode.PreferredHeight, f * 8 / 5);
-                int y = gap, titleHeight = f + gap;
-                int actionWidth = Math.Max(f * 7, TextRenderer.MeasureText(effects.Text, Font).Width + 3 * gap);
-                title.SetBounds(margin, y, col - actionWidth - gap, titleHeight);
-                effects.SetBounds(margin + col - actionWidth, y - 1, actionWidth, titleHeight + 2);
-                y += titleHeight + gap;
-                int resetWidth = Math.Max(f * 4, TextRenderer.MeasureText(defaults.Text, Font).Width + gap);
-                mode.SetBounds(margin, y, col - resetWidth - gap, mode.PreferredHeight);
-                defaults.SetBounds(margin + col - resetWidth, y - 1, resetWidth, mode.PreferredHeight + 2);
-                y += mode.PreferredHeight + gap;
-                help.SetBounds(margin, y, col, 2 * f + 2);
-                y += help.Height + gap;
-                int headerBottom = Math.Max(y + 3 * row, height * 51 / 100);
-                int label = Math.Max(1, col * 30 / 100), number = Math.Max(1, col * 22 / 100), unit = f * 3 / 2;
-                int end = margin + col - unit - gap;
-                for (int i = 0; i < 3; i++)
-                {
-                    int a = y + i * (headerBottom - y) / 3, b = y + (i + 1) * (headerBottom - y) / 3;
-                    int nh = numbers[i].PreferredHeight;
-                    captions[i].SetBounds(margin, a, label, b - a);
-                    sliders[i].SetBounds(margin + label, a + (b - a - row) / 2, end - number - gap - margin - label, row);
-                    numbers[i].SetBounds(end - number, a + (b - a - nh) / 2, number, nh);
-                    units[i].SetBounds(end + gap, a, unit, b - a);
-                }
-                meter.SetBounds(right, margin, margin + width - right, headerBottom - margin);
-                y = headerBottom + gap;
-                int x = margin + width;
-                void Place(Control c, int size)
-                {
-                    x -= size;
-                    c.SetBounds(x, y, size, row);
-                    x -= gap;
-                }
-                Place(copy, f * 6);
-                Place(clear, f * 4);
-                Place(freeze, f * 5);
-                Place(older, row);
-                Place(newer, row);
-                recent.SetBounds(margin, y, x - margin, row);
-                y += row + gap;
-                int footerTop = height - f - 2 * gap;
-                history.SetBounds(margin, y, width, Math.Max(1, footerTop - gap - y));
-                foot.SetBounds(margin, footerTop, width, f + gap);
-            }
-            finally { arranging = false; }
-        }
-
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing) { studio?.Dispose(); clock.Dispose(); heading?.Dispose(); }
-            base.Dispose(disposing);
-        }
+            int footer = page.ClientSize.Height - row - gap;
+            bottom.SetBounds(x, footer - gap, width, line);
+            int link = Math.Min(width / 2, TextRenderer.MeasureText(general.Text, page.Font).Width + gap);
+            status.SetBounds(x, footer, width - link - gap, row);
+            general.SetBounds(x + width - link, footer, link, row);
+        };
+        page.PerformLayout();
+        RefreshChoices();
     }
 }
 #endif

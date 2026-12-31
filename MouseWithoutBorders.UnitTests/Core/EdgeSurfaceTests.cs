@@ -2,6 +2,7 @@
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using MouseWithoutBorders.Core;
 
@@ -28,10 +29,10 @@ public sealed class EdgeSurfaceTests
         using var overlay = new EdgeOverlay();
         using var surface = new EdgeSurface(Frame);
         using var expected = new Bitmap(Frame.Width, Frame.Height, PixelFormat.Format32bppPArgb);
-        foreach (var style in Enum.GetValues<EdgeStyle>())
+        foreach (var color in new[] { EdgeLook.Default.Color, Color.Black, Color.White, Color.Magenta })
         foreach (float alpha in new[] { 1f, .35f, 0f })
         {
-            var look = EdgeLook.Default with { Style = style };
+            var look = EdgeLook.Default with { Color = color, Enabled = true };
             using (var graphics = Graphics.FromImage(expected)) Paint(graphics, look, .56f, alpha);
             Paint(surface.Graphics, look, .56f, alpha);
             surface.Present(overlay.Handle, Bounds);
@@ -46,6 +47,49 @@ public sealed class EdgeSurfaceTests
         Assert.ThrowsException<ObjectDisposedException>(() => surface.Present(overlay.Handle, Bounds));
     }
 
+    [DllImport("user32.dll")]
+    private static extern uint GetGuiResources(IntPtr process, uint flags);
+
+    [STATestMethod]
+    public void RepeatedFramesResizesAndOverlayDisposalReleaseNativeResources()
+    {
+        using var process = Process.GetCurrentProcess();
+        var screen = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
+        var look = EdgeLook.Default with { Enabled = true };
+        (uint Gdi, uint User) Counts() => (GetGuiResources(process.Handle, 0), GetGuiResources(process.Handle, 1));
+
+        void Cycle(bool resize)
+        {
+            using var overlay = new EdgeOverlay();
+            for (int i = 0; i < 20; i++)
+            {
+                // Alternating horizontal and vertical edges replaces the DIB
+                // and its DC. Clipped corners keep the existing allocation.
+                string side = resize && i % 2 == 1 ? "Top" : "Left";
+                var cue = new EdgeCue(CueKind.Push, side, i % 3 == 0 ? 0 : 32768, i * 5, 50, 0, 50);
+                overlay.Render(cue, look, i, screen);
+                Assert.IsTrue(overlay.Visible);
+            }
+            overlay.Render(default, EdgeLook.Default, 0, screen);
+            Assert.IsFalse(overlay.Visible);
+        }
+
+        // Warm the WinForms and GDI+ caches, then check deterministic
+        // disposal without a GC or finalizer pass to hide a leak.
+        Cycle(false);
+        Cycle(true);
+        var before = Counts();
+        foreach (bool resize in new[] { false, true })
+        {
+            for (int i = 0; i < 24; i++) Cycle(resize);
+            var after = Counts();
+            string summary = $"480 frames across 24 overlay lifetimes (resize={resize}), " +
+                $"GDI {before.Gdi} -> {after.Gdi}, USER {before.User} -> {after.User}.";
+            Console.WriteLine(summary);
+            Assert.IsTrue(after.Gdi <= before.Gdi + 6 && after.User <= before.User + 4, summary);
+        }
+    }
+
     [STATestMethod]
     public void CompareWindowsEdgeRenderingPaths()
     {
@@ -57,7 +101,7 @@ public sealed class EdgeSurfaceTests
         using var surface = new EdgeSurface(Frame);
         using var image = new Bitmap(Frame.Width, Frame.Height, PixelFormat.Format32bppPArgb);
         using var reference = EdgeEffectArt.MakeFeather(160);
-        var look = EdgeLook.Default;
+        var look = EdgeLook.Default with { Enabled = true };
         const int batches = 10, count = 18;
         var draw = new[] { new List<double>(), new List<double>() };
         var present = new[] { new List<double>(), new List<double>() };

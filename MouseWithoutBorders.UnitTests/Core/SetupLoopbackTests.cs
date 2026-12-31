@@ -28,7 +28,11 @@ public sealed class SetupLoopbackTests
         internal volatile int ReadOnly = -1;
         internal volatile int RejectFinalWrite = -1;
 
-        internal Network(int count)
+        private readonly ConcurrentDictionary<int, EdgeOptions> savedEdges = new();
+        internal EdgeOptions SavedEdges(int index) => savedEdges[index];
+        internal volatile bool EdgePeersOnline;
+
+        internal Network(int count, bool testEdges = false)
         {
             for (int n = 0; n < count; n++)
             {
@@ -47,8 +51,23 @@ public sealed class SetupLoopbackTests
                         JsonSerializer.Serialize(value));
                 }
 
-                var host = new SetupController(initial, 15100, Persist, (_, _) => { }, () => [],
-                    (peer, ct) => Dial(index, peer, ct), IPAddress.IsLoopback);
+                void SaveBoth(SetupBook value, EdgeOptions options)
+                {
+                    var copy = JsonSerializer.Deserialize<EdgeOptions>(JsonSerializer.Serialize(options))!;
+                    Persist(value);
+                    savedEdges[index] = copy;
+                }
+
+                string[] Online()
+                {
+                    int offline = Offline;
+                    if (!EdgePeersOnline || offline == index) return [];
+                    return Names.Take(count).Where((_, i) => i != index && i != offline).ToArray();
+                }
+
+                var host = new SetupController(initial, 15100, Persist, (_, _) => { }, Online,
+                    (peer, ct) => Dial(index, peer, ct), IPAddress.IsLoopback,
+                    saveBoth: testEdges ? SaveBoth : null!);
                 var server = new TcpListener(IPAddress.Loopback, 0);
                 host.Start(server);
                 addresses.Add(name, (IPEndPoint)server.LocalEndpoint);
