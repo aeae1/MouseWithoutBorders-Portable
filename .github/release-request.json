@@ -1,21 +1,19 @@
 {
-  "tag": "mwb-v1.5.4",
-  "title": "Mouse Without Borders Portable 1.5.4",
+  "tag": "mwb-v1.5.5",
+  "title": "Mouse Without Borders Portable 1.5.5",
   "prerelease": false,
-  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.4/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.4/MouseWithoutBorders.exe.sha256)\n\nDrag files across to another PC to see a preview with Windows icons, a name or item count, and a permanent **Right-click to cancel** hint.",
+  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.5/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.5/MouseWithoutBorders.exe.sha256)\n\nWith **Hold Ctrl** or **Hold Shift**, the edge glow now follows the key on the keyboard you’re using, including when the pointer is on another PC.",
   "changes": [
-    "The preview stays inside the screen as you approach a corner. Long names keep their ending, and a group of files shows up to three icons with the full item count.",
-    "Windows loads file-type icons in the background. Repeated moves reuse the artwork. Previously, new types could stop loading after a long session.",
-    "Delayed replies and hide messages from an earlier preview no longer replace a newer one. Losing the last connection to the sending PC clears its preview.",
-    "The tray tooltip ignores startup events over the desktop and uses the scale of the monitor under the pointer.",
-    "Mini Log now includes drag timing on both PCs to help diagnose intermittent stutter before a drop."
+    "Release the selected key to hide the glow. Press it again near a shared edge to bring the glow back without moving the mouse.",
+    "Both left and right Ctrl work for **Hold Ctrl**, and both Shift keys work for **Hold Shift**. If you hold both sides, releasing just one keeps the glow on. Releasing the last one ends the push.",
+    "Changing **Switch at edges** on the remote PC now alerts the controlling PC over the open connection and starts syncing the setting right away. This closes the usual gap that allowed a quick crossing back without the required key."
   ],
   "testing": [
-    "All 713 Windows x64 tests passed in validation. Separate desktop checks covered Explorer tray hover and 3,600 simulated preview moves. These checks do not reproduce latency between physical PCs.",
+    "All 733 Windows x64 tests passed with no skips. The checks covered stationary pointers, keys held before crossing, quick changes between modes, interrupted sync and encrypted loopback connections. These tests ran on one Windows machine.",
     "Finish transfers, exit MWB and replace the EXE on each PC. Keep each PC’s own MouseWithoutBorders.prefs.json beside its EXE."
   ],
   "known_limitations": [
-    "Icons come from the receiving PC’s Windows file associations. An unknown file type may show a generic icon. The preview does not request file thumbnails.",
+    "Update every PC to 1.5.5 for both fixes. A slow or interrupted connection can still delay a setting change.",
     "Windows x64 only. The portable executable is unsigned."
   ]
 }

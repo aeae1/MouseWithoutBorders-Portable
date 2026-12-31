@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest/download/MouseWithoutBorders.exe"><strong>Download MouseWithoutBorders.exe for Windows x64</strong></a><br>
-  Version 1.5.4 · One EXE · .NET 10 included<br>
+  Version 1.5.5 · One EXE · .NET 10 included<br>
   <a href="#getting-started">Setup</a> ·
   <a href="#everyday-use">Everyday use</a> ·
   <a href="#screen-edges">Screen Edges</a> ·
@@ -170,6 +170,8 @@ New installs use **None** with the glow off. The pointer crosses as soon as it r
   <a href="docs/images/screen-edges.png"><img src="docs/images/screen-edges.png" width="730" alt="Screen Edges with Always selected, Light resistance and a jade glow enabled"></a>
 </p>
 
+With **Hold Ctrl** or **Hold Shift**, hold the selected key on the keyboard you're using. When the glow is enabled, pressing or releasing that key near a shared edge shows or hides the glow, even if the pointer is resting on another PC. Either side of the keyboard works.
+
 ### Try a push
 
 1. Move toward the next PC. A soft glow appears near the shared edge, even before the pointer touches it.
@@ -187,7 +189,7 @@ Waiting alone won’t switch PCs. When the pointer rests, the glow holds its las
 
 ### Sharing settings
 
-Install 1.5.4 on each PC. New members adopt the group’s settings. The switching mode, wrap, corner blocking, resistance, glow and color sync automatically. The newest edit to each setting wins, including offline changes. Keep the PCs’ clocks accurate. **General** settings and keyboard shortcuts stay local.
+Install 1.5.5 on each PC. New members adopt the group’s settings. The switching mode, wrap, corner blocking, resistance, glow and color sync automatically. The newest edit to each setting wins, including offline changes. Keep the PCs’ clocks accurate. **General** settings and keyboard shortcuts stay local.
 
 The former **Off** switching mode becomes **Always** on upgrade. The old toggle shortcut no longer disables switching. When upgrading from 1.4.9, Light push becomes Light and Firm push becomes Strong.
 
