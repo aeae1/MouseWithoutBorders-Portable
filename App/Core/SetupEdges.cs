@@ -19,6 +19,11 @@ internal sealed partial class SetupController
     private readonly SemaphoreSlim exchanging = new(1, 1);
     private bool exchangeQueued, exchangeDirty;
 
+    internal bool EdgeExchangePending
+    {
+        get { lock (gate) return exchangeQueued || exchanging.CurrentCount == 0; }
+    }
+
     private void PublishEdges(EdgeOptions next)
     {
         edges = next;
@@ -55,11 +60,32 @@ internal sealed partial class SetupController
                 // Only a genuine advance can trigger propagation to other peers.
                 QueueEdges();
             }
-            // An old in-flight request can arrive after a newer reply.
-            // Never lose the version we already saw the peer acknowledge.
-            confirmed[from] = confirmed.TryGetValue(from, out var prior) ? prior.Merge(remote) : remote;
-            retryAfter.Remove(from);
+            ConfirmEdges(from, remote);
             return edges;
+        }
+    }
+
+    private void ConfirmEdges(Guid from, EdgeOptions known)
+    {
+        // An old in-flight request can arrive after a newer reply.
+        // Never lose the version we already saw the peer acknowledge.
+        confirmed[from] = confirmed.TryGetValue(from, out var prior) ? prior.Merge(known) : known;
+        retryAfter.Remove(from);
+    }
+
+    private async Task AnswerEdgesAsync(PairChannel channel, SetupBook opened, Request request, CancellationToken ct)
+    {
+        var merged = ReceiveEdges(opened, request.From, request.Change, request.Edges);
+        if (merged == null) return;
+        await Send(channel, new("edges1", Edges: merged), ct);
+        if (merged == request.Edges) return;
+        // The caller had an older value. Complete this exchange on the same
+        // socket, without a second dial to discover whether the save worked.
+        if ((await ReplyFrom(channel, ct)).Status != "edgesSaved") return;
+        lock (gate)
+        {
+            if (book.Desk.Change == opened.Desk.Change && book.Desk.Secret == opened.Desk.Secret &&
+                book.Desk.ById(request.From) != null) ConfirmEdges(request.From, merged);
         }
     }
 
@@ -137,7 +163,9 @@ internal sealed partial class SetupController
             var reply = await ReplyFrom(channel, deadline.Token);
             if (reply.Status == "edges1" && reply.Edges?.Acceptable() == true)
             {
-                ReceiveEdges(state, peer.Device, state.Desk.Generation, reply.Edges);
+                var saved = ReceiveEdges(state, peer.Device, state.Desk.Generation, reply.Edges);
+                if (saved != null && reply.Edges != outgoing)
+                    await Send(channel, new("edgesSaved"), deadline.Token);
                 return;
             }
         }

@@ -141,11 +141,28 @@ public sealed class ClipboardPlainTextTests
         Assert.AreNotEqual(current, stale);
         string text = new('x', 1_048_576);
         using var process = Process.GetCurrentProcess();
-        Assert.IsFalse(SharedClipboard.TryWritePlain(owner, text, stale, out _));
+        void RejectStaleWrite()
+        {
+            // Windows may hold the clipboard briefly. Still require all
+            // 96 rejections against the same unchanged selection.
+            for (int retry = 0; ; retry++)
+            {
+                try
+                {
+                    Assert.IsFalse(SharedClipboard.TryWritePlain(owner, text, stale, out _));
+                    return;
+                }
+                catch (ExternalException e) when (e.Message == "Clipboard is busy." &&
+                    retry < 8 && SharedClipboard.GetClipboardSequenceNumber() == current)
+                {
+                    System.Threading.Thread.Sleep(12);
+                }
+            }
+        }
+        RejectStaleWrite();
         long start = process.PrivateMemorySize64;
         // A leaked HGLOBAL per rejection would retain over 192 MiB.
-        for (int i = 0; i < 96; ++i)
-            Assert.IsFalse(SharedClipboard.TryWritePlain(owner, text, stale, out _));
+        for (int i = 0; i < 96; ++i) RejectStaleWrite();
         process.Refresh();
         Assert.IsTrue(process.PrivateMemorySize64 - start < 96L * 1024 * 1024);
         Assert.AreEqual("Keep this selection", WindowsClipboard.GetText());

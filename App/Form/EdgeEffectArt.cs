@@ -63,7 +63,11 @@ internal static class EdgeEffectArt
         var state = g.Save();
         try
         {
-            g.TranslateTransform(anchor.X, anchor.Y);
+            // The pointer names a pixel. DrawImage's half-pixel sampling
+            // maps pixel centers to the source centers, even when scaling
+            // the same 80px mask by different amounts for each layer.
+            g.PixelOffsetMode = PixelOffsetMode.Half;
+            g.TranslateTransform(anchor.X + .5f, anchor.Y + .5f);
             switch (side)
             {
                 case "Left": break;
@@ -88,7 +92,7 @@ internal static class EdgeEffectArt
             var tint = look.Color;
 
             // Scale and color a single-channel mask directly in the target
-            // graphics context. Keep subpixel positions as the shapes grow.
+            // graphics context. Center every stamp on the same pixel.
             var mask = stamp ?? (feather ??= MakeFeather(80));
             using var attributes = new ImageAttributes();
             var matrix = new ColorMatrix();
@@ -97,6 +101,11 @@ internal static class EdgeEffectArt
             {
                 float rx = w * width, ry = h * height;
                 if (rx < .5f || ry < .5f || strength <= 0) return;
+                // Odd spans produce integer image bounds on both sides of
+                // the shared center. Rounding each endpoint independently
+                // can otherwise shift the shadow relative to the highlight.
+                rx = MathF.Floor(rx) + .5f;
+                ry = MathF.Floor(ry) + .5f;
                 matrix.Matrix00 = color.R / 255f;
                 matrix.Matrix11 = color.G / 255f;
                 matrix.Matrix22 = color.B / 255f;

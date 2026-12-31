@@ -95,12 +95,13 @@ public sealed class EdgeEffectArtTests
         // Check the actual rendered pixels on matching jade and lime. The red
         // channel catches white highlights and green reveals shadows.
         // Measuring them separately prevents opposite offsets cancelling.
+        foreach (int length in new[] { 244, 245, 246 })
         foreach (var color in new[] { EdgeLook.Default.Color, Lime })
         foreach (var side in Sides)
         foreach (var phase in new[] { 0f, .25f, .5f, .75f })
         foreach (var pressure in new[] { 0f, .56f, 1f })
         {
-            var look = EdgeLook.Default with { Enabled = true, Color = color };
+            var look = EdgeLook.Default with { Enabled = true, Color = color, Length = length };
             using var image = Frame(look, side, pressure, phase: phase);
             var pixels = Pixels(image);
             bool vertical = side is "Left" or "Right";
@@ -126,7 +127,7 @@ public sealed class EdgeEffectArtTests
             }
             void Check(string layer, long amount, long moment)
             {
-                string sample = $"{color} {layer} on {side}, pressure {pressure}, phase {phase}";
+                string sample = $"{color} {layer} on {side}, length {length}, pressure {pressure}, phase {phase}";
                 Assert.IsTrue(amount > 0, $"Missing {sample}");
                 // GDI+ samples at pixel centers and may round the bounds of a stamp.
                 Assert.AreEqual(0d, moment / (double)amount, 1.5d, sample);

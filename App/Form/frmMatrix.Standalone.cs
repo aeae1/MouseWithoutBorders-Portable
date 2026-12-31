@@ -75,7 +75,11 @@ internal partial class FrmMatrix
                     tabPageMain.Text = "Setup";
                     tabs.Padding = new Point(1, 3);
                     gap = 4;
-                    width = text.Width + gap * 2;
+                    // Recheck the actual space after compacting the tab strip.
+                    // Keep the full label and give the gap priority over padding.
+                    int available = ClientSize.Width - tabs.GetTabRect(tabs.TabCount - 1).Right - gap * 2;
+                    width = Math.Clamp(available, text.Width + 4, text.Width + gap * 2);
+                    if (NeededWidth() > ClientSize.Width) gap = 2;
                 }
                 int height = Math.Max(text.Height + 4, tabs.DisplayRectangle.Top - 2);
                 transfers.SetBounds(ClientSize.Width - gap - width, 0, width, height);

@@ -153,17 +153,25 @@ public sealed class ScreenEdgeSyncTests
 
         const int finalId = rounds * 4 + 3;
         const int level = 1 + finalId % 3, color = firstColor + finalId;
-        await pcs.Until(() => members.All(i => pcs[i].Edges.Level == level && pcs[i].Edges.Rgb == color)
+        // Waiting only for the values is insufficient. A slow handshake
+        // or a queued pass can still be finishing from the burst above.
+        await pcs.Until(() => members.All(i => pcs[i].Edges.Level == level && pcs[i].Edges.Rgb == color &&
+                !pcs[i].EdgeExchangePending)
             && Environment.TickCount64 - Interlocked.Read(ref lastDial) >= 1200);
         Check(pcs, level, true, color, members);
         int settled = Volatile.Read(ref dials);
-        Assert.IsTrue(settled > 0);
+        Assert.IsTrue(settled is > 0 and <= 48, $"Unexpected dial count for the burst: {settled}");
         // Simulate many successive maintenance ticks. A received update
         // must never acquire a fresh timestamp or trigger a reply loop.
         for (int pass = 0; pass < 32; pass++)
             await Task.WhenAll(members.Select(i => pcs[i].SyncEdgesAsync(force: false))).WaitAsync(pcs.Token);
         await Task.Delay(600, pcs.Token);
-        Assert.AreEqual(settled, Volatile.Read(ref dials), "A settled group kept dialing peers.");
+        int extra = Volatile.Read(ref dials) - settled;
+        if (Environment.GetEnvironmentVariable("RUNNER_TEMP") is string dir &&
+            Environment.GetEnvironmentVariable("MWB_SETTINGS_PREVIEWS") != null)
+            File.WriteAllText(Path.Combine(dir, "mwb-settings-stage-edge-sync.txt"),
+                $"4 PCs, 84 edits, {settled} connections through convergence, {extra} additional connections over 32 maintenance passes.");
+        Assert.AreEqual(0, extra, "A settled group kept dialing peers.");
         Check(pcs, level, true, color, members);
     }
 

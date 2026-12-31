@@ -142,8 +142,7 @@ internal sealed partial class SetupController
             switch (request.Op)
             {
                 case "edges1":
-                    var merged = ReceiveEdges(original, sender.Device, request.Change, request.Edges);
-                    if (merged != null) await Send(channel, new("edges1", Edges: merged), ct);
+                    await AnswerEdgesAsync(channel, original, request, ct);
                     return;
                 case "status":
                     var desk = book.Desk;

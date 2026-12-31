@@ -79,6 +79,8 @@ public sealed class EdgeSurfaceTests
         Cycle(false);
         Cycle(true);
         var before = Counts();
+        Assert.IsTrue(before.Gdi > 0 && before.User > 0, "Windows GUI resource counters are unavailable.");
+        var counts = new List<string>();
         foreach (bool resize in new[] { false, true })
         {
             for (int i = 0; i < 24; i++) Cycle(resize);
@@ -86,8 +88,12 @@ public sealed class EdgeSurfaceTests
             string summary = $"480 frames across 24 overlay lifetimes (resize={resize}), " +
                 $"GDI {before.Gdi} -> {after.Gdi}, USER {before.User} -> {after.User}.";
             Console.WriteLine(summary);
+            counts.Add(summary);
             Assert.IsTrue(after.Gdi <= before.Gdi + 6 && after.User <= before.User + 4, summary);
         }
+        if (Environment.GetEnvironmentVariable("RUNNER_TEMP") is string dir &&
+            Environment.GetEnvironmentVariable("MWB_SETTINGS_PREVIEWS") != null)
+            File.WriteAllLines(Path.Combine(dir, "mwb-settings-stage-edge-handles.txt"), counts);
     }
 
     [STATestMethod]
