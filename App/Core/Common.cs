@@ -559,36 +559,20 @@ internal static class Common
         lastRealInputEventCount = Event.RealInputEventCount;
     }
 
-    internal static void HumanBeingDetected()
+    internal static void HumanBeingDetected() =>
+        HumanBeingDetected(WinAPI.IsMyDesktopActive, InputSimulation.MoveMouseRelative);
+
+    internal static void HumanBeingDetected(Func<bool> activeDesktop, Action<int, int> move)
     {
-        if (lastInputEventCount == Event.InputEventCount)
+        if (lastInputEventCount == Event.InputEventCount &&
+            !RunOnLogonDesktop && !RunOnScrSaverDesktop && activeDesktop())
         {
-            if (!Common.RunOnLogonDesktop && !Common.RunOnScrSaverDesktop && WinAPI.IsMyDesktopActive())
-            {
-                PokeMyself();
-            }
+            // This runs on the receiver. One tagged input refreshes idle time
+            // without moving the pointer or sleeping between queued packets.
+            move(0, 0);
         }
 
         lastInputEventCount = Event.InputEventCount;
-    }
-
-    private static void PokeMyself()
-    {
-        int x, y = 0;
-
-        for (int i = 0; i < 10; i++)
-        {
-            x = Encryption.Ran.Next(-9, 10);
-            InputSimulation.MoveMouseRelative(x, y);
-            Thread.Sleep(50);
-            InputSimulation.MoveMouseRelative(-x, -y);
-            Thread.Sleep(50);
-
-            if (lastInputEventCount != Event.InputEventCount)
-            {
-                break;
-            }
-        }
     }
 
     internal static void InitLastInputEventCount()

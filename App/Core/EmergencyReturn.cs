@@ -36,12 +36,12 @@ internal static class EmergencyReturn
         // Change the hook's destination first. No DNS, UI invoke, socket or
         // machine-pool lookup is needed to regain local input.
         Interlocked.Exchange(ref allowSwitchAfter, Environment.TickCount64 + 1200);
-        MachineStuff.NewDesMachineID = MachineStuff.desMachineID = local;
-        MachineStuff.DesMachineName = Common.MachineName;
         var screen = MachineStuff.PrimaryScreenBounds;
-        MachineStuff.SwitchLocation.X = Event.XY_BY_PIXEL + (screen.Left + screen.Right) / 2;
-        MachineStuff.SwitchLocation.Y = Event.XY_BY_PIXEL + (screen.Top + screen.Bottom) / 2;
-        MachineStuff.SwitchLocation.ResetCount();
+        MachineStuff.SwitchLocation.Publish(local, new System.Drawing.Point(
+            Event.XY_BY_PIXEL + (screen.Left + screen.Right) / 2,
+            Event.XY_BY_PIXEL + (screen.Top + screen.Bottom) / 2));
+        MachineStuff.desMachineID = local;
+        MachineStuff.DesMachineName = Common.MachineName;
         Common.EvSwitch.Set();
         try
         {

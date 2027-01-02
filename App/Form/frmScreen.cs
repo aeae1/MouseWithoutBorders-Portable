@@ -134,7 +134,7 @@ namespace MouseWithoutBorders
             Close();
         }
 
-        internal void Quit(bool cleanup, bool isFormClosing, Action afterPreflight = null)
+        internal void Quit(bool cleanup, bool isFormClosing, Action afterPreflight = null, bool trayExit = false)
         {
             Tag = "Quitting...";
 
@@ -148,6 +148,19 @@ namespace MouseWithoutBorders
                 });
                 if (!flush.Wait(TimeSpan.FromSeconds(2)))
                     throw new TimeoutException("Saving preferences took too long.");
+            }
+            catch (Exception ex) when (PortableSettingsStore.CanOfferUnsavedExit(ex, trayExit) && !isFormClosing && afterPreflight == null)
+            {
+                Logger.Log("Final preferences save failed: " + ex.Message);
+                if (TransferDialogs.Ask("MWB couldn’t save your preferences because the settings are invalid. " +
+                    "Recent changes may be lost. Exit without saving them?", MessageBoxIcon.Warning,
+                    MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                {
+                    Tag = null;
+                    return;
+                }
+                // Keep the damaged file and its backup. Transfer shutdown and
+                // recovery checks below still have to succeed.
             }
             catch (Exception ex)
             {
@@ -218,7 +231,7 @@ namespace MouseWithoutBorders
         {
             PowerToysTelemetry.Log.WriteEvent(new MouseWithoutBorders.Telemetry.MouseWithoutBordersOldUIQuitEvent());
 
-            Quit(true, false);
+            Quit(true, false, trayExit: true);
         }
 
         internal void MenuOnClick(object sender, EventArgs e)
@@ -357,6 +370,8 @@ namespace MouseWithoutBorders
         private bool busy;
         private bool shownSetupFormOneTime;
         private bool myDesktopNotActive;
+        private long nextUserCheck;
+        private readonly ReconnectSchedule reconnect = new();
 
         private void HelperTimer_Tick(object sender, EventArgs e)
         {
@@ -377,6 +392,8 @@ namespace MouseWithoutBorders
                 if (!WinAPI.IsMyDesktopActive() || Common.CurrentProcess.SessionId != NativeMethods.WTSGetActiveConsoleSessionId())
                 {
                     myDesktopNotActive = true;
+                    nextUserCheck = 0;
+                    reconnect.Cancel(ref InitAndCleanup.PleaseReopenSocket);
 
                     SocketStuff sk = Common.Sk;
 
@@ -413,12 +430,12 @@ namespace MouseWithoutBorders
                     {
                         if (!Common.SecondOpenSocketTry)
                         {
+                            if (Environment.TickCount64 < nextUserCheck) return;
                             if (!Common.RunOnLogonDesktop && !Common.RunOnScrSaverDesktop && !Helper.GetUserName())
                             {
                                 // While Windows 8 is hybrid-shutting down, user name would be empty (as returned from the .Net API), we should not do anything in this case.
                                 Logger.LogDebug("No active user.");
-                                Thread.Sleep(1000);
-                                busy = false;
+                                nextUserCheck = Environment.TickCount64 + 1000;
                                 return;
                             }
 
@@ -478,41 +495,21 @@ namespace MouseWithoutBorders
 
                     if ((count % 2) == 0)
                     {
-                        if (InitAndCleanup.PleaseReopenSocket == 10 || (InitAndCleanup.PleaseReopenSocket > 0 && count > 0 && count % 300 == 0))
+                        switch (reconnect.Poll(ref InitAndCleanup.PleaseReopenSocket, Common.Sk, Environment.TickCount64,
+                            count > 0 && count % 300 == 0, Common.AtLeastOneSocketEstablished))
                         {
-                            if (!Common.AtLeastOneSocketEstablished() || InitAndCleanup.PleaseReopenSocket == 10)
-                            {
-                                Thread.Sleep(1000);
-                                if (InitAndCleanup.PleaseReopenSocket > 0)
-                                {
-                                    InitAndCleanup.PleaseReopenSocket--;
-                                }
-
-                                // Double check.
-                                if (!Common.AtLeastOneSocketEstablished())
-                                {
-                                    Common.GetMachineName();
-                                    Logger.LogDebug("Common.pleaseReopenSocket: " + InitAndCleanup.PleaseReopenSocket.ToString(CultureInfo.InvariantCulture));
-                                    Common.ReopenSockets(false);
-                                    MachineStuff.NewDesMachineID = Common.DesMachineID = Common.MachineID;
-                                }
-                            }
-                            else
-                            {
-                                InitAndCleanup.PleaseReopenSocket = 0;
-                            }
-                        }
-
-                        if (InitAndCleanup.PleaseReopenSocket == InitAndCleanup.REOPEN_WHEN_HOTKEY)
-                        {
-                            InitAndCleanup.PleaseReopenSocket = 0;
-                            Common.ReopenSockets(true);
-                        }
-                        else if (InitAndCleanup.PleaseReopenSocket == InitAndCleanup.REOPEN_WHEN_WSAECONNRESET)
-                        {
-                            InitAndCleanup.PleaseReopenSocket = 0;
-                            Thread.Sleep(1000);
-                            MachineStuff.UpdateClientSockets("REOPEN_WHEN_WSAECONNRESET");
+                            case ReconnectSchedule.Work.Reopen:
+                                Common.GetMachineName();
+                                Logger.LogDebug("Common.pleaseReopenSocket: " + InitAndCleanup.PleaseReopenSocket.ToString(CultureInfo.InvariantCulture));
+                                Common.ReopenSockets(false);
+                                MachineStuff.NewDesMachineID = Common.DesMachineID = Common.MachineID;
+                                break;
+                            case ReconnectSchedule.Work.Hotkey:
+                                Common.ReopenSockets(true);
+                                break;
+                            case ReconnectSchedule.Work.RefreshClients:
+                                MachineStuff.UpdateClientSockets("REOPEN_WHEN_WSAECONNRESET");
+                                break;
                         }
 
                         if (Common.RunOnLogonDesktop)
@@ -865,8 +862,11 @@ namespace MouseWithoutBorders
                     break;
 
                 case NativeMethods.WM_HIDE_DD_HELPER:
+                    int press = m.LParam.ToInt32();
+                    if (press != 0 && press != RemoteDrag.Press) break;
                     Helper.MainForm3Pixels();
                     Common.MMSleep(0.2);
+                    if (press != 0 && press != RemoteDrag.Press) break;
                     if (m.WParam.ToInt32() == 1)
                     {
                         InputSimulation.MouseUp(); // A file is being dragged
@@ -874,7 +874,7 @@ namespace MouseWithoutBorders
 
                     IntPtr h = Helper.HelperWindow;
 
-                    if (h.ToInt32() > 0)
+                    if (h != IntPtr.Zero && Core.DragDrop.RemoteTicket(h) == 0)
                     {
                         Logger.LogDebug("Hide Mouse Without Borders Helper.");
 
@@ -889,7 +889,7 @@ namespace MouseWithoutBorders
 
                 case NativeMethods.WM_CHECK_EXPLORER_DRAG_DROP:
                     Logger.LogDebug("Got WM_CHECK_EXPLORER_DRAG_DROP!");
-                    Core.DragDrop.DragDropStep04();
+                    Core.DragDrop.DragDropStep04(m.WParam.ToInt32());
                     break;
 
                 case NativeMethods.WM_QUIT:

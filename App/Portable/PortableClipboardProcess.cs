@@ -4,6 +4,7 @@
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text;
 using MouseWithoutBorders.Class;
 
 namespace MouseWithoutBorders.Core;
@@ -18,12 +19,51 @@ internal static class PortableClipboardProcess
     private static long started;
     private static int failures;
 
-    internal static ProcessStartInfo StartInfo(string executable) =>
-        new(executable, PortableApplication.ClipboardHelperArgument)
+    internal const string ParentVariable = "MWB_CLIPBOARD_PARENT";
+
+    internal static ProcessStartInfo StartInfo(string executable)
+    {
+        using var parent = Process.GetCurrentProcess();
+        var info = new ProcessStartInfo(executable, PortableApplication.ClipboardHelperArgument)
         {
             UseShellExecute = false,
             WindowStyle = ProcessWindowStyle.Hidden,
         };
+        info.Environment[ParentVariable] = Identity(parent);
+        return info;
+    }
+
+    internal static string Identity(Process process) =>
+        FormattableString.Invariant($"{process.Id}:{process.StartTime.ToUniversalTime().Ticks}");
+
+    // Only the helper watches its launcher. A crash can otherwise leave an idle
+    // clipboard listener behind until its next RPC. Never signal or stop a PID.
+    internal static Process WatchParent(string identity, Action onExit)
+    {
+        if (identity?.Split(':') is not [var pid, _] || !int.TryParse(pid, out int id)
+            || id <= 0 || id == Environment.ProcessId) return null;
+
+        Process parent = null;
+        try
+        {
+            parent = Process.GetProcessById(id);
+            // Hold the process handle and check creation time in case the
+            // launcher exited and Windows reused its PID during startup.
+            parent.EnableRaisingEvents = true;
+            if (!parent.HasExited && Identity(parent) == identity)
+            {
+                parent.Exited += (_, _) => onExit();
+                if (!parent.HasExited) return parent;
+            }
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            // The launcher may already be gone by the time the helper starts.
+        }
+
+        parent?.Dispose();
+        return null;
+    }
 
     internal static int RetrySeconds(int attempts) => 1 << Math.Clamp(attempts - 1, 0, 5);
 
@@ -67,17 +107,34 @@ internal static class PortableClipboardProcess
 
     internal static IntPtr Window
     {
-        get
+        get { lock (Sync) return FindWindowForChild(child); }
+    }
+
+    private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr parameter);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr parameter);
+
+    internal static IntPtr FindWindowForChild(Process process)
+    {
+        if (process == null || process.HasExited) return IntPtr.Zero;
+        int id = process.Id;
+        IntPtr found = IntPtr.Zero;
+        // Another copy or an old helper can have the same title. Check ownership
+        // before reading any captions, including hidden top-level windows.
+        const string expected = Helper.HELPER_FORM_TEXT;
+        var title = new StringBuilder(expected.Length + 2);
+        EnumWindows((hwnd, parameter) =>
         {
-            lock (Sync)
-            {
-                if (child == null || child.HasExited) return IntPtr.Zero;
-                IntPtr hwnd = (IntPtr)NativeMethods.FindWindow(null, Helper.HELPER_FORM_TEXT);
-                if (hwnd == IntPtr.Zero) return IntPtr.Zero;
-                _ = NativeMethods.GetWindowThreadProcessId(hwnd, out uint owner);
-                return owner == child.Id && !child.HasExited ? hwnd : IntPtr.Zero;
-            }
-        }
+            if (NativeMethods.GetWindowThreadProcessId(hwnd, out uint owner) == 0 || owner != id) return true;
+            if (NativeMethods.GetWindowText(hwnd, title, title.Capacity) != expected.Length
+                || title.ToString() != expected) return true;
+            found = hwnd;
+            return false;
+        }, IntPtr.Zero);
+
+        return found != IntPtr.Zero && NativeMethods.GetWindowThreadProcessId(found, out uint current) != 0
+            && current == id && !process.HasExited ? found : IntPtr.Zero;
     }
 
     [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", ExactSpelling = true)]

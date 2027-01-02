@@ -873,24 +873,25 @@ namespace MouseWithoutBorders.Class
         internal void RetryLostPeers()
         {
             if (InvalidKeyFound || !ReferenceEquals(Common.Sk, this)) return;
-            foreach (string name in Hub.Retries.Due(Environment.TickCount64))
-            {
-                if (!StillMissing(name))
-                {
-                    Hub.Retries.Forget(name);
-                    continue;
-                }
-
-                lock (TcpSocketsLock)
-                {
-                    // A prior DNS lookup, connect, or handshake can outlive a retry interval.
-                    if (TcpSockets == null || TcpSockets.Any(s => s.IsClient &&
-                        string.Equals(s.MachineName, name, StringComparison.OrdinalIgnoreCase) &&
-                        (s.Status == SocketStatus.Connected || (s.Status is SocketStatus.Resolving or SocketStatus.Connecting or SocketStatus.Handshaking
-                            && Common.GetTick() - s.BirthTime < CONNECT_TIMEOUT)))) continue;
-                }
-
+            foreach (string name in Hub.Retries.Due(Environment.TickCount64, CanStartRetry))
                 StartNewTcpClient(name, recovering: true);
+        }
+
+        private bool CanStartRetry(string name)
+        {
+            if (!StillMissing(name))
+            {
+                Hub.Retries.Forget(name);
+                return false;
+            }
+
+            lock (TcpSocketsLock)
+            {
+                // A prior DNS lookup, connect, or handshake can outlive a retry interval.
+                return TcpSockets != null && !TcpSockets.Any(s => s.IsClient &&
+                    string.Equals(s.MachineName, name, StringComparison.OrdinalIgnoreCase) &&
+                    (s.Status == SocketStatus.Connected || (s.Status is SocketStatus.Resolving or SocketStatus.Connecting or SocketStatus.Handshaking
+                        && Common.GetTick() - s.BirthTime < CONNECT_TIMEOUT)));
             }
         }
 

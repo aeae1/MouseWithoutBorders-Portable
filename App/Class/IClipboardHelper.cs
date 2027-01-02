@@ -138,9 +138,7 @@ namespace MouseWithoutBorders
     {
         void SendLog(string log);
 
-        void SendDragFile(string fileName);
-
-        void SendDragFiles(string[] fileNames);
+        void CaptureLocalDrag(int press, string[] paths);
         void CaptureRemoteDrag(int ticket, string[] paths);
 
         Task<ClipboardCaptureStart> StartCapture(uint sequence);
@@ -187,16 +185,7 @@ namespace MouseWithoutBorders
 
         public void CaptureRemoteDrag(int ticket, string[] paths) => DragDrop.RemoteFiles(ticket, paths);
 
-        public void SendDragFiles(string[] fileNames)
-        {
-            if (LocalSelection.Valid(fileNames)) DragDrop.DragDropFiles(fileNames);
-            else DragDrop.RejectSelection(LocalSelection.RejectionReason(fileNames));
-        }
-
-        public void SendDragFile(string fileName)
-        {
-            SendDragFiles(new[] { fileName });
-        }
+        public void CaptureLocalDrag(int press, string[] paths) => DragDrop.DragDropFiles(press, paths);
 
         public Task<ClipboardCaptureStart> StartCapture(uint sequence) =>
             Task.FromResult(Clipboard.StartCapture(sequence, ClipboardRun.SplitCapture));

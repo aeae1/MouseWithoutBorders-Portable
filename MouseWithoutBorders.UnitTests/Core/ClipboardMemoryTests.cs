@@ -232,11 +232,16 @@ public sealed class ClipboardMemoryTests
     {
         internal readonly TaskCompletionSource<string> Text = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal readonly TaskCompletionSource<byte[]> Data = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource<string[]> LocalPaths = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal readonly TaskCompletionSource<string[]> Paths = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public void PublishCopy(ByteArrayOrString data, uint sequence)
         {
             if (sequence == 100 && data.IsString) Text.TrySetResult(data.GetString());
             if (sequence == 101 && data.IsByteArray) Data.TrySetResult(data.GetByteArray());
+        }
+        public void CaptureLocalDrag(int press, string[] paths)
+        {
+            if (press == 103) LocalPaths.TrySetResult(paths);
         }
         public void CaptureRemoteDrag(int ticket, string[] paths)
         {
@@ -267,9 +272,11 @@ public sealed class ClipboardMemoryTests
         proxy.PublishCopy(text, 100);
         proxy.PublishCopy(bytes, 101);
         proxy.CaptureRemoteDrag(102, paths);
-        await Task.WhenAll(receiver.Text.Task, receiver.Data.Task, receiver.Paths.Task).WaitAsync(TimeSpan.FromSeconds(15));
+        proxy.CaptureLocalDrag(103, paths);
+        await Task.WhenAll(receiver.Text.Task, receiver.Data.Task, receiver.Paths.Task, receiver.LocalPaths.Task).WaitAsync(TimeSpan.FromSeconds(15));
         Assert.AreEqual(text, await receiver.Text.Task);
         Assert.IsTrue(bytes.AsSpan().SequenceEqual(receiver.Data.Task.Result));
         CollectionAssert.AreEqual(paths, await receiver.Paths.Task);
+        CollectionAssert.AreEqual(paths, await receiver.LocalPaths.Task);
     }
 }

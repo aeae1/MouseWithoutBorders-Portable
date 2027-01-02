@@ -168,6 +168,7 @@ public sealed class ReturnDragTests
             reply.Machine1 = reply.Machine4 = ID.NONE;
             Assert.IsFalse(Drag.TryBeginDrop(reply, now, out _, out _));
             reply.Machine2 = (ID)76;
+            Drag.BeginPeerVisit(new DATA { Src = peer });
             Assert.IsTrue(Drag.TryBeginDrop(reply, now, out _, out _));
             Assert.IsTrue(Drag.TryReleaseDrop(Target, now, true, out var source, out int offer));
             Assert.AreEqual(peer, source);
@@ -228,6 +229,7 @@ public sealed class ReturnDragTests
         Assert.IsFalse(Drag.TryBeginDrop(answer, now, out _, out _));
         Assert.IsFalse(Drag.IsDropping);
         Drag.CancelPendingReturn();
+        Drag.BeginPeerVisit(new DATA { Src = peer });
         Assert.IsTrue(Drag.TryBeginDrop(answer, now, out _, out _));
         Assert.IsTrue(Drag.TryReleaseDrop(Target, now, true, out _, out _));
         var third = new DATA { Type = PackageType.ExplorerDragDrop, Src = (ID)65, Des = peer };

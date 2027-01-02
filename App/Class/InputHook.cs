@@ -259,7 +259,8 @@ namespace MouseWithoutBorders.Class
                     Event.RealInputEventCount++;
                     if (wParam == WM.WM_MOUSEMOVE) DragTiming.Active?.Hook();
 
-                    if (MachineStuff.NewDesMachineID == Common.MachineID || MachineStuff.NewDesMachineID == ID.ALL)
+                    var request = MachineStuff.SwitchLocation.Current;
+                    if (request.Destination == Common.MachineID || request.Destination == ID.ALL)
                     {
                         local = true;
                         if (Common.MainFormVisible && !DragDrop.IsDropping)
@@ -295,20 +296,19 @@ namespace MouseWithoutBorders.Class
                         }
                         else
                         {
-                            if (MachineStuff.SwitchLocation.Count > 0 && MachineStuff.NewDesMachineID != Common.MachineID && MachineStuff.NewDesMachineID != ID.ALL)
+                            if (MachineStuff.SwitchLocation.TryTake(request, MachineStuff.desMachineID, out var position))
                             {
                                 firstRemoteEvent = true;
-                                MachineStuff.SwitchLocation.Count--;
 
-                                if (MachineStuff.SwitchLocation.X > Event.XY_BY_PIXEL - 100000 || MachineStuff.SwitchLocation.Y > Event.XY_BY_PIXEL - 100000)
+                                if (position.X > Event.XY_BY_PIXEL - 100000 || position.Y > Event.XY_BY_PIXEL - 100000)
                                 {
-                                    hookCallbackMouseData.X = MachineStuff.SwitchLocation.X - Event.XY_BY_PIXEL;
-                                    hookCallbackMouseData.Y = MachineStuff.SwitchLocation.Y - Event.XY_BY_PIXEL;
+                                    hookCallbackMouseData.X = position.X - Event.XY_BY_PIXEL;
+                                    hookCallbackMouseData.Y = position.Y - Event.XY_BY_PIXEL;
                                 }
                                 else
                                 {
-                                    hookCallbackMouseData.X = (MachineStuff.SwitchLocation.X * Common.ScreenWidth / 65535) + MachineStuff.PrimaryScreenBounds.Left;
-                                    hookCallbackMouseData.Y = (MachineStuff.SwitchLocation.Y * Common.ScreenHeight / 65535) + MachineStuff.PrimaryScreenBounds.Top;
+                                    hookCallbackMouseData.X = (position.X * Common.ScreenWidth / 65535) + MachineStuff.PrimaryScreenBounds.Left;
+                                    hookCallbackMouseData.Y = (position.Y * Common.ScreenHeight / 65535) + MachineStuff.PrimaryScreenBounds.Top;
                                 }
 
                                 Common.HideMouseCursor(false);

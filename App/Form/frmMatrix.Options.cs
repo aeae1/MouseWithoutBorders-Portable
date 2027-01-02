@@ -286,7 +286,7 @@ internal partial class FrmMatrix
         var divider = page.Add(new Panel { Name = "backgroundDivider", BackColor = SystemColors.ControlLight });
         var background = page.Caption("Background activity", true);
         var saver = page.Check(checkBoxBlockScreenSaver, "Prevent screen savers on other PCs", true,
-            "Keep screen savers from starting on other PCs while you’re active here. MWB may move an idle pointer slightly.");
+            "Keep screen savers from starting on other PCs while you’re active here.");
         backgroundNotifications = Preference(page, "backgroundNotifications", "Show background notifications", false,
             "Show occasional Windows notifications for connections, clipboard activity and shortcuts. You can always check connection history on the Network tab.",
             () => Setting.Values.ShowClipNetStatus, value => Setting.Values.SetBackgroundNotifications(value));

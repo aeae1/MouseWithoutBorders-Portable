@@ -31,10 +31,8 @@ namespace MouseWithoutBorders.Core;
  *                           doing drag/drop
  * DragDropStep03: MachineX: Got explorerDragDrop, send WM_CHECK_EXPLORER_DRAG_DROP to its mainForm
  * DragDropStep04: MachineX: Show Mouse Without Borders Helper form at mouse cursor to get DragEnter event.
- * DragDropStepXX: MachineX: Mouse Without Borders Helper: Called by DragEnter, check if dragging a single file,
- *                           remember the file (set as its window caption)
- * DragDropStep05: MachineX: Get the file name from Mouse Without Borders Helper, hide Mouse Without Borders Helper window
- * DragDropStep06: MachineX: Broadcast a message saying that it has some drag file.
+ * DragDropFiles: MachineX: Validate the helper selection against the original press,
+ *                          advertise it while held, then finish the native drag.
  * DragDropStep08: MachineY: Got ClipboardDragDrop, isDropping set, get the MachineX name from the package.
  * DragDropStep09: MachineY: Since isDropping is true, show up the drop form (looks like an icon).
  * DragDropStep10: MachineY: MouseUp, set isDropping to false, hide the drop "icon" and get data.
@@ -60,52 +58,51 @@ internal static partial class DragDrop
         set => DragDrop.isDragging = value;
     }
 
+    private static bool FileDragEnabled => Clipboard.CanReceive && Setting.Values.TransferFile;
+    private static bool CanOfferFiles => Clipboard.CanShare && Setting.Values.TransferFile;
+
     internal static void DragDropStep01(int wParam)
     {
-        if (wParam is not WM.WM_LBUTTONDOWN and not WM.WM_LBUTTONUP) return;
-        if (!Setting.Values.TransferFile)
+        if (wParam == WM.WM_LBUTTONUP)
         {
-            return;
+            // A setting can change between the press and the release.
+            lock (cancelSync) MouseDown = false;
         }
-
-        if (wParam == WM.WM_LBUTTONDOWN)
+        else if (wParam == WM.WM_LBUTTONDOWN)
         {
-            MouseDown = true;
-            DragMachine = MachineStuff.desMachineID;
-            MachineStuff.dropMachineID = ID.NONE;
-            Logger.LogDebug("DragDropStep01: MouseDown");
+            bool enabled = FileDragEnabled;
+            lock (cancelSync)
+            {
+                DragMachine = enabled ? MachineStuff.desMachineID : ID.NONE;
+                MachineStuff.dropMachineID = ID.NONE;
+                MouseDown = enabled;
+            }
         }
-        else if (wParam == WM.WM_LBUTTONUP)
-        {
-            MouseDown = false;
-            Logger.LogDebug("DragDropStep01: MouseUp");
-        }
-
     }
 
-    internal static void DragDropStep02()
+    private static void QueueLocalProbe(int press)
     {
+        Common.DoSomethingInUIThread(() =>
+        {
+            _ = NativeMethods.PostMessage(Common.MainForm.Handle, NativeMethods.WM_CHECK_EXPLORER_DRAG_DROP, (IntPtr)press, IntPtr.Zero);
+        });
+    }
+
+    internal static bool CanProbeLocal => MouseDown && CanOfferFiles;
+
+    internal static void DragDropStep02(DATA visit)
+    {
+        if (!MouseDown || !FileDragEnabled) return;
         if (MachineStuff.desMachineID == Common.MachineID)
         {
-            Logger.LogDebug("DragDropStep02: SendCheckExplorerDragDrop sent to myself");
-            Common.DoSomethingInUIThread(() =>
-            {
-                _ = NativeMethods.PostMessage(Common.MainForm.Handle, NativeMethods.WM_CHECK_EXPLORER_DRAG_DROP, (IntPtr)0, (IntPtr)0);
-            });
+            if (CanProbeLocal) QueueLocalProbe(RemoteDrag.Press);
         }
-        else
-        {
-            SendCheckExplorerDragDrop();
-            Logger.LogDebug("DragDropStep02: SendCheckExplorerDragDrop sent");
-        }
+        else SendCheckExplorerDragDrop(visit);
     }
 
     internal static void DragDropStep03(DATA package)
     {
-        if (Common.RunOnLogonDesktop || Common.RunOnScrSaverDesktop)
-        {
-            return;
-        }
+        if (!CanOfferFiles) return;
 
         if (package.Des == Common.MachineID || package.Des == ID.ALL)
         {
@@ -114,10 +111,7 @@ internal static partial class DragDrop
             if (MouseDown || IsDropping)
             {
                 Logger.LogDebug("DragDropStep03: Mouse is down, check if dragging...sending WM_CHECK_EXPLORER_DRAG_DROP to myself...");
-                Common.DoSomethingInUIThread(() =>
-                {
-                    _ = NativeMethods.PostMessage(Common.MainForm.Handle, NativeMethods.WM_CHECK_EXPLORER_DRAG_DROP, (IntPtr)0, (IntPtr)0);
-                });
+                QueueLocalProbe(RemoteDrag.Press);
             }
         }
     }
@@ -125,8 +119,9 @@ internal static partial class DragDrop
     private static int dragDropStep05ExCalledByIpc;
     internal static long LastCaptureMs { get; private set; } = -1;
 
-    internal static void DragDropStep04()
+    internal static void DragDropStep04(int press)
     {
+        if (!CurrentLocalPress(press)) return;
         if (!IsDropping)
         {
             IntPtr h = Helper.HelperWindow;
@@ -134,7 +129,7 @@ internal static partial class DragDrop
             {
                 long probe = DragTiming.Now;
                 long captureStart = Environment.TickCount64;
-                ForgetRemoteTarget(h);
+                if (!SetLocalPress(h, press)) return;
                 _ = Interlocked.Exchange(ref dragDropStep05ExCalledByIpc, 0);
 
                 Common.MainForm.Hide();
@@ -147,7 +142,7 @@ internal static partial class DragDrop
 
                 for (int i = -10; i < 10; i++)
                 {
-                    if (dragDropStep05ExCalledByIpc > 0)
+                    if (Volatile.Read(ref dragDropStep05ExCalledByIpc) != 0 || press != RemoteDrag.Press || dragCancelledUntilPress)
                     {
                         Logger.LogDebug("DragDropStep04: DragDropStep05ExCalledByIpc.");
                         break;
@@ -210,91 +205,67 @@ internal static partial class DragDrop
         TransferCenter.ReportFailure(reason);
     }
 
-    internal static void DragDropFiles(string[] paths)
+    private static bool CurrentLocalPress(int press) =>
+        press != 0 && press == RemoteDrag.Press && !dragCancelledUntilPress && CanOfferFiles;
+
+    // Offer() can wait for the filesystem. Revalidate the press and destination
+    // after it returns, under the same lock as cancellation and a fresh press.
+    internal static bool TryStartLocalOffer(int press, int offer, string firstPath)
     {
+        if (!CanOfferFiles) return false;
+        lock (cancelSync)
+        {
+            ID target = MachineStuff.dropMachineID;
+            if (target == ID.NONE) target = MachineStuff.newDesMachineID;
+            if (press == 0 || press != RemoteDrag.Press || dragCancelledUntilPress || !MouseDown || IsDragging || IsDropping ||
+                target is ID.NONE or ID.ALL || target == Common.MachineID) return false;
+
+            MachineStuff.dropMachineID = target;
+            Clipboard.LastDragDropFile = firstPath;
+            offeredFiles = offer;
+            IsDragging = true;
+            MouseDown = false;
+            return true;
+        }
+    }
+
+    internal static void DragDropFiles(int press, string[] paths)
+    {
+        if (press == 0 || press != RemoteDrag.Press) return;
+        Interlocked.Exchange(ref dragDropStep05ExCalledByIpc, 1);
         try
         {
-            if (dragCancelledUntilPress) return;
-            int offer = QueuedFileTransfer.Offer(paths);
-            lock (cancelSync)
+            if (!CurrentLocalPress(press) || !MouseDown || IsDragging || IsDropping) return;
+            if (!LocalSelection.Valid(paths))
             {
-                if (dragCancelledUntilPress) { QueuedFileTransfer.RevokeOffer(offer); return; }
-                offeredFiles = offer;
+                RejectSelection(LocalSelection.RejectionReason(paths));
+                return;
             }
-            DragDropStep05Ex(paths[0]);
+
+            // Offer validates every file and folder before publishing the selection.
+            int offer = QueuedFileTransfer.Offer(paths);
+            if (!TryStartLocalOffer(press, offer, paths[0]))
+            {
+                QueuedFileTransfer.RevokeOffer(offer);
+                return;
+            }
+            SendClipboardBeatDragDrop();
+            SendDropBegin(press, offer);
         }
         catch (Exception error)
         {
+            if (!CurrentLocalPress(press)) return;
             Logger.Log(error);
             RejectSelection(TransferErrors.Describe(error));
         }
-    }
-
-    internal static void DragDropStep05Ex(string dragFileName)
-    {
-        if (dragCancelledUntilPress) return;
-        Logger.LogDebug("DragDropStep05 called.");
-
-        _ = Interlocked.Exchange(ref dragDropStep05ExCalledByIpc, 1);
-
-        if (Common.RunOnLogonDesktop || Common.RunOnScrSaverDesktop)
+        finally
         {
-            return;
+            // Finish the native Explorer drag even if the physical up arrived
+            // too early to transfer. A delayed cleanup cannot release a new press.
+            var form = Common.MainForm;
+            if (press == RemoteDrag.Press && form != null && form.IsHandleCreated)
+                _ = NativeMethods.PostMessage(form.Handle, NativeMethods.WM_HIDE_DD_HELPER, (IntPtr)1, (IntPtr)press);
         }
-
-        if (!IsDropping)
-        {
-            _ = Launch.ImpersonateLoggedOnUserAndDoSomething(() =>
-            {
-                if (!string.IsNullOrEmpty(dragFileName) && (File.Exists(dragFileName) || Directory.Exists(dragFileName)))
-                {
-                    Clipboard.LastDragDropFile = dragFileName;
-                    /*
-                     * possibleDropMachineID is used as desID sent in DragDropStep06();
-                     * */
-                    if (MachineStuff.dropMachineID == ID.NONE)
-                    {
-                        MachineStuff.dropMachineID = MachineStuff.newDesMachineID;
-                    }
-
-                    DragDropStep06();
-                    Logger.LogDebug("DragDropStep05: File dragging: " + dragFileName);
-                    _ = NativeMethods.PostMessage(Common.MainForm.Handle, NativeMethods.WM_HIDE_DD_HELPER, (IntPtr)1, (IntPtr)0);
-                }
-                else
-                {
-                    Logger.LogDebug("DragDropStep05: File not found: [" + dragFileName + "]");
-                    _ = NativeMethods.PostMessage(Common.MainForm.Handle, NativeMethods.WM_HIDE_DD_HELPER, (IntPtr)0, (IntPtr)0);
-                }
-
-                Logger.LogDebug("DragDropStep05: WM_HIDE_DDHelper sent");
-            });
-        }
-        else
-        {
-            Logger.LogDebug("DragDropStep05: IsDropping == true, change drop machine...");
-            lock (cancelSync)
-            {
-                RetirePreview("Switched");
-                IsDropping = false;
-            }
-            Common.MainFormVisible = true; // WM_HIDE_DRAG_DROP
-            SendDropBegin(); // To dropMachineID set in DragDropStep03
-        }
-
-        MouseDown = false;
-    }
-
-    private static void DragDropStep06()
-    {
-        lock (cancelSync)
-        {
-            if (dragCancelledUntilPress) return;
-            IsDragging = true;
-        }
-        Logger.LogDebug("DragDropStep06: SendClipboardBeatDragDrop");
-        SendClipboardBeatDragDrop();
-        SendDropBegin();
     }
 
     internal static void DragDropStep08(DATA package)
@@ -305,7 +276,7 @@ internal static partial class DragDrop
 
     internal static PreviewTicket DragDropStep08_2(DATA package, bool compact = false)
     {
-        if (package.Des != Common.MachineID || Common.RunOnLogonDesktop || Common.RunOnScrSaverDesktop) return null;
+        if (package.Des != Common.MachineID || !FileDragEnabled) return null;
         if (!TryBeginDrop(package, Environment.TickCount64, out int offer, out var released, compact, out var ticket)) return null;
         if (released.HasValue)
         {
@@ -356,8 +327,10 @@ internal static partial class DragDrop
         {
             SchedulePreview();
         }
-        else if (wParam == WM.WM_LBUTTONUP && (pendingReturn != null || IsDropping || IsDragging))
+        else if (wParam == WM.WM_LBUTTONUP)
         {
+            if (fromPeer) ClosePeerGesture();
+            if (pendingReturn == null && !IsDropping && !IsDragging) return;
             // Hit-test on the actual release, never on the later network reply.
             var target = IsDragging && !IsDropping ? default : TransferDropDestination.Capture(position ?? Cursor.Position);
             if (TryReleaseDrop(target, Environment.TickCount64, fromPeer, out var source, out int offer))
@@ -438,7 +411,7 @@ internal static partial class DragDrop
         });
     }
 
-    private static void SendCheckExplorerDragDrop()
+    private static void SendCheckExplorerDragDrop(DATA visit)
     {
         DATA package = new();
         package.Type = PackageType.ExplorerDragDrop;
@@ -453,7 +426,12 @@ internal static partial class DragDrop
 
         package.Des = MachineStuff.desMachineID;
 
-        MarkReturnProbe(package, Environment.TickCount64);
+        if (visit != null && visit.Machine4 == (ID)ForwardDragMarker)
+        {
+            package.Machine1 = visit.Machine1;
+            package.Machine4 = visit.Machine4;
+        }
+        else MarkReturnProbe(package, Environment.TickCount64);
         Common.SkSend(package, null, false);
     }
 
@@ -485,12 +463,7 @@ internal static partial class DragDrop
             MachineStuff.dropMachineID = MachineStuff.newDesMachineID;
             SendDropBegin();
         }
-
-        // New drop machine is me
-        else
-        {
-            IsDropping = true;
-        }
+        else IsDropping = true;
     }
 
     private static void SendClipboardBeatDragDrop()
@@ -498,19 +471,21 @@ internal static partial class DragDrop
         Common.SendPackage(ID.ALL, PackageType.ClipboardDragDrop);
     }
 
-    private static void SendDropBegin()
+    private static void SendDropBegin(int press = 0, int offer = 0)
     {
         Logger.LogDebug("SendDropBegin...");
         DATA packet;
         lock (cancelSync)
         {
-            if (dragCancelledUntilPress) return;
+            if (dragCancelledUntilPress || (press != 0 &&
+                (press != RemoteDrag.Press || !IsDragging || offeredFiles != offer))) return;
             // Keep the offer identity if cancellation races the actual send.
             // The receiver can then reject a late begin for that cancelled offer.
             packet = new DATA { Type = PackageType.ClipboardDragDropOperation,
                 Des = MachineStuff.dropMachineID, Src = IsDragging ? Common.MachineID : incomingFileSource,
                 Machine2 = (ID)(IsDragging ? offeredFiles : incomingFiles),
                 Machine3 = (ID)QueuedFileTransfer.Marker };
+            if (packet.Src is ID.NONE or ID.ALL || (int)packet.Machine2 <= 0) return;
             if (IsDragging) BeginSending(offeredFiles, packet.Des);
         }
         Common.SkSend(packet, null, false);
@@ -539,5 +514,5 @@ internal static partial class DragDrop
         set => DragDrop.isDropping = value;
     }
 
-    internal static bool MouseDown { get; set; }
+    internal static volatile bool MouseDown;
 }

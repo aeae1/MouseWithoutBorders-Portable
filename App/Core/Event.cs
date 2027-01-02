@@ -118,9 +118,11 @@ internal static class Event
                     EdgeMotion.Track(EdgePush.OnScreen(MachineStuff.DesktopBounds, e.X, e.Y));
             }
 
-            if (MachineStuff.desMachineID != Common.MachineID && MachineStuff.SwitchLocation.Count <= 0)
+            var destination = MachineStuff.desMachineID;
+            var request = MachineStuff.SwitchLocation.Current;
+            if (destination != Common.MachineID && request.Destination == destination && !request.Position.HasValue)
             {
-                MousePackage.Des = MachineStuff.desMachineID;
+                MousePackage.Des = destination;
                 MousePackage.Type = PackageType.Mouse;
                 MousePackage.Md.dwFlags = e.dwFlags;
                 MousePackage.Md.WheelDelta = e.WheelDelta;
@@ -221,20 +223,25 @@ internal static class Event
         {
             ID previous = Common.DesMachineID;
             if (newDesMachineID != Common.MachineID) DragDrop.CancelPendingReturn();
-            MachineStuff.newDesMachineID = newDesMachineID;
-            MachineStuff.SwitchLocation.X = desMachineXY.X;
-            MachineStuff.SwitchLocation.Y = desMachineXY.Y;
-            MachineStuff.SwitchLocation.ResetCount();
-            _ = Common.EvSwitch.Set();
+            MachineStuff.SwitchLocation.Publish(newDesMachineID, desMachineXY);
 
-            // PostMessage(mainForm.Handle, WM_SWITCH, IntPtr.Zero, IntPtr.Zero);
+            // Announce a drag visit before a forwarded offer or a remote
+            // Explorer probe. The probe still precedes HideMouse on the old PC.
+            DATA visit = null;
+            if (newDesMachineID != Common.MachineID && previous != newDesMachineID &&
+                (DragDrop.MouseDown || DragDrop.IsDragging || DragDrop.IsDropping))
+            {
+                visit = DragDrop.CreateVisit(previous, newDesMachineID);
+                Common.SkSend(visit, null, false);
+            }
+
             if (newDesMachineID != DragDrop.DragMachine)
             {
                 if (!DragDrop.IsDragging && !DragDrop.IsDropping)
                 {
                     if (DragDrop.MouseDown && !Common.RunOnLogonDesktop && !Common.RunOnScrSaverDesktop)
                     {
-                        DragDrop.DragDropStep02();
+                        DragDrop.DragDropStep02(visit);
                     }
                 }
                 else if (DragDrop.DragMachine != (ID)1)
@@ -250,7 +257,8 @@ internal static class Event
             if (EmergencyReturn.CanSwitch && MachineStuff.NewDesMachineID == newDesMachineID)
             {
                 EdgeMotion.Clear();
-                CompleteSwitch(previous, newDesMachineID, handoff: true);
+                CompleteSwitch(previous, newDesMachineID, handoff: true, notified: visit != null);
+                _ = Common.EvSwitch.Set();
                 EdgeFeedback.Cross(previous, newDesMachineID, desMachineXY, exitSide);
             }
         }
@@ -260,7 +268,7 @@ internal static class Event
         target != ID.NONE && target != ID.ALL && (target == local || (canSwitch && connected(target)));
 
     // Both edge switches and direct keyboard switches take the same path.
-    internal static void CompleteSwitch(ID previous, ID target, bool handoff)
+    internal static void CompleteSwitch(ID previous, ID target, bool handoff, bool notified = false)
     {
         if (previous != target && previous != Common.MachineID && previous != ID.NONE && previous != ID.ALL)
         {
@@ -270,7 +278,7 @@ internal static class Event
         Common.DesMachineID = target;
         if (!handoff || previous == target) return;
         Clipboard.HasSwitchedMachineSinceLastCopy = true;
-        HandoffClipboard(target, Common.MachineID, ReceiveClipboard, static peer => Common.SendPackage(peer, PackageType.MachineSwitched));
+        if (!notified) HandoffClipboard(target, Common.MachineID, ReceiveClipboard, static peer => Common.SendPackage(peer, PackageType.MachineSwitched));
         _ = Interlocked.Increment(ref Common.switchCount);
     }
 

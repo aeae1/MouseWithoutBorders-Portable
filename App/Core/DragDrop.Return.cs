@@ -15,14 +15,63 @@ internal static partial class DragDrop
     private static volatile ReturnProbe pendingReturn;
     private static bool returningHere;
 
+    // A controls B and drags from B to C. The notice and the release come
+    // from A, but the file offer arrives on a separate connection from B.
+    // Match B's reply to this particular visit using spare packet fields.
+    // Older peers ignore these fields and still use the held-gesture path.
+    internal const int ForwardDragMarker = 0x4D574246;
+    private sealed record ForwardProbe(ID Controller, ID Source, ID Token);
+    private static ForwardProbe pendingForward;
+    private static ID incomingController;
+    private static bool peerGestureClosed;
+
+    private static ID NextToken()
+    {
+        if (unchecked(++returnSequence) == 0) returnSequence++;
+        return (ID)returnSequence;
+    }
+
+    internal static DATA CreateVisit(ID previous, ID target)
+    {
+        var visit = new DATA { Type = PackageType.MachineSwitched, Src = Common.MachineID, Des = target };
+        lock (cancelSync)
+        {
+            if (previous != Common.MachineID && previous == DragMachine && MouseDown && !IsDragging && !IsDropping)
+            {
+                visit.Machine1 = NextToken();
+                visit.Machine2 = previous;
+                visit.Machine4 = (ID)ForwardDragMarker;
+            }
+        }
+        return visit;
+    }
+
+    internal static void BeginPeerVisit(DATA visit)
+    {
+        lock (cancelSync)
+        {
+            peerGestureClosed = false;
+            pendingForward = visit.Machine4 == (ID)ForwardDragMarker && visit.Machine1 != ID.NONE
+                ? new ForwardProbe(visit.Src, visit.Machine2, visit.Machine1) : null;
+        }
+    }
+
+    internal static void ClosePeerGesture()
+    {
+        lock (cancelSync)
+        {
+            peerGestureClosed = true;
+            pendingForward = null;
+        }
+    }
+
     internal static void MarkReturnProbe(DATA request, long now)
     {
         if (request.Src != Common.MachineID || request.Des is ID.NONE or ID.ALL || request.Des == request.Src) return;
         lock (cancelSync)
         {
             if (dragCancelledUntilPress || !MouseDown || DragMachine != request.Des) return;
-            if (unchecked(++returnSequence) == 0) returnSequence++;
-            request.Machine1 = (ID)returnSequence;
+            request.Machine1 = NextToken();
             request.Machine4 = (ID)ReturnDragMarker;
             pendingReturn = new(request.Des, request.Machine1, now + 3000);
         }
@@ -48,18 +97,23 @@ internal static partial class DragDrop
 
             if (DragTiming.For(peer) is { Sending: true } outgoing) outgoing.End("Disconnected");
             if (pendingReturn?.Source == peer) pendingReturn = null;
-            if (!IsDropping || incomingFileSource != peer) return;
-
-            // Retire this preview only. A late release must not fetch the old
-            // offer, and a network event must never synthesize a local click.
-            RetirePreview("Disconnected");
-            RememberCancelledDrag(peer, incomingFiles);
-            incomingFiles = 0;
-            incomingFileSource = ID.NONE;
-            returningHere = IsDropping = false;
-            if (!IsDragging && MachineStuff.dropMachineID == Common.MachineID) MachineStuff.dropMachineID = ID.NONE;
-            if (Clipboard.LastIDWithClipboardData == peer) Clipboard.LastIDWithClipboardData = ID.NONE;
+            if (pendingForward?.Source == peer || pendingForward?.Controller == peer) ClosePeerGesture();
+            if (IsDropping && (incomingFileSource == peer || incomingController == peer))
+                DiscardIncoming("Disconnected");
         }
+    }
+
+    // Caller holds cancelSync. Never synthesize a click for a stale preview.
+    private static void DiscardIncoming(string reason)
+    {
+        RetirePreview(reason);
+        RememberCancelledDrag(incomingFileSource, incomingFiles);
+        if (Clipboard.LastIDWithClipboardData == incomingFileSource) Clipboard.LastIDWithClipboardData = ID.NONE;
+        incomingFiles = 0;
+        incomingFileSource = incomingController = ID.NONE;
+        returningHere = IsDropping = false;
+        if (!IsDragging && MachineStuff.dropMachineID == Common.MachineID) MachineStuff.dropMachineID = ID.NONE;
+        SchedulePreview();
     }
 
     // Serialize both orders of the race. Either the offer arms the preview
@@ -86,12 +140,21 @@ internal static partial class DragDrop
                     MachineStuff.NewDesMachineID != Common.MachineID) return false;
                 released = probe.Released;
             }
+            else if (packet.Machine4 == (ID)ForwardDragMarker)
+            {
+                if (pendingForward is not { } forward || forward.Token != packet.Machine1 ||
+                    forward.Source != packet.Src || offer <= 0 || peerGestureClosed) return false;
+            }
             else if (probe != null && now < probe.Deadline)
             {
                 // Older peers cannot identify a saved release. They can still
                 // start their normal preview while the button is held.
                 if (probe.Source != packet.Src || probe.Released.HasValue) return false;
             }
+            else if (peerGestureClosed || (pendingForward != null && pendingForward.Source != packet.Src)) return false;
+
+            ID controller = pendingForward?.Controller ?? ID.NONE;
+            pendingForward = null;
             if (released.HasValue)
             {
                 pendingReturn = null;
@@ -104,6 +167,7 @@ internal static partial class DragDrop
             PreviewStartedAt = System.Diagnostics.Stopwatch.GetTimestamp();
             incomingFiles = offer;
             incomingFileSource = packet.Src;
+            incomingController = controller;
             MachineStuff.dropMachineID = Common.MachineID;
             if (offer > 0) ticket = preview = new PreviewTicket(packet.Src, offer, compact);
             IsDropping = true;

@@ -92,6 +92,11 @@ internal static class PortableSettingsStore
         }
     }
 
+    // Task.Wait wraps a completed validation failure. A timeout may still
+    // have a live writer, and an install or restart must always save first.
+    internal static bool CanOfferUnsavedExit(Exception error, bool trayExit) =>
+        trayExit && error is AggregateException { InnerExceptions: [InvalidDataException] };
+
     internal static void Write(string path, string json)
     {
         _ = Parse(json);

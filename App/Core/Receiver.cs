@@ -327,6 +327,7 @@ internal static class Receiver
                 break;
 
             case PackageType.MachineSwitched:
+                if (package.Des == Common.MachineID) DragDrop.BeginPeerVisit(package);
                 if (Clipboard.clipboardCopiedTime > 0 && Common.GetTick() - Clipboard.clipboardCopiedTime < Clipboard.BIG_CLIPBOARD_DATA_TIMEOUT && (package.Des == Common.MachineID))
                 {
                     Clipboard.clipboardCopiedTime = 0;
@@ -444,6 +445,7 @@ internal static class Receiver
                 break;
 
             case PackageType.HideMouse:
+                DragDrop.ClosePeerGesture();
                 EdgeMotion.Clear();
                 Clipboard.HasSwitchedMachineSinceLastCopy = true;
                 Common.HideMouseCursor(true);

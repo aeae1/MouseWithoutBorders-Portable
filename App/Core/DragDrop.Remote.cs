@@ -22,7 +22,10 @@ internal sealed class RemoteDrag
     private static int currentPress;
     private int press;
     internal bool Capturing => ticket != 0;
-    internal static void NewPress() => Interlocked.Increment(ref currentPress);
+    internal static void NewPress()
+    {
+        if (Interlocked.Increment(ref currentPress) == 0) Interlocked.Increment(ref currentPress);
+    }
     internal static int Press => Volatile.Read(ref currentPress);
     private static RemoteDrag active;
     private readonly object gate;
@@ -129,6 +132,7 @@ internal sealed class RemoteDrag
 
 internal static partial class DragDrop
 {
+    private const string LocalPressProperty = "MWB.Portable.LocalDragPress";
     private const string RemoteTargetProperty = "MWB.Portable.DragTicket";
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -138,6 +142,15 @@ internal static partial class DragDrop
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr RemoveProp(IntPtr window, string name);
 
+    // The helper snapshots the press before asking Explorer for the file list.
+    // Explorer can block here past button-up, or even past the next press.
+    internal static int LocalPress(IntPtr window) => GetProp(window, LocalPressProperty).ToInt32();
+    private static bool SetLocalPress(IntPtr window, int press)
+    {
+        ForgetRemoteTarget(window);
+        return SetProp(window, LocalPressProperty, (IntPtr)press);
+    }
+
     internal static int RemoteTicket(IntPtr window) => GetProp(window, RemoteTargetProperty).ToInt32();
     internal static void ForgetRemoteTarget(IntPtr window) => RemoveProp(window, RemoteTargetProperty);
     internal static void HideRemoteTarget(IntPtr window, int id) =>
@@ -145,6 +158,7 @@ internal static partial class DragDrop
 
     internal static void SetRemoteTicket(IntPtr window, int ticket)
     {
+        RemoveProp(window, LocalPressProperty);
         if (!SetProp(window, RemoteTargetProperty, (IntPtr)ticket))
             throw new InvalidOperationException("The file drag helper is unavailable.");
     }
@@ -164,33 +178,32 @@ internal static partial class DragDrop
             cursor.Y < bounds.Top + bounds.Height / 2 ? 2 : -2);
     }
 
-    private static int lastRemoteOffer;
-
     internal static void RemoteFiles(int ticket, string[] paths)
     {
         // End the native drag over a non-accepting target before accessing disk.
         int press = RemoteDrag.Press;
         var probe = RemoteDrag.Capture(ticket);
-        if (probe == null || paths == null || paths.Length == 0) return;
+        if (probe == null || !CanOfferFiles || paths == null || paths.Length == 0) return;
         if (!LocalSelection.Valid(paths)) { RejectSelection(LocalSelection.RejectionReason(paths)); return; }
         try
         {
             int offer = QueuedFileTransfer.Offer(paths);
+            bool enabled = CanOfferFiles;
             lock (cancelSync)
             {
-                if (press != RemoteDrag.Press || dragCancelledUntilPress || MouseDown || IsDropping)
+                if (press != RemoteDrag.Press || dragCancelledUntilPress || MouseDown || IsDropping || !enabled)
                 {
                     QueuedFileTransfer.RevokeOffer(offer);
                     return;
                 }
-                lastRemoteOffer = offeredFiles = offer;
+                offeredFiles = offer;
                 IsDragging = true;
                 Clipboard.LastDragDropFile = paths[0];
                 MachineStuff.dropMachineID = probe.Src;
                 BeginSending(offer, probe.Src);
             }
             SendClipboardBeatDragDrop();
-            bool tagged = probe.Machine4 == (ID)ReturnDragMarker;
+            bool tagged = probe.Machine4 is (ID)ReturnDragMarker or (ID)ForwardDragMarker;
             Common.SkSend(new DATA
             {
                 Type = PackageType.ClipboardDragDropOperation, Src = Common.MachineID, Des = probe.Src,
@@ -200,6 +213,7 @@ internal static partial class DragDrop
         }
         catch (Exception error)
         {
+            if (press != RemoteDrag.Press || !CanOfferFiles) return;
             Logger.Log(error);
             RejectSelection(error.Message);
         }

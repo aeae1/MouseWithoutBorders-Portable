@@ -87,10 +87,10 @@ internal sealed class LiteHub
     internal static void ReturnLocal(ID lost)
     {
         if (lost != Common.DesMachineID || lost == Common.MachineID || lost == ID.ALL) return;
-        MachineStuff.NewDesMachineID = Common.DesMachineID = Common.MachineID;
-        MachineStuff.SwitchLocation.X = Event.XY_BY_PIXEL + Event.myLastX;
-        MachineStuff.SwitchLocation.Y = Event.XY_BY_PIXEL + Event.myLastY;
-        MachineStuff.SwitchLocation.ResetCount();
+        ID local = Common.MachineID;
+        MachineStuff.SwitchLocation.Publish(local, new System.Drawing.Point(
+            Event.XY_BY_PIXEL + Event.myLastX, Event.XY_BY_PIXEL + Event.myLastY));
+        Common.DesMachineID = local;
         Common.EvSwitch.Set();
     }
 

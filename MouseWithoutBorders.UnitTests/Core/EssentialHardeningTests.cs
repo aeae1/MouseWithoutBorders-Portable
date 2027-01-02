@@ -45,6 +45,25 @@ public sealed class EssentialHardeningTests
     }
 
     [TestMethod]
+    public void OnlyTrayExitCanOfferToLeaveInvalidPreferencesAndTheBackupUntouched()
+    {
+        string original = Document("working-key");
+        string next = Document("next-key");
+        PortableSettingsStore.Write(path, original);
+        PortableSettingsStore.Write(path, next);
+        File.WriteAllText(path, "broken JSON");
+        var flush = Task.Run(() => PortableSettingsStore.Write(path, next));
+        var failure = Assert.ThrowsException<AggregateException>(() => flush.Wait(TimeSpan.FromSeconds(2)));
+        Assert.IsTrue(PortableSettingsStore.CanOfferUnsavedExit(failure, trayExit: true));
+        Assert.IsFalse(PortableSettingsStore.CanOfferUnsavedExit(failure, trayExit: false));
+        Assert.IsFalse(PortableSettingsStore.CanOfferUnsavedExit(new TimeoutException(), trayExit: true));
+        Assert.IsFalse(PortableSettingsStore.CanOfferUnsavedExit(new AggregateException(new IOException()), trayExit: true));
+        Assert.AreEqual("broken JSON", File.ReadAllText(path));
+        Assert.AreEqual(original, File.ReadAllText(path + ".bak"));
+        Assert.AreEqual(2, Directory.GetFiles(directory).Length);
+    }
+
+    [TestMethod]
     public void InvalidNestedValuesAreRejected()
     {
         foreach (string json in new[] {

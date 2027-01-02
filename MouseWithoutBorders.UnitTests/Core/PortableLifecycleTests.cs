@@ -23,6 +23,8 @@ public sealed class PortableLifecycleTests
     {
         const string exe = @"C:\Users\system-user\MWB Portable\MouseWithoutBorders.exe";
         var start = PortableClipboardProcess.StartInfo(exe);
+        using var self = Process.GetCurrentProcess();
+        Assert.AreEqual(PortableClipboardProcess.Identity(self), start.Environment[PortableClipboardProcess.ParentVariable]);
         Assert.AreEqual(exe, start.FileName);
         Assert.AreEqual(PortableApplication.ClipboardHelperArgument, start.Arguments);
         Assert.IsFalse(start.UseShellExecute);
@@ -30,6 +32,39 @@ public sealed class PortableLifecycleTests
         Assert.AreEqual(1, PortableClipboardProcess.RetrySeconds(1));
         Assert.AreEqual(4, PortableClipboardProcess.RetrySeconds(3));
         Assert.AreEqual(32, PortableClipboardProcess.RetrySeconds(1000));
+    }
+
+    [STATestMethod]
+    public void ClipboardHelperFollowsOnlyItsOriginalParentAndFindsOnlyItsOwnWindow()
+    {
+        using var parent = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"), "/d /q")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+        })!;
+        using var input = parent.StandardInput;
+        using var exited = new ManualResetEventSlim();
+        string identity = PortableClipboardProcess.Identity(parent);
+        Assert.IsNull(PortableClipboardProcess.WatchParent(null, exited.Set));
+        Assert.IsNull(PortableClipboardProcess.WatchParent(identity + "0", exited.Set));
+        using var watcher = PortableClipboardProcess.WatchParent(identity, exited.Set);
+        Assert.IsNotNull(watcher);
+        Assert.IsFalse(exited.IsSet);
+
+        using var self = Process.GetCurrentProcess();
+        using var window = new System.Windows.Forms.Form { Text = Helper.HELPER_FORM_TEXT + "x" };
+        var handle = window.Handle;
+        Assert.AreEqual(IntPtr.Zero, PortableClipboardProcess.FindWindowForChild(self));
+        window.Text = Helper.HELPER_FORM_TEXT;
+        Assert.AreEqual(IntPtr.Zero, PortableClipboardProcess.FindWindowForChild(parent));
+        Assert.AreEqual(handle, PortableClipboardProcess.FindWindowForChild(self));
+
+        // No shutdown message or clipboard activity: the process exit alone must signal the helper.
+        input.Close();
+        Assert.IsTrue(parent.WaitForExit(5000));
+        Assert.IsTrue(exited.Wait(TimeSpan.FromSeconds(5)));
+        Assert.IsNull(PortableClipboardProcess.WatchParent(identity, exited.Set));
     }
 
     [TestMethod]

@@ -68,6 +68,168 @@ public sealed class PreviewLifecycleTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void LateOfferCannotAttachToTheNextClickOrAThirdPc(bool compact)
+    {
+        Drag.BeginPeerVisit(new DATA { Src = first });
+        Drag.DragDropStep09(WM.WM_LBUTTONUP, new System.Drawing.Point(100, 120), fromPeer: true);
+        Assert.IsFalse(Drag.TryBeginDrop(Offer(first, 50), 1, out _, out _, compact, out var late));
+        Assert.IsNull(late);
+        Assert.IsFalse(Drag.HandleCancelMouse(WM.WM_LBUTTONDOWN));
+        Assert.IsFalse(Drag.TryBeginDrop(Offer(second, 51), 2, out _, out _, compact, out _));
+        Assert.IsFalse(Drag.TryReleaseDrop(default, 3, true, out _, out _));
+        Assert.IsFalse(Drag.IsDropping);
+
+        Drag.BeginPeerVisit(new DATA { Src = first });
+        var fresh = Begin(second, 52, compact);
+        Assert.IsTrue(Drag.TryReleaseDrop(default, 4, true, out var source, out int id));
+        Assert.AreEqual(second, source);
+        Assert.AreEqual(52, id);
+        Assert.IsFalse(fresh.Current);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void NewPressRetiresStrandedPreviewWithoutEatingTheClick(bool fromPeer)
+    {
+        var old = Begin(first);
+        Assert.IsFalse(Drag.HandleCancelMouse(WM.WM_LBUTTONDOWN));
+        Assert.IsFalse(old.Current);
+        Assert.IsFalse(Drag.HandleCancelMouse(WM.WM_LBUTTONUP));
+        Assert.IsFalse(Drag.TryReleaseDrop(default, 1, fromPeer, out _, out _));
+        Assert.IsFalse(Drag.TryBeginDrop(Offer(first, 50), 2, out _, out _));
+        Assert.IsNull(Drag.CurrentPreview);
+    }
+
+    [TestMethod]
+    public void ThirdPcOfferMustMatchTheCurrentVisitEvenAfterLeavingAndComingBack()
+    {
+        Drag.DragMachine = first;
+        Drag.MouseDown = true;
+        var old = new DATA(Drag.CreateVisit(first, second).Bytes);
+        var current = new DATA(Drag.CreateVisit(first, second).Bytes);
+        Assert.AreEqual((ID)Drag.ForwardDragMarker, old.Machine4);
+        Assert.AreNotEqual(old.Machine1, current.Machine1);
+        var answer = Offer(first, 50);
+        answer.Machine1 = old.Machine1;
+        answer.Machine4 = old.Machine4;
+        Assert.IsFalse(Drag.TryBeginDrop(answer, 1, out _, out _));
+        Drag.BeginPeerVisit(old);
+        Drag.DragDropStep09(WM.WM_LBUTTONUP, fromPeer: true);
+        Assert.IsFalse(Drag.TryBeginDrop(answer, 2, out _, out _));
+        Drag.BeginPeerVisit(current);
+        Assert.IsFalse(Drag.TryBeginDrop(answer, 3, out _, out _));
+        answer.Machine1 = current.Machine1;
+        answer.Src = second;
+        Assert.IsFalse(Drag.TryBeginDrop(answer, 4, out _, out _));
+        answer.Src = first;
+        Assert.IsTrue(Drag.TryBeginDrop(new DATA(answer.Bytes), 5, out _, out _));
+        Assert.IsFalse(Drag.TryBeginDrop(answer, 6, out _, out _));
+        Assert.IsTrue(Drag.TryReleaseDrop(default, 7, true, out var source, out var offer));
+        Assert.AreEqual(first, source);
+        Assert.AreEqual(50, offer);
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void ThirdPcLosingItsControllerCancelsPendingOrVisibleDrag(bool arrived)
+    {
+        Drag.DragMachine = first;
+        Drag.MouseDown = true;
+        var visit = Drag.CreateVisit(first, second);
+        visit.Src = second;
+        visit.Des = Common.MachineID;
+        var answer = Offer(first, 51);
+        answer.Machine1 = visit.Machine1;
+        answer.Machine4 = visit.Machine4;
+        Drag.BeginPeerVisit(visit);
+        if (arrived) Assert.IsTrue(Drag.TryBeginDrop(answer, 1, out _, out _));
+        Drag.SourceDisconnected(new LiteHub(), second);
+        Assert.IsFalse(Drag.TryBeginDrop(answer, 2, out _, out _));
+        Assert.IsFalse(Drag.TryReleaseDrop(default, 3, true, out _, out _));
+        Assert.IsFalse(Drag.IsDropping);
+    }
+
+    [TestMethod]
+    public void FreshPressAlsoDisarmsOffersThatHaveNotArrivedYet()
+    {
+        Drag.BeginPeerVisit(new DATA { Src = first });
+        Assert.IsFalse(Drag.HandleCancelMouse(WM.WM_LBUTTONDOWN));
+        Assert.IsFalse(Drag.TryBeginDrop(Offer(second, 24), 1, out _, out _));
+        Assert.IsFalse(Drag.TryReleaseDrop(default, 2, false, out _, out _));
+    }
+
+    [TestMethod]
+    public void LocalSelectionMustStillBelongToTheOriginalHeldPress()
+    {
+        bool share = Setting.Values.ShareClipboard, files = Setting.Values.TransferFile;
+        try
+        {
+            Setting.Values.ShareClipboard = Setting.Values.TransferFile = true;
+            Assert.IsFalse(Drag.HandleCancelMouse(WM.WM_LBUTTONDOWN));
+            Drag.DragDropStep01(WM.WM_LBUTTONDOWN);
+            Assert.IsTrue(Drag.CanProbeLocal);
+            int original = RemoteDrag.Press;
+            MachineStuff.NewDesMachineID = first;
+            Drag.DragDropStep01(WM.WM_LBUTTONUP);
+            Assert.IsFalse(Drag.TryStartLocalOffer(original, 1, "old.txt"));
+            Assert.IsFalse(Drag.HandleCancelMouse(WM.WM_LBUTTONDOWN));
+            Drag.DragDropStep01(WM.WM_LBUTTONDOWN);
+            Assert.IsFalse(Drag.TryStartLocalOffer(original, 1, "old.txt"));
+            Assert.IsTrue(Drag.MouseDown);
+            Assert.IsFalse(Drag.IsDragging);
+            Assert.IsTrue(Drag.TryStartLocalOffer(RemoteDrag.Press, 2, "fresh.txt"));
+            Assert.IsFalse(Drag.TryStartLocalOffer(RemoteDrag.Press, 3, "duplicate.txt"));
+            Assert.AreEqual("fresh.txt", Clipboard.LastDragDropFile);
+            Assert.AreEqual(first, MachineStuff.dropMachineID);
+        }
+        finally
+        {
+            Setting.Values.ShareClipboard = share;
+            Setting.Values.TransferFile = files;
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false, true)]
+    [DataRow(true, false)]
+    [DataRow(false, false)]
+    public void DisabledSharingNeverProbesAndReleasesAlwaysClearState(bool share, bool files)
+    {
+        bool oldShare = Setting.Values.ShareClipboard, oldFiles = Setting.Values.TransferFile;
+        try
+        {
+            Setting.Values.ShareClipboard = Setting.Values.TransferFile = true;
+            Assert.IsFalse(Drag.HandleCancelMouse(WM.WM_LBUTTONDOWN));
+            Drag.DragDropStep01(WM.WM_LBUTTONDOWN);
+            Assert.IsTrue(Drag.MouseDown);
+            Setting.Values.ShareClipboard = share;
+            Setting.Values.TransferFile = files;
+            Assert.IsFalse(Drag.CanProbeLocal);
+            Drag.DragDropStep01(WM.WM_LBUTTONUP);
+            Assert.IsFalse(Drag.MouseDown);
+            Drag.DragDropStep01(WM.WM_LBUTTONDOWN);
+            Assert.IsFalse(Drag.MouseDown);
+            Assert.AreEqual(ID.NONE, Drag.DragMachine);
+            Assert.IsNull(Drag.DragDropStep08_2(Offer(first, 9), compact: true));
+            Assert.IsFalse(Drag.IsDropping);
+            Assert.AreEqual(files, Setting.Values.TransferFile);
+            Setting.Values.ShareClipboard = Setting.Values.TransferFile = true;
+            Assert.IsFalse(Drag.CanProbeLocal);
+            Drag.DragDropStep01(WM.WM_LBUTTONDOWN);
+            Assert.IsTrue(Drag.CanProbeLocal);
+        }
+        finally
+        {
+            Setting.Values.ShareClipboard = oldShare;
+            Setting.Values.TransferFile = oldFiles;
+        }
+    }
+
+    [TestMethod]
     public void DetailsAreBoundToOneVisitEvenIfAnOfferReturnsToTheSameScreen()
     {
         var firstVisit = Begin(first);
@@ -208,6 +370,7 @@ public sealed class PreviewLifecycleTests
     {
         for (int i = 1; i <= 128; ++i)
         {
+            Drag.BeginPeerVisit(new DATA { Src = first });
             var current = Begin(first, i);
             if ((i & 1) != 0)
             {

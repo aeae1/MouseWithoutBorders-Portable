@@ -29,13 +29,19 @@ internal static partial class DragDrop
             if (message == WM.WM_LBUTTONDOWN)
             {
                 RemoteDrag.NewPress();
-                if (IsDragging && offeredFiles != 0 && offeredFiles == lastRemoteOffer)
+                ClosePeerGesture();
+                if (IsDropping)
+                {
+                    // A cross-PC drag arrived with the button already held.
+                    // This down belongs to another gesture, even on an older peer.
+                    DiscardIncoming("New press");
+                }
+                if (IsDragging)
                 {
                     EndSending("New press");
                     IsDragging = false;
                     Clipboard.LastDragDropFile = null;
                 }
-                lastRemoteOffer = 0;
                 pendingReturn = null;
                 dragCancelledUntilPress = consumeLeftUp = false;
                 return false;
@@ -148,7 +154,9 @@ internal static partial class DragDrop
         lock (cancelSync)
         {
             pendingReturn = null;
-            returningHere = false;
+            pendingForward = null;
+            incomingController = ID.NONE;
+            peerGestureClosed = returningHere = false;
             cancelledDrags.Clear(); consumeLeftUp = consumeRightUp = dragCancelledUntilPress = false;
             RetirePreview("Reset");
             EndSending("Reset");
@@ -161,7 +169,9 @@ internal static partial class DragDrop
         lock (cancelSync)
         {
             pendingReturn = null;
-            returningHere = false;
+            pendingForward = null;
+            incomingController = ID.NONE;
+            peerGestureClosed = returningHere = false;
             cancelledDrags.Clear(); consumeLeftUp = consumeRightUp = dragCancelledUntilPress = false;
             RetirePreview("Reset");
             EndSending("Reset");

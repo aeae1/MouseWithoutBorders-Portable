@@ -40,7 +40,6 @@ internal static class MachineStuff
     internal static string DesMachineName = string.Empty;
 #pragma warning restore SA1306
 #pragma warning disable SA1307 // Accessible fields should begin with upper-case letter
-    internal static volatile ID newDesMachineID;
     internal static ID newDesMachineIdEx;
     internal static ID dropMachineID;
     internal static long lastJump = Common.GetTick();
@@ -61,8 +60,14 @@ internal static class MachineStuff
     internal static MyRectangle PrimaryScreenBounds => MachineStuff.primaryScreenBounds;
 
 #pragma warning disable SA1306 // Field should begin with a lower-case letter
-    internal static MouseLocation SwitchLocation = new();
+    internal static readonly MouseLocation SwitchLocation = new();
 #pragma warning restore SA1306
+
+    internal static ID newDesMachineID
+    {
+        get => SwitchLocation.Current.Destination;
+        set => SwitchLocation.Select(value);
+    }
 
     internal static ID NewDesMachineID
     {
@@ -1039,11 +1044,10 @@ internal static class MachineStuff
         if (byShortcut) InitAndCleanup.ReleaseAllKeys();
         if (previous != id) ReleasePreviousInput(previous);
         if (id != Common.MachineID) DragDrop.CancelPendingReturn();
-        NewDesMachineID = id;
+        SwitchLocation.Publish(id, new Point(
+            Event.XY_BY_PIXEL + primaryScreenBounds.Left + ((primaryScreenBounds.Right - primaryScreenBounds.Left) / 2),
+            Event.XY_BY_PIXEL + primaryScreenBounds.Top + ((primaryScreenBounds.Bottom - primaryScreenBounds.Top) / 2)));
         Event.CompleteSwitch(previous, id, handoff: byShortcut);
-        SwitchLocation.X = Event.XY_BY_PIXEL + primaryScreenBounds.Left + ((primaryScreenBounds.Right - primaryScreenBounds.Left) / 2);
-        SwitchLocation.Y = Event.XY_BY_PIXEL + primaryScreenBounds.Top + ((primaryScreenBounds.Bottom - primaryScreenBounds.Top) / 2);
-        SwitchLocation.ResetCount();
         Common.UpdateMultipleModeIconAndMenu();
         Common.HideMouseCursor(false);
         _ = Common.EvSwitch.Set();
@@ -1072,8 +1076,8 @@ internal static class MachineStuff
 
         ID previous = Common.DesMachineID;
         if (multipleMode) DragDrop.CancelPendingReturn();
-        NewDesMachineID = Common.DesMachineID = next;
-        SwitchLocation.Count = 0;
+        SwitchLocation.Publish(next);
+        Common.DesMachineID = next;
         if (previous != next) ReleasePreviousInput(previous);
         if (centerScreen)
         {

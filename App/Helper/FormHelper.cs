@@ -133,6 +133,8 @@ namespace MouseWithoutBorders
                 catch (Exception ex) { SendLog("Remote file drag unavailable: " + ex.Message); }
                 return;
             }
+            int press = Core.DragDrop.LocalPress(Handle);
+            if (press == 0) return;
             object o = e.Data.GetData(DataFormats.FileDrop);
 
             if (o != null)
@@ -142,12 +144,11 @@ namespace MouseWithoutBorders
 
                 if (ar.Length > 0)
                 {
-                    string fileName = ar.GetValue(0).ToString();
                     Hide();
 
                     try
                     {
-                        remoteClipboardHelper.SendDragFiles((string[])o);
+                        remoteClipboardHelper.CaptureLocalDrag(press, (string[])o);
                     }
                     catch (Exception ex)
                     {

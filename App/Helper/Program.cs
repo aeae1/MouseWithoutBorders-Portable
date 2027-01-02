@@ -100,6 +100,13 @@ namespace MouseWithoutBorders
                 return;
             }
 
+#if PORTABLE_SINGLE_FILE
+            using var parent = Core.PortableClipboardProcess.WatchParent(
+                Environment.GetEnvironmentVariable(Core.PortableClipboardProcess.ParentVariable),
+                static () => Environment.Exit(0));
+            if (parent == null) return;
+#endif
+
             Application.EnableVisualStyles();
             Application.SetHighDpiMode(HighDpiMode.SystemAware);
             Application.SetCompatibleTextRenderingDefault(false);

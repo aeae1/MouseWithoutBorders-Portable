@@ -23,19 +23,28 @@ internal sealed class PeerRetries
         lock (missing) missing.Remove(name);
     }
 
-    internal string[] Due(long now)
+    internal string[] Due(long now, Predicate<string> canStart = null)
     {
+        string[] due;
         lock (missing)
         {
             if (missing.Count == 0) return Array.Empty<string>();
-            var due = missing.Where(e => e.Value.Due <= now).Select(e => e.Key).ToArray();
-            foreach (string name in due)
+            due = missing.Where(e => e.Value.Due <= now).Select(e => e.Key).ToArray();
+        }
+
+        // Never take the socket lock while holding the retry lock. A peer can
+        // reconnect (and even disconnect again) while we check its sockets.
+        return Array.FindAll(due, name =>
+        {
+            if (canStart != null && !canStart(name)) return false;
+            lock (missing)
             {
-                int attempt = missing[name].Attempts + 1;
+                if (!missing.TryGetValue(name, out var state) || state.Due > now) return false;
+                int attempt = state.Attempts + 1;
                 if (attempt >= 8) missing.Remove(name);
                 else missing[name] = (now + Math.Min(60000, 1000 << attempt) + Random.Shared.Next(500), attempt);
+                return true;
             }
-            return due;
-        }
+        });
     }
 }

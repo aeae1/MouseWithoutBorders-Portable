@@ -95,28 +95,28 @@ internal static class Helper
                     break;
                 }
 
-                if (MachineStuff.NewDesMachineID != Common.MachineID && MachineStuff.NewDesMachineID != ID.ALL)
+                var request = MachineStuff.SwitchLocation.Current;
+                if (request.Destination != MachineStuff.desMachineID) continue;
+                if (request.Destination != Common.MachineID && request.Destination != ID.ALL)
                 {
                     Common.HideMouseCursor(false);
                     Helper.MainFormDotEx(true);
                 }
                 else
                 {
-                    if (MachineStuff.SwitchLocation.Count > 0)
+                    if (MachineStuff.SwitchLocation.TryTake(request, Common.MachineID, out var position))
                     {
-                        MachineStuff.SwitchLocation.Count--;
-
                         // When we want to move mouse by pixels, we add 300k to x and y (search for XY_BY_PIXEL for other related code).
-                        Logger.LogDebug($"+++++ Moving mouse to {MachineStuff.SwitchLocation.X}, {MachineStuff.SwitchLocation.Y}");
+                        Logger.LogDebug($"+++++ Moving mouse to {position.X}, {position.Y}");
 
                         // MaxXY = 65535 so 100k is safe.
-                        if (MachineStuff.SwitchLocation.X > Event.XY_BY_PIXEL - 100000 || MachineStuff.SwitchLocation.Y > Event.XY_BY_PIXEL - 100000)
+                        if (position.X > Event.XY_BY_PIXEL - 100000 || position.Y > Event.XY_BY_PIXEL - 100000)
                         {
-                            InputSimulation.MoveMouse(MachineStuff.SwitchLocation.X - Event.XY_BY_PIXEL, MachineStuff.SwitchLocation.Y - Event.XY_BY_PIXEL);
+                            InputSimulation.MoveMouse(position.X - Event.XY_BY_PIXEL, position.Y - Event.XY_BY_PIXEL);
                         }
                         else
                         {
-                            InputSimulation.MoveMouseEx(MachineStuff.SwitchLocation.X, MachineStuff.SwitchLocation.Y);
+                            InputSimulation.MoveMouseEx(position.X, position.Y);
                         }
 
                         Helper.MainFormDot();
