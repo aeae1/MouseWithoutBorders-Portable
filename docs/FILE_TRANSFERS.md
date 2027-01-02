@@ -6,7 +6,9 @@ Select one or more files or folders in Explorer, drag them across the screen edg
 
 ## What crosses the edge
 
-With 1.5.6 on both ends, a direct drag uses the existing connection to send a single name or the item count and up to three representative types. The receiving PC supplies its own Windows icons. Preview details are limited to 768 bytes before protocol headers. If the details arrive late or cannot be used, the generic card still supports dropping and right-click cancellation.
+With 1.5.6 or later on both ends, a direct drag uses the existing connection to send a single name or the item count and up to three representative types. The receiving PC supplies its own Windows icons. Preview details are limited to 768 bytes before protocol headers. If the details arrive late or cannot be used, the generic card still supports dropping and right-click cancellation.
+
+With 1.5.7 on all PCs, MWB checks that a late Explorer response still belongs to the current drag. When you control a second PC and drag a file from there to a third, MWB also checks that the offer belongs to the current visit to that screen.
 
 Older versions and some drags forwarded through a third PC use a separate request for preview details. Leaving that screen or cancelling the drag ends the pending preview request on an updated receiver. Actual copying still starts only when you release over a destination.
 

@@ -4,7 +4,7 @@ The `main` branch contains a portable Windows build of Mouse Without Borders der
 
 ## Current stable release
 
-**[Portable 1.5.6](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/tag/mwb-v1.5.6)** sends compact drag previews over the existing connection on compatible PCs. Mini Log keeps timing summaries for the last three drags. The Windows x64 EXE includes .NET 10 and the clipboard helper.
+**[Portable 1.5.7](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/tag/mwb-v1.5.7)** improves file dragging across PCs, cursor placement during quick switches, reconnection and clipboard helper recovery. The Windows x64 EXE includes .NET 10 and the clipboard helper.
 
 - [Pairing and shared layouts](RELEASE_1.4.0.md)
 

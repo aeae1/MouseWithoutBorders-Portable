@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/aeae1/MouseWithoutBorders-Portable/releases/latest/download/MouseWithoutBorders.exe"><strong>Download MouseWithoutBorders.exe for Windows x64</strong></a><br>
-  Version 1.5.6 · One EXE · .NET 10 included<br>
+  Version 1.5.7 · One EXE · .NET 10 included<br>
   <a href="#getting-started">Setup</a> ·
   <a href="#everyday-use">Everyday use</a> ·
   <a href="#screen-edges">Screen Edges</a> ·
@@ -191,7 +191,7 @@ Waiting alone won’t switch PCs. When the pointer rests, the glow holds its las
 
 ### Sharing settings
 
-Install 1.5.6 on each PC. New members adopt the group’s settings. The switching mode, wrap, corner blocking, resistance, glow and color sync automatically. The newest edit to each setting wins, including offline changes. Keep the PCs’ clocks accurate. **General** settings and keyboard shortcuts stay local.
+Install 1.5.7 on each PC. New members adopt the group’s settings. The switching mode, wrap, corner blocking, resistance, glow and color sync automatically. The newest edit to each setting wins, including offline changes. Keep the PCs’ clocks accurate. **General** settings and keyboard shortcuts stay local.
 
 The former **Off** switching mode becomes **Always** on upgrade. The old toggle shortcut no longer disables switching. When upgrading from 1.4.9, Light push becomes Light and Firm push becomes Strong.
 

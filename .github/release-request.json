@@ -1,20 +1,21 @@
 {
-  "tag": "mwb-v1.5.6",
-  "title": "Mouse Without Borders Portable 1.5.6",
+  "tag": "mwb-v1.5.7",
+  "title": "Mouse Without Borders Portable 1.5.7",
   "prerelease": false,
-  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.6/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.6/MouseWithoutBorders.exe.sha256)\n\nDrag previews now reuse the existing connection between compatible PCs. File contents still move only after you drop. The edge glow can recover when a maximized window covers it.",
+  "summary": "[Download MouseWithoutBorders.exe for Windows x64](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.7/MouseWithoutBorders.exe) · [SHA-256](https://github.com/aeae1/MouseWithoutBorders-Portable/releases/download/mwb-v1.5.7/MouseWithoutBorders.exe.sha256)\n\nThis update improves file dragging, rapid screen switches and recovery after a connection drops.",
   "changes": [
-    "MWB prepares a compact preview with the selection. A single item keeps its name. A group shows its count and up to three representative Windows icons. A generic card keeps the drop and right-click cancel actions available if details are missing.",
-    "Preview details belong to one visit to a screen. Cancelling, returning or moving on retires that preview, including a pending request to an older PC.",
-    "The glow returns to the front each time it appears and checks for changes in window order while visible. It remains click-through and leaves focus with the current app. Mini Log includes recovery counts.",
-    "Open **Settings → Network → Mini Log** on each PC to compare the last three drags by offer number. The summaries show mouse gaps, network and preview timing. The experimental Drag Lab tab and load controls are absent from this stable version."
+    "MWB ignores late Explorer replies from an earlier drag. Returning, cancelling or disconnecting clears stale previews, including when you use one PC to drag files between two others.",
+    "Rapid switches keep the landing position paired with the correct PC. Keeping other PCs awake no longer nudges the pointer or pauses incoming input.",
+    "Reconnects wait in the background and preserve retries while a connection attempt is in progress.",
+    "The clipboard helper tracks the copy of MWB that launched it and exits when that copy closes.",
+    "If preferences fail validation, choosing Exit from the tray lets you leave without saving. Checks for unfinished transfers still apply."
   ],
   "testing": [
-    "All 765 Windows x64 tests passed with zero skips on one Windows runner. Checks included encrypted loopback traffic, rapid cancellations, simulated three-PC handoffs, covered glow windows, Explorer drop targets and clipboard helper recovery.",
-    "Finish active transfers and exit MWB before replacing the EXE on each PC. Keep each PC’s own MouseWithoutBorders.prefs.json beside its EXE."
+    "The Windows x64 workflow checks the full test suite, the single-file package, startup, idle resource use and clipboard helper recovery.",
+    "Update all PCs together. Finish active transfers, exit MWB and replace the EXE on each PC. Keep each PC’s own MouseWithoutBorders.prefs.json beside its EXE."
   ],
   "known_limitations": [
-    "Older peers and some drags forwarded through a third PC use the previous preview method. Compact previews reduce connection setup work. Intermittent pointer stutter could still occur.",
+    "Automated tests run on one Windows machine. Multi-PC handoffs use simulated peers. Sleep, wake and reconnect behavior on separate physical PCs still need real-world testing.",
     "Windows x64 only. The portable executable is unsigned."
   ]
 }
